@@ -10,7 +10,7 @@
 # /// script
 # dependencies = [
 #   "nox>=2026.10.20",
-#   "mqt-nox @ git+https://github.com/munich-quantum-toolkit/nox.git@35ea528d591b8d1af1fac5a5820c36192f1a7139",
+#   "mqt-nox @ git+https://github.com/munich-quantum-toolkit/nox.git@b24cf5a310a95e8d93a10d1356f359b4f7aacdc8",
 # ]
 # ///
 
@@ -18,10 +18,12 @@
 
 from __future__ import annotations
 
+import mqt.nox
 import nox
-from mqt.nox import common, cpp_python
+from mqt.nox import utils
 
 nox.needs_version = ">=2026.10.20"
+nox.options.default_venv_backend = "uv"
 
 PYTHON_ALL_VERSIONS = ["3.11", "3.12", "3.13", "3.14", "3.15"]
 
@@ -29,13 +31,13 @@ PYTHON_ALL_VERSIONS = ["3.11", "3.12", "3.13", "3.14", "3.15"]
 @nox.session(reuse_venv=True, default=True)
 def lint(session: nox.Session) -> None:
     """Run the linter."""
-    common.lint(session)
+    mqt.nox.lint(session)
 
 
 @nox.session(python=PYTHON_ALL_VERSIONS, reuse_venv=True, default=True)
 def tests(session: nox.Session) -> None:
     """Run the test suite."""
-    cpp_python.tests(session)
+    mqt.nox.tests(session, build_isolation=False)
 
 
 @nox.session(python="3.14", reuse_venv=True, default=False)
@@ -46,20 +48,20 @@ def evaluation(session: nox.Session) -> None:
     Deliberately not a default session: the Perceval-based evaluation is paper-reproduction work, not the shipped
     compiler's contract, so it runs on demand (``nox -s evaluation``) rather than in the default CI matrix.
     """
-    cpp_python.install(session, groups=["test", "evaluation"])
-    common.run_pytest(session, pytest_args=["eval/ph/tests"])
+    utils.install(session, build_isolation=False, groups=["test", "evaluation"])
+    utils.run_pytest(session, pytest_args=["eval/ph/tests"])
 
 
 @nox.session(python=PYTHON_ALL_VERSIONS, reuse_venv=True, default=True)
 def minimums(session: nox.Session) -> None:
     """Test the minimum versions of dependencies."""
-    cpp_python.minimums(session)
+    mqt.nox.minimums(session, build_isolation=False)
 
 
 @nox.session(reuse_venv=True, python=PYTHON_ALL_VERSIONS)
 def qiskit(session: nox.Session) -> None:
     """Test against Qiskit's main branch."""
-    cpp_python.qiskit(session)
+    mqt.nox.qiskit(session, build_isolation=False)
 
 
 @nox.session(python="3.14", reuse_venv=True)
@@ -68,13 +70,13 @@ def docs(session: nox.Session) -> None:
 
     Use "--non-interactive" to avoid serving. Pass "-b linkcheck" to check links.
     """
-    cpp_python.docs(session)
+    mqt.nox.docs(session, build_isolation=False)
 
 
 @nox.session(reuse_venv=True)
 def stubs(session: nox.Session) -> None:
     """Generate type stubs for Python bindings using nanobind."""
-    cpp_python.stubs(
+    mqt.nox.stubs(
         session,
         modules=["mqt.qmap.na", "mqt.qmap.clifford_synthesis", "mqt.qmap.hybrid_mapper", "mqt.qmap.sc"],
     )
