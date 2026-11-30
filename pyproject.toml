@@ -99,7 +99,7 @@ Discussions = "https://github.com/munich-quantum-toolkit/qmap/discussions"
 dev = [
   { include-group = "build" },
   { include-group = "test" },
-  "mqt-nox @ git+https://github.com/munich-quantum-toolkit/nox.git@1a5dd94235ea3c2fffa38558f23ea985f73a3e65",
+  "mqt-nox~=1.0.2",
 ]
 test = [
   "distinctipy>=1.3.4",
