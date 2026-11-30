@@ -10,7 +10,7 @@
 # /// script
 # dependencies = [
 #   "nox>=2026.10.20",
-#   "mqt-nox~=1.0.0",
+#   "mqt-nox~=1.0.1",
 # ]
 # ///
 
