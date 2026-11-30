@@ -235,6 +235,7 @@ mqt-qmap = { workspace = true }
 [tool.cibuildwheel]
 build = "cp3*"
 skip = [ "*-musllinux_*", "cp314t-*" ]
+test-skip = [ "cp*-win_arm64", "cp315t-*" ]
 archs = "auto64"
 build-frontend = "uv"
 test-command = "pytest test/python"
@@ -270,10 +271,6 @@ repair-wheel-command = """\
   delvewheel repair -w {dest_dir} {wheel} --namespace-pkg mqt --exclude mqt-core-ir.dll --exclude mqt-core-qdmi.dll \
   --exclude mqt-core-qdmi-common.dll --exclude mqt-core-qdmi-driver.dll --exclude mqt-core-qasm.dll\
   """
-
-[[tool.cibuildwheel.overrides]]
-select = [ "cp*-win_arm64", "cp315t-*" ]
-test-command = ""
 
 
 [tool.ruff]
