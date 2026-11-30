@@ -10,7 +10,7 @@
 # /// script
 # dependencies = [
 #   "nox>=2026.10.20",
-#   "mqt-nox @ git+https://github.com/munich-quantum-toolkit/nox.git@b24cf5a310a95e8d93a10d1356f359b4f7aacdc8",
+#   "mqt-nox~=1.0.0",
 # ]
 # ///
 
