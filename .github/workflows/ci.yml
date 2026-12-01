@@ -203,9 +203,10 @@ jobs:
             }}
             ${{
               !fromJSON(needs.change-detection.outputs.run-cpp-tests)
-              && 'cpp-tests-ubuntu, cpp-tests-macos, cpp-tests-windows, cpp-coverage,' || ''
+              && 'cpp-tests-ubuntu, cpp-tests-macos, cpp-tests-windows, cpp-coverage,'
+              || (github.event.pull_request.draft && 'cpp-tests-ubuntu,')
+              || ''
             }}
-            ${{ github.event.pull_request.draft && 'cpp-tests-ubuntu,' || '' }}
             ${{
               !fromJSON(needs.change-detection.outputs.run-cpp-linter)
               && 'cpp-linter,' || ''
@@ -220,6 +221,6 @@ jobs:
             }}
             ${{
               !fromJSON(needs.change-detection.outputs.run-cd)
-              && 'packaging' || ''
+              && 'packaging,' || ''
             }}
           jobs: ${{ toJSON(needs) }}
