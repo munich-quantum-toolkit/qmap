@@ -698,7 +698,8 @@ Afterward, navigate to the
 [Releases page](https://github.com/munich-quantum-toolkit/qmap/releases) on
 GitHub, edit the release draft if necessary, and publish the release.
 
-<!--- Links --->
+<!-- Links -->
+
 [clion]: <https://www.jetbrains.com/clion/>
 [vscode]: <https://code.visualstudio.com/>
 [nox]: <https://nox.thea.codes/en/stable/>
