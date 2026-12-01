@@ -20,7 +20,7 @@ jobs:
     uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-change-detection.yml@ffe0f2765a034310f50e3e17715e744daf9789b1 # v3.0.0
     with:
       additional-docs-files: >-
-        ["{CHANGELOG,UPGRADING}.md", ".github/SUPPORT.md", "json/na/**"]
+        ["json/na/**"]
     permissions:
       pull-requests: read
 
