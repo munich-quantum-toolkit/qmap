@@ -18,6 +18,8 @@ requires = [
 [project]
 name = "mqt-qmap"
 version = "3.11.1.dev0"
+import-names = [ "mqt.qmap" ]
+import-namespaces = [ "mqt" ]
 description = "A tool for Quantum Circuit Mapping"
 readme = "README.md"
 keywords = [ "clifford-synthesis", "compiler", "design-automation", "MQT", "quantum-computing" ]
@@ -46,7 +48,6 @@ classifiers = [
   "Topic :: Software Development :: Compilers",
   "Typing :: Typed",
 ]
-dynamic = [ "import-names", "import-namespaces" ]
 dependencies = [
   "mqt-core~=3.12.0",
   "nanobind-backend>=1",
