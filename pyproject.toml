@@ -12,18 +12,20 @@ requires = [
   "mqt-core~=3.12.0",
   "nanobind~=3.1.0",
   "scikit-build-core>=1.1",
-  "vcs-versioning>=2.3",
 ]
 
 
 [project]
 name = "mqt-qmap"
+version = "3.11.1.dev0"
+import-names = [ "mqt.qmap" ]
+import-namespaces = [ "mqt" ]
 description = "A tool for Quantum Circuit Mapping"
 readme = "README.md"
 keywords = [ "clifford-synthesis", "compiler", "design-automation", "MQT", "quantum-computing" ]
 license = "MIT"
 license-files = [ "LICENSE" ]
-requires-python = ">=3.11.5,!=3.14.1"
+requires-python = ">=3.11.5"
 classifiers = [
   "Development Status :: 5 - Production/Stable",
   "Intended Audience :: Information Technology",
@@ -46,7 +48,6 @@ classifiers = [
   "Topic :: Software Development :: Compilers",
   "Typing :: Typed",
 ]
-dynamic = [ "import-names", "import-namespaces", "version" ]
 dependencies = [
   "mqt-core~=3.12.0",
   "nanobind-backend>=1",
@@ -109,7 +110,6 @@ test = [
   "plotly>=6.0.1",
   "pytest>=9.0.1",
   "pytest-cov>=7.1",
-  "pytest-sugar>=1.1.1",
   "pytest-xdist>=3.8",
   "torch!=2.14,!=2.14.1; sys_platform=='linux' and platform_machine=='aarch64'",
   "torch>=2.9",
@@ -141,7 +141,6 @@ build = [
   "mqt-core~=3.12.0",
   "nanobind~=3.1.0",
   "scikit-build-core>=1.1",
-  "vcs-versioning>=2.3",
 ]
 evaluation = [
   "numpy>=1.26",
@@ -185,7 +184,6 @@ ENABLE_IPO = "ON"
 version = ">=1.10"
 
 [tool.scikit-build.sdist]
-include = [ "python/mqt/qmap/_version.py" ]
 exclude = [
   "**/.github",
   "**/doc",
@@ -223,7 +221,7 @@ wheel.py-api = "cp315t"
 required-version = ">=0.13.4"
 cache-keys = [
   { file = "pyproject.toml" },
-  { git = { commit = true, tags = true } },
+  { git = { commit = true } },
   { file = "bindings/**/*.cpp" },
 ]
 
@@ -237,6 +235,7 @@ mqt-qmap = { workspace = true }
 [tool.cibuildwheel]
 build = "cp3*"
 skip = [ "*-musllinux_*", "cp314t-*" ]
+test-skip = [ "cp*-win_arm64", "cp315t-*" ]
 archs = "auto64"
 build-frontend = "uv"
 test-command = "pytest test/python"
@@ -272,10 +271,6 @@ repair-wheel-command = """\
   delvewheel repair -w {dest_dir} {wheel} --namespace-pkg mqt --exclude mqt-core-ir.dll --exclude mqt-core-qdmi.dll \
   --exclude mqt-core-qdmi-common.dll --exclude mqt-core-qdmi-driver.dll --exclude mqt-core-qasm.dll\
   """
-
-[[tool.cibuildwheel.overrides]]
-select = [ "cp*-win_arm64" ]
-test-command = ""
 
 
 [tool.ruff]
@@ -369,7 +364,6 @@ PC170 = "We do not use rST files anymore"
 
 
 [tool.check-sdist]
-sdist-only = [ "python/mqt/qmap/_version.py" ]
 git-only = [
   "docs/*",
   "eval/*",
@@ -439,8 +433,6 @@ strict = true
 testpaths = [ "test/python" ]
 
 
-[tool.coverage]
-
 [tool.coverage.run]
 source = [ "mqt.qmap" ]
 omit = [
@@ -454,19 +446,14 @@ disable_warnings = [
 core = "sysmon"
 
 [tool.coverage.report]
+precision = 1
 exclude_also = [
   "@overload",                 # Overloads are only for static typing
   '\.\.\.',
   "def __dir__()",             # Ignore __dir__ method that exists mainly for better IDE support
   "if TYPE_CHECKING:",
   "raise AssertionError",
-  "raise NotImplementedError"
+  "raise NotImplementedError",
 ]
-
-
-[[tool.dynamic-metadata]]
-provider = "vcs_versioning"
-
-
-[tool.vcs-versioning]
-write_to = "python/mqt/qmap/_version.py"
+skip_empty = true
+show_missing = true
