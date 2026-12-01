@@ -23,7 +23,7 @@ readme = "README.md"
 keywords = [ "clifford-synthesis", "compiler", "design-automation", "MQT", "quantum-computing" ]
 license = "MIT"
 license-files = [ "LICENSE" ]
-requires-python = ">=3.11.5,!=3.14.1"
+requires-python = ">=3.11.5"
 classifiers = [
   "Development Status :: 5 - Production/Stable",
   "Intended Audience :: Information Technology",
@@ -109,7 +109,6 @@ test = [
   "plotly>=6.0.1",
   "pytest>=9.0.1",
   "pytest-cov>=7.1",
-  "pytest-sugar>=1.1.1",
   "pytest-xdist>=3.8",
   "torch!=2.14,!=2.14.1; sys_platform=='linux' and platform_machine=='aarch64'",
   "torch>=2.9",
@@ -433,8 +432,6 @@ strict = true
 testpaths = [ "test/python" ]
 
 
-[tool.coverage]
-
 [tool.coverage.run]
 source = [ "mqt.qmap" ]
 omit = [
@@ -448,11 +445,14 @@ disable_warnings = [
 core = "sysmon"
 
 [tool.coverage.report]
+precision = 1
 exclude_also = [
   "@overload",                 # Overloads are only for static typing
   '\.\.\.',
   "def __dir__()",             # Ignore __dir__ method that exists mainly for better IDE support
   "if TYPE_CHECKING:",
   "raise AssertionError",
-  "raise NotImplementedError"
+  "raise NotImplementedError",
 ]
+skip_empty = true
+show_missing = true
