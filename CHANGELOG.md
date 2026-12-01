@@ -393,6 +393,8 @@ _📚 Refer to the [GitHub Release Notes] for previous changelogs._
 
 <!-- PR links -->
 
+<!-- PR links (sorted by PR number in descending order) -->
+
 [#1244]: https://github.com/munich-quantum-toolkit/qmap/pull/1244
 [#1243]: https://github.com/munich-quantum-toolkit/qmap/pull/1243
 [#1242]: https://github.com/munich-quantum-toolkit/qmap/pull/1242
