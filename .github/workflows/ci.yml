@@ -156,8 +156,8 @@ jobs:
     uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-python-linter.yml@ffe0f2765a034310f50e3e17715e744daf9789b1 # v3.0.0
     with:
       check-stubs: true
-      enable-mypy: false
       enable-ty: true
+      enable-mypy: false
       setup-z3: true
     secrets:
       APP_ID: ${{ secrets.APP_ID }}
