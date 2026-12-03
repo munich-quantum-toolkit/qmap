@@ -245,6 +245,17 @@ public:
   // Default move constructor and move assignment operator
   Architecture(Architecture&&) noexcept = default;
   Architecture& operator=(Architecture&&) noexcept = default;
+  /// Bounds of the zone used for global rotations, in architecture coordinates.
+  struct GlobalZone {
+    static constexpr auto name = "global";
+    std::size_t minX;
+    std::size_t minY;
+    std::size_t maxX;
+    std::size_t maxY;
+  };
+  /// Returns the bounding rectangle of all storage arrays. Each array extends
+  /// one site spacing past its last column and row.
+  [[nodiscard]] auto getGlobalZone() const -> GlobalZone;
   /**
    * Export the architecture for the NAViz tool.
    * specification

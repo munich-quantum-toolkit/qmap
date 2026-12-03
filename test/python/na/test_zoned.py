@@ -45,12 +45,14 @@ architecture_specification = """{
 }"""
 
 
-def test_architecture_to_namachine_string() -> None:
-    """Test the Zoned Neutral Atom Architecture to namachine string conversion."""
-    architecture = ZonedNeutralAtomArchitecture.from_json_string(architecture_specification)
-    namachine_string = architecture.to_namachine_string()
-    assert isinstance(namachine_string, str)
-    assert len(namachine_string) > 0
+def test_global_rotation_zone() -> None:
+    """Compile a global Y rotation and export its bounds across both storage arrays."""
+    architecture = ZonedNeutralAtomArchitecture.from_json_file(
+        str(circ_dir.parent / "architectures" / "two_storage_arrays.json")
+    )
+    program = RoutingAwareCompiler(architecture).compile(load(circ_dir / "small.qasm"))
+    assert "@+ ry 3.14159 global" in program.splitlines()
+    assert "zone global {\n    from: (2, 4)\n    to: (26, 14)\n}" in architecture.to_namachine_string()
 
 
 @pytest.fixture

@@ -27,6 +27,9 @@ returns `unknown`. An interrupted search cannot certify optimality.
 
 ### Zoned neutral-atom compilation
 
+Re-export the `.namachine` file to animate global rotations in existing zoned
+`.naviz` programs. The machine file now defines the `global` target.
+
 Regenerate compiled circuits that apply a Hadamard or another supported
 single-qubit gate to every atom in a custom gate. MQT QMAP emits a global Y
 rotation for Y and RY, and local RZ or U3 operations for the other gates.

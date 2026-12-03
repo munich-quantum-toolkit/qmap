@@ -27,6 +27,8 @@ releases may include breaking changes.
 
 ### Fixed
 
+- 🐛 Export the storage zone targeted by global rotations in zoned neutral-atom
+  programs so MQT NAViz can apply them ([#1258]) ([**@denialhaag**])
 - 🐛 Restore the initial atom placement for each hybrid mapping run. Preserve
   abstract routing operations during native conversion. Use the current atom
   placement for synthesis adjacency and score buffered operations in circuit
@@ -393,6 +395,7 @@ _📚 Refer to the [GitHub Release Notes] for previous changelogs._
 
 <!-- PR links (sorted by PR number in descending order) -->
 
+[#1258]: https://github.com/munich-quantum-toolkit/qmap/pull/1258
 [#1244]: https://github.com/munich-quantum-toolkit/qmap/pull/1244
 [#1243]: https://github.com/munich-quantum-toolkit/qmap/pull/1243
 [#1242]: https://github.com/munich-quantum-toolkit/qmap/pull/1242
