@@ -29,101 +29,62 @@
 #include <vector>
 
 namespace na::zoned {
-/**
- * @brief An acousto-optic deflector (AOD) provides a rectangular array of
- * movable traps.
- */
+/// A 2D-Array of AOD traps
 struct AOD {
   std::size_t id = 0;
   std::size_t siteSeparation = 0;
   std::size_t nRows = 0;
   std::size_t nCols = 0;
 
-  /**
-   * @brief Construct an empty AOD array.
-   */
+  /// Creates an AOD with default values.
   AOD() = default;
-  /**
-   * @brief Read an AOD array from its JSON specification.
-   */
+  /// Creates an AOD from a JSON specification.
   [[nodiscard]] static auto fromJSON(nlohmann::json aodSpec) -> AOD;
 };
 
-/**
- * @brief A spatial light modulator (SLM) provides a rectangular array of fixed
- * traps.
- */
+/// A 2D-array of SLM traps.
 struct SLM {
-  /**
-   * @brief This identifier appears in the trap names exported to MQT NAViz.
-   */
-  std::size_t id = 0;
-  /**
-   * @brief The first value gives the column spacing and the second gives the
-   * row spacing.
-   */
+  std::size_t id = 0; ///< SLM id, used only in output
+  /// Separation of individual sites in x and y direction.
   std::pair<std::size_t, std::size_t> siteSeparation{0, 0};
-  /**
-   * @brief Each column contains this many trap sites.
-   */
-  std::size_t nRows = 0;
-  /**
-   * @brief Each row contains this many trap sites.
-   */
-  std::size_t nCols = 0;
-  /**
-   * @brief This (x, y) position locates the site at row 0, column 0.
-   */
+  std::size_t nRows = 0; ///< number of rows
+  std::size_t nCols = 0; ///< number of columns
+  /// X,Y-coordinate of the left uppermost SLM.
   std::pair<std::size_t, std::size_t> location{0, 0};
   /**
-   * @brief This pointer identifies the SLM pair in an entanglement zone.
-   * @details Storage SLMs have a null pointer.
+   * If the SLM is used in entanglement zone, a pointer to all entanglement
+   * SLMs in the same group.
    */
   const std::array<SLM, 2>* entanglementZone_ = nullptr;
-  /**
-   * @brief This identifier appears in the CZ zone name exported to MQT NAViz.
-   */
+  /// Only used for printing.
   std::optional<std::size_t> entanglementId_ = std::nullopt;
-  /**
-   * @brief Construct an empty SLM array.
-   */
+  /// Creates an SLM with default values.
   SLM() = default;
-  /**
-   * @brief Read an SLM array from its JSON specification.
-   */
+  /// Creates an SLM array from a JSON specification.
   [[nodiscard]] static auto fromJSON(nlohmann::json slmSpec) -> SLM;
-  /**
-   * @brief Check whether this SLM belongs to an entanglement zone.
-   */
+  /// @return true if the SLM is part of an entanglement zone.
   [[nodiscard]] auto isEntanglement() const -> bool {
     return entanglementZone_ != nullptr;
   }
-  /**
-   * @brief Check whether this SLM belongs to a storage zone.
-   */
+  /// @return true, if the SLM is part of a storage zone.
   [[nodiscard]] auto isStorage() const -> bool { return !isEntanglement(); }
   /**
-   * @brief Compare the geometry and entanglement zone of two SLMs.
-   * @details Equality requires the same location, row and column counts, site
-   * spacing, and entanglement zone pointer.
+   * @return true, if both SLMs are equal, i.e., they have the same
+   * location and dimensions.
    */
   [[nodiscard]] auto operator==(const SLM& other) const -> bool;
 };
-/**
- * @brief Identify a site by its SLM, row, and column.
- */
+/// An element of type Site identifies a concrete site in an SLM array.
 using Site =
     std::tuple<std::reference_wrapper<const SLM>, std::size_t, std::size_t>;
 /**
- * @brief Map each SLM to a value.
- * @tparam V Type of the mapped value.
+ * An unordered map from an SLM to a value of type V.
+ * @tparam V the type of the value
  */
 template <class V>
 using SLMMap = std::unordered_map<std::reference_wrapper<const SLM>, V>;
 } // namespace na::zoned
-/**
- * @brief Combine the hashes of both elements of a pair.
- */
+/// Hash function for pairs where both unqualified types have a hash function.
 template <class F, class S> struct std::hash<std::pair<F, S>> {
   size_t operator()(const std::pair<F, S>& p) const noexcept {
     const auto h1 =
@@ -133,9 +94,7 @@ template <class F, class S> struct std::hash<std::pair<F, S>> {
     return qc::combineHash(h1, h2);
   }
 };
-/**
- * @brief Combine the hashes of all three tuple elements.
- */
+/// Hash function for 3-tuples where all unqualified types have a hash function.
 template <class S, class T, class U> struct std::hash<std::tuple<S, T, U>> {
   size_t operator()(const std::tuple<S, T, U>& t) const noexcept {
     const auto h1 = std::hash<std::remove_cv_t<std::remove_reference_t<S>>>{}(
@@ -147,17 +106,13 @@ template <class S, class T, class U> struct std::hash<std::tuple<S, T, U>> {
     return qc::combineHash(qc::combineHash(h1, h2), h3);
   }
 };
-/**
- * @brief Hash an SLM by its location.
- */
+/// Hash function for an SLM based on its location.
 template <> struct std::hash<na::zoned::SLM> {
   size_t operator()(const na::zoned::SLM& slm) const noexcept {
     return std::hash<std::pair<size_t, size_t>>{}(slm.location);
   }
 };
-/**
- * @brief Combine the hashes of both array elements.
- */
+/// An array of length 2 where the unqualified type has a hash function.
 template <class T> struct std::hash<std::array<T, 2>> {
   size_t operator()(const std::array<T, 2>& p) const noexcept {
     const auto h1 =
@@ -167,18 +122,14 @@ template <class T> struct std::hash<std::array<T, 2>> {
     return qc::combineHash(h1, h2);
   }
 };
-/**
- * @brief Hash the value held by a reference wrapper.
- */
+/// Hash function for std::reference_wrapper
 template <class T> struct std::hash<std::reference_wrapper<T>> {
   size_t operator()(const T& ref) const noexcept {
     return std::hash<std::remove_const_t<std::remove_reference_t<T>>>{}(ref);
   }
 };
 namespace std {
-/**
- * @brief Compare the values held by two reference wrappers.
- */
+/// Equality operator for std::reference_wrapper
 template <typename T>
 bool operator==(const std::reference_wrapper<const T>& lhs,
                 const std::reference_wrapper<const T>& rhs) {
@@ -186,131 +137,112 @@ bool operator==(const std::reference_wrapper<const T>& lhs,
 }
 } // namespace std
 namespace na::zoned {
-/**
- * @brief A zoned neutral-atom architecture defines storage and entanglement
- * zones.
- * @details The architecture owns the storage SLMs, the pair of SLMs in each
- * entanglement zone, and the AODs. Sites refer to these SLMs.
- */
+/// Class to define zone architecture.
 struct Architecture {
+  std::string name; ///< name of the architecture
   /**
-   * @brief The exporter writes this name to the MQT NAViz machine file.
-   */
-  std::string name;
-  /**
-   * @brief Each entry owns one storage SLM.
+   * All storage zones of the architecture. The objects are owned by the
+   * Architecture class. Outside the class, the SLMs are only referenced.
    */
   std::vector<std::unique_ptr<SLM>> storageZones;
   /**
-   * @brief Each entry owns the pair of SLMs in one entanglement zone.
+   * All entanglement zones of the architecture. Each entanglement zone
+   * Outside the class, the SLMs are only referenced.
    */
   std::vector<std::unique_ptr<std::array<SLM, 2>>> entanglementZones;
   /**
-   * @brief Each entry owns one AOD array.
+   * All AODs of the architecture. The objects are owned by the Architecture
+   * class. Outside the class, the AODs are only referenced.
    */
   std::vector<std::unique_ptr<AOD>> aods;
-  /**
-   * @brief Specify durations for gates and atom transfers.
-   */
+  /// A struct to define the operation durations.
   struct OperationDurations {
-    /**
-     * @brief An atom transfer takes this many microseconds.
-     */
-    double timeAtomTransfer = 15;
-    /**
-     * @brief A Rydberg gate takes this many microseconds.
-     */
-    double timeRydbergGate = 0.36;
-    /**
-     * @brief A single-qubit gate takes this many microseconds.
-     */
-    double timeSingleQubitGate = 0.625;
+    double timeAtomTransfer = 15;       ///< us
+    double timeRydbergGate = 0.36;      ///< us
+    double timeSingleQubitGate = 0.625; ///< us
   };
-  /**
-   * @brief This field holds the operation durations supplied in the JSON input.
-   */
+  /// Operation durations.
   std::optional<OperationDurations> operationDurations;
-  /**
-   * @brief Specify fidelities for gates and atom transfers.
-   */
+  /// A struct to define the operation fidelities.
   struct OperationFidelities {
     double fidelityRydbergGate = 0.995;
     double fidelitySingleQubitGate = 0.9997;
     double fidelityAtomTransfer = 0.999;
   };
-  /**
-   * @brief This field holds the operation fidelities supplied in the JSON
-   * input.
-   */
+  /// Operation fidelities.
   std::optional<OperationFidelities> operationFidelities;
+  std::optional<double> qubitT1; ///< T1 time of the qubit in us
   /**
-   * @brief Record the qubit relaxation time (T1) in microseconds.
-   */
-  std::optional<double> qubitT1;
-  /**
-   * @brief Give the minimum x coordinate of each Rydberg zone.
+   * Minimum X coordinates of the different Rydberg zones, i.e., where the
+   * Rydberg laser can affect the atoms.
    */
   std::vector<std::size_t> rydbergRangeMinX;
   /**
-   * @brief Give the maximum x coordinate of each Rydberg zone.
+   * Maximum X coordinates of the different Rydberg zones, i.e., where the
+   * Rydberg laser can affect the atoms.
    */
   std::vector<std::size_t> rydbergRangeMaxX;
   /**
-   * @brief Give the minimum y coordinate of each Rydberg zone.
+   * Minimum Y coordinates of the different Rydberg zones, i.e., where the
+   * Rydberg laser can affect the atoms.
    */
   std::vector<std::size_t> rydbergRangeMinY;
   /**
-   * @brief Give the maximum y coordinate of each Rydberg zone.
+   * Maximum Y coordinates of the different Rydberg zones, i.e., where the
+   * Rydberg laser can affect the atoms.
    */
   std::vector<std::size_t> rydbergRangeMaxY;
 
 private:
   /**
-   * @brief Map each entanglement site to its nearest storage site.
+   * A map from an entanglement site to its nearest storage site. The nearest
+   * @see storageToNearestEntanglementSite
    */
   SLMMap<std::vector<std::vector<Site>>> entanglementToNearestStorageSite;
   /**
-   * @brief Map each pair of storage sites to a common entanglement site.
+   * A map from a pair of storage sites to their common nearest entanglement
+   * @see entanglementToNearestStorageSite
    */
   SLMMap<std::vector<std::vector<SLMMap<std::vector<std::vector<Site>>>>>>
       storageToNearestEntanglementSite;
 
 public:
   /**
-   * @brief Read a zoned architecture from a JSON file.
-   * @param filename Path to the architecture file.
+   * Creates an Architecture from a JSON file.
+   * @param filename the name of the file given as a string
    */
   [[nodiscard]] static auto fromJSONFile(const std::string& filename)
       -> Architecture {
     return fromJSON(std::ifstream(filename));
   }
   /**
-   * @brief Read a zoned architecture from a JSON stream.
-   * @param ifs Input stream containing the architecture specification.
+   * Creates an Architecture from a JSON stream.
+   * @param ifs the input stream containing the JSON specification
    */
   [[nodiscard]] static auto fromJSON(std::istream&& ifs) -> Architecture {
     return fromJSON(nlohmann::json::parse(std::move(ifs)));
   }
   /**
-   * @brief Parse a zoned architecture from a JSON string.
-   * @param json Text of the architecture specification.
+   * Creates an Architecture from a JSON string.
+   * @param json the JSON string
    */
   [[nodiscard]] static auto fromJSONString(const std::string_view& json)
       -> Architecture {
     return fromJSON(nlohmann::json::parse(json));
   }
   /**
-   * @brief Build a zoned architecture from a JSON object.
-   * @param json Parsed architecture specification.
+   * Creates an Architecture from a JSON object.
+   * @param json the JSON specification
    */
   [[nodiscard]] static auto fromJSON(const nlohmann::json& json)
       -> Architecture;
-  /**
-   * @brief Construct an empty architecture.
-   */
+  /// Creates an empty Architecture.
   Architecture() = default;
+  // Explicitly delete copy constructor and copy assignment operator because the
+  // SLMs and AODs owned by the Architecture cannot be copied.
   Architecture(const Architecture&) = delete;
   Architecture& operator=(const Architecture&) = delete;
+  // Default move constructor and move assignment operator
   Architecture(Architecture&&) noexcept = default;
   Architecture& operator=(Architecture&&) noexcept = default;
   /**
@@ -364,73 +296,77 @@ public:
     exportNAVizMachine(std::filesystem::path(filename));
   }
   /**
-   * @brief Check whether the row and column lie within the SLM array.
+   * Check if the given position is a valid SLM position, i.e., whether the
+   * given row and column are within the range of the SLM.
    */
   [[nodiscard]] auto isValidSLMPosition(const SLM& slm, std::size_t r,
                                         std::size_t c) const -> bool;
   /**
-   * @brief Return the (x, y) coordinates of an SLM site in the architecture.
+   * Compute the exact location of the SLM site given the row and column
+   * indices expressed in coordinates in the global coordinate system.
    */
   [[nodiscard]] auto exactSLMLocation(const SLM& slm, std::size_t r,
                                       std::size_t c) const
       -> std::pair<std::size_t, std::size_t>;
-  /**
-   * @brief Compute the Euclidean distance between two SLM sites.
-   */
+  /// Compute the distance between two specific SLM sites
   auto distance(const SLM& idx1, std::size_t r1, std::size_t c1,
                 const SLM& idx2, std::size_t r2, std::size_t c2) const
       -> double;
-  /**
-   * @brief Look up the nearest storage site for an entanglement site.
-   */
+  /// Return the nearest storage site for an entanglement site
   auto nearestStorageSite(const SLM& slm, std::size_t r, std::size_t c) const
       -> const
       std::tuple<std::reference_wrapper<const SLM>, std::size_t, std::size_t>&;
   /**
-   * @brief Look up the entanglement site chosen for a pair of storage sites.
+   * Return the nearest entanglement site for two qubit in the storage zone
+   * based on the position of two qubits
    */
   auto nearestEntanglementSite(const SLM& idx1, std::size_t r1, std::size_t c1,
                                const SLM& idx2, std::size_t r2,
                                std::size_t c2) const -> const
       std::tuple<std::reference_wrapper<const SLM>, std::size_t, std::size_t>&;
   /**
-   * @brief Compute the travel distance from two storage sites to their common
-   * entanglement site.
-   * @details For sites in the same row of the same SLM, return the longer of
-   * the two distances because the atoms can move together. For all other pairs,
-   * return the sum.
+   * Return the maximum/sum of the distance to move two qubits to one rydberg
+   * site. If the two qubits are in the same row, i.e., can be picked up
+   * simultaneously, the maximum distance is returned. Otherwise, the
+   * sum of the distances is returned.
    */
   auto nearestEntanglementSiteDistance(const SLM& slm1, std::size_t r1,
                                        std::size_t c1, const SLM& slm2,
                                        std::size_t r2, std::size_t c2) const
       -> double;
-  /**
-   * @brief Return the site at the same row and column on the paired
-   * entanglement SLM.
-   */
+  /// Returns the other site of a pair of entanglement sites
   auto otherEntanglementSite(const SLM& slm, std::size_t r, std::size_t c) const
       -> std::tuple<std::reference_wrapper<const SLM>, std::size_t,
                     std::size_t>;
 
 private:
-  /**
-   * @brief Initialize the logger if needed.
-   */
+  /// Initialize the logger if it is not already initialized.
   static auto initializeLog() -> void;
   /**
-   * @brief Build the lookup tables for transfers between storage and
-   * entanglement sites.
+   * Compute the site region for entanglement zone and the nearest entanglement
+   * site for each storage site.
    */
   auto preprocessing() -> void;
   /**
-   * @brief Find the storage SLM whose bounding rectangle is closest to (x, y).
+   * In the loop, we will calculate a lower bound of the distance
+   * between the entanglement site and a storage SLM. Any site in the
+   * storage SLM will have at least this distance to the entanglement
+   * site. This distance will be the variable @c minimalDistance.
+   * Among all storage SLMs, we will find the one that has the minimum
+   * distance to the entanglement site, the @c minimumDistance.
+   * @note those functions are meant to be used in @ref preprocessing.
    */
   [[nodiscard]] auto findNearestStorageSLM(size_t x, size_t y) const
       -> const SLM&;
   /**
-   * @brief Select an entanglement SLM for two storage positions.
-   * @details Choose the SLM with the smallest lower bound on the total distance
-   * from both positions to a common site.
+   * In the loop, we will calculate a lower bound of the distance
+   * between the entanglement site and a storage SLM. Any site in
+   * the storage SLM will have at least this distance to the
+   * entanglement site. This distance will be the variable @c
+   * minimalDistance. Among all storage SLMs, we will find the one
+   * that has the minimum distance to the entanglement site, the @c
+   * minimumDistance.
+   * @note those functions are meant to be used in @ref preprocessing.
    */
   [[nodiscard]] auto findNearestEntanglementSLM(size_t x, size_t y,
                                                 size_t otherX,
