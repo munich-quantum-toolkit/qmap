@@ -77,6 +77,12 @@ incompatible.
 QDMI no longer provides calibration submission or pulse-support metadata. Use
 the device vendor's interface for calibration.
 
+### Python version queries
+
+This release removes the attribute for querying the version of the Python
+package, `mqt.qmap.__version__`. Use `importlib.metadata.version("mqt-qmap")` to
+query the installed version.
+
 ## [3.11.0]
 
 This release updates the minimum required `mqt-core` version to 3.11.0. Rebuild
