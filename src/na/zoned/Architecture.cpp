@@ -514,6 +514,24 @@ auto Architecture::fromJSON(const nlohmann::json& json) -> Architecture {
   arch.preprocessing();
   return arch;
 }
+auto Architecture::getGlobalZone() const -> GlobalZone {
+  GlobalZone bounds{.minX = std::numeric_limits<std::size_t>::max(),
+                    .minY = std::numeric_limits<std::size_t>::max(),
+                    .maxX = 0,
+                    .maxY = 0};
+  for (const auto& slm : storageZones) {
+    bounds.minX = std::min(bounds.minX, slm->location.first);
+    bounds.minY = std::min(bounds.minY, slm->location.second);
+    bounds.maxX =
+        std::max(bounds.maxX,
+                 slm->location.first + slm->siteSeparation.first * slm->nCols);
+    bounds.maxY =
+        std::max(bounds.maxY, slm->location.second +
+                                  slm->siteSeparation.second * slm->nRows);
+  }
+  return bounds;
+}
+
 auto Architecture::exportNAVizMachine() const -> std::string {
   std::stringstream ss;
   ss << "name: \"" << name << "\"\n";
@@ -530,6 +548,9 @@ auto Architecture::exportNAVizMachine() const -> std::string {
        << " {\n    from: (" << minX << ", " << minY << ")\n    to: (" << maxX
        << ", " << maxY << ")\n}\n";
   }
+  const auto [minX, minY, maxX, maxY] = getGlobalZone();
+  ss << "zone " << GlobalZone::name << " {\n    from: (" << minX << ", " << minY
+     << ")\n    to: (" << maxX << ", " << maxY << ")\n}\n";
   // Generate traps for storage slms
   for (const auto& slm : storageZones) {
     for (std::size_t row = 0; row < slm->nRows; ++row) {
