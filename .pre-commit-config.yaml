@@ -171,7 +171,7 @@ repos:
 
   ## Check Python types with ty
   - repo: https://github.com/astral-sh/ty-pre-commit
-    rev: v0.0.108
+    rev: v0.0.112
     hooks:
       - id: ty
         args: [--no-install-project]
