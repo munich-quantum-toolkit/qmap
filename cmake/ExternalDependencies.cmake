@@ -72,7 +72,7 @@ set(MQT_CORE_MINIMUM_VERSION 3.12.0
 set(MQT_CORE_VERSION 3.12.0
     CACHE STRING "MQT Core version")
 # renovate: datasource=github-tags depName=munich-quantum-toolkit/core
-set(MQT_CORE_REV "4012aa9c4e497561d56bea678e532fd38c24c421" # tag=v3.12.0
+set(MQT_CORE_REV "020cb98c2acb4d62a15193f09e1ec6774460c867" # tag=v4.2.1
     CACHE STRING "MQT Core identifier (tag, branch or commit hash)")
 set(MQT_CORE_REPO_OWNER "munich-quantum-toolkit"
     CACHE STRING "MQT Core repository owner (change when using a fork)")
