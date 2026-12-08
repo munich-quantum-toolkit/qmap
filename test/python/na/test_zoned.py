@@ -45,16 +45,6 @@ architecture_specification = """{
 }"""
 
 
-def test_global_rotation_zone() -> None:
-    """Compile a global Y rotation and export its bounds across both storage arrays."""
-    architecture = ZonedNeutralAtomArchitecture.from_json_file(
-        str(circ_dir.parent / "architectures" / "two_storage_arrays.json")
-    )
-    program = RoutingAwareCompiler(architecture).compile(load(circ_dir / "small.qasm"))
-    assert "@+ ry 3.14159 global" in program.splitlines()
-    assert "zone global {\n    from: (2, 4)\n    to: (26, 14)\n}" in architecture.to_namachine_string()
-
-
 @pytest.fixture
 def compiler() -> RoutingAwareCompiler:
     """Return an MQT QMAP's Zoned Neutral Atom Compiler initialized with the above architecture and settings."""
@@ -83,3 +73,21 @@ def test_global_hadamard(compiler: RoutingAwareCompiler) -> None:
     output = compiler.compile(load(circuit))
     for qubit in range(5):
         assert output.count(f"1.57080 0.00000 3.14159 atom{qubit}\n") == 1
+
+
+def test_global_rotation_zone() -> None:
+    """A global rotation between CZ gates covers storage and entanglement sites."""
+    architecture = ZonedNeutralAtomArchitecture.from_json_file(
+        str(circ_dir.parent / "architectures" / "two_storage_arrays.json")
+    )
+    rotation = QuantumCircuit(4)
+    rotation.ry(0.5, range(4))
+    circuit = QuantumCircuit(4)
+    circuit.cz(0, 1)
+    circuit.append(rotation.to_gate(), range(4))
+    circuit.cz(0, 2)
+
+    program = RoutingAwareCompiler(architecture).compile(load(circuit))
+    gates = [line for line in program.splitlines() if line.startswith(("@+ cz ", "@+ ry "))]
+    assert gates == ["@+ cz zone_cz0", "@+ ry 0.50000 global", "@+ cz zone_cz0"]
+    assert "zone global {\n    from: (2, 4)\n    to: (29, 36)\n}" in architecture.to_namachine_string()

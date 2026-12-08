@@ -27,8 +27,8 @@ releases may include breaking changes.
 
 ### Fixed
 
-- 🐛 Export the storage zone targeted by global rotations in zoned neutral-atom
-  programs so MQT NAViz can apply them ([#1258]) ([**@denialhaag**])
+- 🐛 Export the global rotation zone for MQT NAViz so rotations reach atoms in
+  both storage and entanglement arrays ([#1258]) ([**@denialhaag**])
 - 🐛 Restore the initial atom placement for each hybrid mapping run. Preserve
   abstract routing operations during native conversion. Use the current atom
   placement for synthesis adjacency and score buffered operations in circuit

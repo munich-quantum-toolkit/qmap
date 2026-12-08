@@ -520,15 +520,21 @@ auto Architecture::getGlobalZone() const -> GlobalZone {
                     .minY = std::numeric_limits<std::size_t>::max(),
                     .maxX = 0,
                     .maxY = 0};
+  const auto includeSLM = [&bounds](const SLM& slm) {
+    const auto& [x, y] = slm.location;
+    const auto& [dx, dy] = slm.siteSeparation;
+    bounds.minX = std::min(bounds.minX, x);
+    bounds.minY = std::min(bounds.minY, y);
+    bounds.maxX = std::max(bounds.maxX, x + dx * slm.nCols);
+    bounds.maxY = std::max(bounds.maxY, y + dy * slm.nRows);
+  };
   for (const auto& slm : storageZones) {
-    bounds.minX = std::min(bounds.minX, slm->location.first);
-    bounds.minY = std::min(bounds.minY, slm->location.second);
-    bounds.maxX =
-        std::max(bounds.maxX,
-                 slm->location.first + slm->siteSeparation.first * slm->nCols);
-    bounds.maxY =
-        std::max(bounds.maxY, slm->location.second +
-                                  slm->siteSeparation.second * slm->nRows);
+    includeSLM(*slm);
+  }
+  for (const auto& zone : entanglementZones) {
+    for (const auto& slm : *zone) {
+      includeSLM(slm);
+    }
   }
   return bounds;
 }
