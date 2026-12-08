@@ -514,6 +514,7 @@ auto Architecture::fromJSON(const nlohmann::json& json) -> Architecture {
   arch.preprocessing();
   return arch;
 }
+
 auto Architecture::getGlobalZone() const -> GlobalZone {
   GlobalZone bounds{.minX = std::numeric_limits<std::size_t>::max(),
                     .minY = std::numeric_limits<std::size_t>::max(),
