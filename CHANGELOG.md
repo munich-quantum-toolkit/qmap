@@ -53,6 +53,11 @@ releases may include breaking changes.
   both superconducting mappers when the circuit fits the device ([#1234])
   ([**@burgholzer**])
 
+### Removed
+
+- 🔥 Remove the attribute for querying the version of the Python package
+  ([#1259]) ([**@denialhaag**])
+
 ## [3.11.0] - 2026-10-12
 
 _If you are upgrading: please see [`UPGRADING.md`](UPGRADING.md#3110)._
@@ -395,6 +400,7 @@ _📚 Refer to the [GitHub Release Notes] for previous changelogs._
 
 <!-- PR links (sorted by PR number in descending order) -->
 
+[#1259]: https://github.com/munich-quantum-toolkit/qmap/pull/1259
 [#1258]: https://github.com/munich-quantum-toolkit/qmap/pull/1258
 [#1244]: https://github.com/munich-quantum-toolkit/qmap/pull/1244
 [#1243]: https://github.com/munich-quantum-toolkit/qmap/pull/1243

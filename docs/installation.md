@@ -74,7 +74,7 @@ downloaded and installed.
 Verify the installation:
 
 ```console
-python -c "import mqt.qmap; print(mqt.qmap.__version__)"
+python -c "from importlib.metadata import version; print(version('mqt.qmap'))"
 ```
 
 This prints the installed package version.
