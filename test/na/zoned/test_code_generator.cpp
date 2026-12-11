@@ -280,6 +280,14 @@ TEST_F(CodeGeneratorGenerateTest, U2Gate) {
       "atom (0.000, 0.000) atom0\n"
       "@+ u 1.57080 0.10000 0.20000 atom0\n");
 }
+TEST_F(CodeGeneratorGenerateTest, RGate) {
+  const auto& slm = *architecture.storageZones.front();
+  const auto layers = makeSingleOpLayer<qc::StandardOperation>(
+      0U, qc::R, std::vector{0.5, 0.25});
+  EXPECT_EQ(codeGenerator.generate(layers, {{{slm, 0, 0}}}, {}).toString(),
+            "atom (0.000, 0.000) atom0\n"
+            "@+ u 0.50000 -1.32080 1.32080 atom0\n");
+}
 TEST_F(CodeGeneratorGenerateTest, RXGate) {
   const auto& slm = *architecture.storageZones.front();
   EXPECT_EQ(
