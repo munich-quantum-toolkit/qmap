@@ -1028,13 +1028,13 @@ HeuristicPlacer::HeuristicPlacer(const Architecture& architecture,
 }
 
 auto HeuristicPlacer::place(
-    const size_t nQubits,
+    Placement initialPlacement,
     const std::vector<TwoQubitGateLayer>& twoQubitGateLayers,
     const std::vector<std::unordered_set<qc::Qubit>>& reuseQubits)
     -> std::vector<Placement> {
   std::vector<Placement> placement;
   placement.reserve((2 * twoQubitGateLayers.size()) + 1);
-  placement.emplace_back(architecture_.get().makeInitialPlacement(nQubits));
+  placement.emplace_back(std::move(initialPlacement));
   const std::unordered_set<qc::Qubit> noReuse;
   const TwoQubitGateLayer noGates;
   for (size_t layer = 0; layer < twoQubitGateLayers.size(); ++layer) {

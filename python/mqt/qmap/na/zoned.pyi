@@ -7,6 +7,7 @@
 # Licensed under the MIT License
 
 import enum
+from collections.abc import Sequence
 
 import mqt.core.ir
 
@@ -121,14 +122,23 @@ class RoutingAgnosticCompiler:
             ValueError: If the string is not a valid JSON string
         """
 
-    def compile(self, qc: mqt.core.ir.QuantumComputation) -> str:
+    def compile(
+        self, qc: mqt.core.ir.QuantumComputation, *, initial_placement: Sequence[tuple[int, int, int]] | None = None
+    ) -> str:
         """Compile a quantum circuit for the zoned neutral atom architecture.
 
         Args:
-            qc: The quantum circuit
+            qc: The quantum circuit.
+            initial_placement: Storage traps in qubit order.
+                Each entry is an (SLM ID, row, column) tuple with zero-based row and
+                column indices. Omit this argument for automatic placement.
 
         Returns:
-            The compilation result as a string in the .naviz format.
+            The compiled program in .naviz format.
+
+        Raises:
+            ValueError: If the number of sites differs from the number of qubits,
+                a site is invalid, or two qubits occupy the same position.
         """
 
     def stats(self) -> dict[str, float]:
@@ -200,14 +210,23 @@ class RoutingAwareCompiler:
             ValueError: If the string is not a valid JSON string
         """
 
-    def compile(self, qc: mqt.core.ir.QuantumComputation) -> str:
+    def compile(
+        self, qc: mqt.core.ir.QuantumComputation, *, initial_placement: Sequence[tuple[int, int, int]] | None = None
+    ) -> str:
         """Compile a quantum circuit for the zoned neutral atom architecture.
 
         Args:
-            qc: The quantum circuit
+            qc: The quantum circuit.
+            initial_placement: Storage traps in qubit order.
+                Each entry is an (SLM ID, row, column) tuple with zero-based row and
+                column indices. Omit this argument for automatic placement.
 
         Returns:
-            The compilation result as a string in the .naviz format.
+            The compiled program in .naviz format.
+
+        Raises:
+            ValueError: If the number of sites differs from the number of qubits,
+                a site is invalid, or two qubits occupy the same position.
         """
 
     def stats(self) -> dict[str, float]:

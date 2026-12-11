@@ -65,14 +65,14 @@ protected:
 };
 TEST_F(AStarPlacerPlaceTest, Empty) {
   constexpr size_t nQubits = 1;
-  EXPECT_THAT(placer.place(nQubits,
+  EXPECT_THAT(placer.place(architecture.makeInitialPlacement(nQubits),
                            std::vector<std::vector<std::array<qc::Qubit, 2>>>{},
                            std::vector<std::unordered_set<qc::Qubit>>{}),
               ::testing::ElementsAre(::testing::SizeIs(nQubits)));
 }
 TEST_F(AStarPlacerPlaceTest, OneGate) {
   constexpr size_t nQubits = 2;
-  EXPECT_THAT(placer.place(nQubits,
+  EXPECT_THAT(placer.place(architecture.makeInitialPlacement(nQubits),
                            std::vector<std::vector<std::array<qc::Qubit, 2>>>{
                                {{0U, 1U}}},
                            std::vector<std::unordered_set<qc::Qubit>>{}),
@@ -83,7 +83,7 @@ TEST_F(AStarPlacerPlaceTest, OneGate) {
 TEST_F(AStarPlacerPlaceTest, TwoGatesCons) {
   constexpr size_t nQubits = 4;
   const auto& placement = placer.place(
-      nQubits,
+      architecture.makeInitialPlacement(nQubits),
       std::vector<std::vector<std::array<qc::Qubit, 2>>>{{{0U, 1U}, {2U, 3U}}},
       std::vector<std::unordered_set<qc::Qubit>>{});
   EXPECT_THAT(placement, ::testing::SizeIs(3));
@@ -122,7 +122,8 @@ TEST_F(AStarPlacerPlaceTest, TwoGatesCons) {
 TEST_F(AStarPlacerPlaceTest, OneGateCross) {
   constexpr size_t nQubits = 2;
   const auto& placement = placer.place(
-      nQubits, std::vector<std::vector<std::array<qc::Qubit, 2>>>{{{1U, 0U}}},
+      architecture.makeInitialPlacement(nQubits),
+      std::vector<std::vector<std::array<qc::Qubit, 2>>>{{{1U, 0U}}},
       std::vector<std::unordered_set<qc::Qubit>>{});
   EXPECT_THAT(placement, ::testing::SizeIs(3));
   EXPECT_THAT(placement, ::testing::Each(::testing::SizeIs(nQubits)));
@@ -142,7 +143,7 @@ TEST_F(AStarPlacerPlaceTest, OneGateCross) {
 TEST_F(AStarPlacerPlaceTest, TwoGatesZip) {
   constexpr size_t nQubits = 4;
   const auto& placement = placer.place(
-      nQubits,
+      architecture.makeInitialPlacement(nQubits),
       std::vector<std::vector<std::array<qc::Qubit, 2>>>{{{0U, 2U}, {1U, 3U}}},
       std::vector<std::unordered_set<qc::Qubit>>{});
   EXPECT_THAT(placement, ::testing::SizeIs(3));
@@ -168,7 +169,7 @@ TEST_F(AStarPlacerPlaceTest, TwoGatesZip) {
 TEST_F(AStarPlacerPlaceTest, FullEntanglementZone) {
   constexpr size_t nQubits = 32;
   const auto& placement = placer.place(
-      nQubits,
+      architecture.makeInitialPlacement(nQubits),
       std::vector<std::vector<std::array<qc::Qubit, 2>>>{{{0U, 1U},
                                                           {2U, 3U},
                                                           {4U, 5U},
@@ -200,7 +201,7 @@ TEST_F(AStarPlacerPlaceTest, FullEntanglementZone) {
 TEST_F(AStarPlacerPlaceTest, TwoTwoQubitLayerReuse) {
   constexpr size_t nQubits = 3;
   const auto& placement =
-      placer.place(nQubits,
+      placer.place(architecture.makeInitialPlacement(nQubits),
                    std::vector<std::vector<std::array<qc::Qubit, 2>>>{
                        {{0U, 1U}}, {{1U, 2U}}},
                    std::vector<std::unordered_set<qc::Qubit>>{{1U}});
@@ -238,7 +239,7 @@ TEST(HeuristicPlacerTest, NoSolution) {
   constexpr size_t nQubits = 2;
   EXPECT_THROW(
       std::ignore = placer.place(
-          nQubits,
+          architecture.makeInitialPlacement(nQubits),
           std::vector<std::vector<std::array<qc::Qubit, 2>>>{{{0U, 1U}}},
           std::vector<std::unordered_set<qc::Qubit>>{}),
       std::runtime_error);
@@ -260,8 +261,9 @@ TEST(HeuristicPlacerTest, QueuedNodeLimit) {
   constexpr size_t nQubits = 8;
   EXPECT_THAT(
       [&] {
-        std::ignore = placer.place(
-            nQubits, {{{0U, 1U}, {2U, 3U}, {4U, 5U}, {6U, 7U}}}, {});
+        std::ignore =
+            placer.place(architecture.makeInitialPlacement(nQubits),
+                         {{{0U, 1U}, {2U, 3U}, {4U, 5U}, {6U, 7U}}}, {});
       },
       ::testing::ThrowsMessage<std::runtime_error>(
           ::testing::HasSubstr("queued nodes")));
@@ -277,7 +279,8 @@ TEST_F(AStarPlacerPlaceTest, WindowExpansion) {
   for (const auto share : {1.0, 9.0}) {
     config.windowShare = share;
     HeuristicPlacer windowPlacer(architecture, config);
-    const auto placement = windowPlacer.place(4, {{{0U, 3U}, {1U, 2U}}}, {});
+    const auto placement = windowPlacer.place(
+        architecture.makeInitialPlacement(4), {{{0U, 3U}, {1U, 2U}}}, {});
     ASSERT_EQ(placement.size(), 3U);
     const auto& gates = placement[1];
     EXPECT_EQ(SiteSet(gates.begin(), gates.end()).size(), 4U);
@@ -311,7 +314,8 @@ TEST(HeuristicPlacerTest, PlacementForTwoStorageSLMs) {
   config.useWindow = false;
   HeuristicPlacer placer(architecture, config);
   constexpr size_t nQubits = 50;
-  const auto placement = placer.place(nQubits, {{{0U, 49U}}}, {});
+  const auto placement = placer.place(
+      architecture.makeInitialPlacement(nQubits), {{{0U, 49U}}}, {});
   ASSERT_THAT(placement, ::testing::SizeIs(3));
   EXPECT_THAT(placement, ::testing::Each(::testing::SizeIs(nQubits)));
   EXPECT_THAT(placement.front(), ::testing::Contains(::testing::FieldsAre(

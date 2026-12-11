@@ -593,13 +593,13 @@ VertexMatchingPlacer::VertexMatchingPlacer(const Architecture& architecture,
                                            const Config& config)
     : architecture_(architecture), config_(config) {}
 auto VertexMatchingPlacer::place(
-    const size_t nQubits,
+    Placement initialPlacement,
     const std::vector<TwoQubitGateLayer>& twoQubitGateLayers,
     const std::vector<std::unordered_set<qc::Qubit>>& reuseQubits)
     -> std::vector<Placement> {
   std::vector<Placement> placement;
   placement.reserve((2 * twoQubitGateLayers.size()) + 1);
-  placement.emplace_back(architecture_.get().makeInitialPlacement(nQubits));
+  placement.emplace_back(std::move(initialPlacement));
   // early return if no two-qubit gates are present
   if (twoQubitGateLayers.empty()) {
     return placement;

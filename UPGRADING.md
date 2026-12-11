@@ -46,6 +46,16 @@ rotation for Y and RY, and local RZ or U3 operations for the other gates.
 
 ### Zoned neutral-atom placement
 
+The zoned compilers now accept a starting trap for each qubit. To compile from a
+known filling in Python, pass `initial_placement` to `compile` as a sequence of
+`(slm_id, row, column)` tuples in qubit order. Omit it for automatic placement.
+
+The C++ `place` and `synthesize` methods now take a `Placement` as their first
+argument. For automatic filling, pass
+`architecture.makeInitialPlacement(nQubits)`. If you implement a custom placer
+or layout synthesizer, update the override to take `Placement initialPlacement`
+and use it as the starting layout.
+
 Both zoned compilers now fill storage arrays in architecture order, using the
 same row direction on every array. After a CZ gate, atoms can return to a free
 trap on another array. Earlier versions could skip traps or emit moves that

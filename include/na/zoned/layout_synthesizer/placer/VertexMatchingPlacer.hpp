@@ -80,18 +80,9 @@ public:
    * configuration
    */
   VertexMatchingPlacer(const Architecture& architecture, const Config& config);
-  /**
-   * This function defines the interface of the placer. It places the qubits for
-   * all layers using a minimal weight matching algorithm.
-   *
-   * @param nQubits The number of qubits to be placed
-   * @param twoQubitGateLayers The qubit pairs that must be placed for each
-   * layer
-   * @param reuseQubits A set of qubits that can be reused for each layer
-   * @return a placement of the qubits for all layers
-   */
+  /// Place each gate layer using minimum-weight matching.
   [[nodiscard]] auto
-  place(size_t nQubits,
+  place(Placement initialPlacement,
         const std::vector<TwoQubitGateLayer>& twoQubitGateLayers,
         const std::vector<std::unordered_set<qc::Qubit>>& reuseQubits)
       -> std::vector<Placement> override;

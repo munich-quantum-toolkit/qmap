@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import json
 from math import pi
 from pathlib import Path
 
@@ -19,7 +20,7 @@ from qiskit import QuantumCircuit
 from qiskit.circuit.library import UGate
 from qiskit.quantum_info import Operator
 
-from mqt.qmap.na.zoned import RoutingAwareCompiler, ZonedNeutralAtomArchitecture
+from mqt.qmap.na.zoned import RoutingAgnosticCompiler, RoutingAwareCompiler, ZonedNeutralAtomArchitecture
 
 # get the circuit directory of the project
 circ_dir = Path(__file__).resolve().parent.parent.parent / "na" / "zoned" / "circuits"
@@ -125,3 +126,65 @@ def test_exported_gate_zones() -> None:
     machine = architecture.to_namachine_string()
     assert "zone zone_cz0 {\n    from: (1, 24)\n    to: (21, 28)\n}" in machine
     assert "zone global {\n    from: (2, 4)\n    to: (29, 36)\n}" in machine
+
+
+@pytest.mark.parametrize("compiler_type", [RoutingAgnosticCompiler, RoutingAwareCompiler])
+def test_supplied_initial_placement(compiler_type: type[RoutingAgnosticCompiler | RoutingAwareCompiler]) -> None:
+    """Compile the same CZ from different starting sites on the same compiler."""
+    spec = json.loads((circ_dir.parent / "architectures" / "two_storage_arrays.json").read_text())
+    spec["storage_zones"][0]["slms"][1]["id"] = 17
+    arch = ZonedNeutralAtomArchitecture.from_json_string(json.dumps(spec))
+    compiler = compiler_type(arch)
+    circuit = QuantumCircuit(2)
+    circuit.cz(0, 1)
+    qc = load(circuit)
+
+    automatic = compiler.compile(qc)
+    sites = [(17, 1, 0), (0, 0, 3)]
+    for filling, coordinates in [
+        (sites, ["18.000, 6.000", "11.000, 8.000"]),
+        (sites[::-1], ["11.000, 8.000", "18.000, 6.000"]),
+    ]:
+        program = compiler.compile(qc, initial_placement=filling)
+        assert {line for line in program.splitlines() if line.startswith("atom ")} == {
+            f"atom ({xy}) atom{qubit}" for qubit, xy in enumerate(coordinates)
+        }
+        assert "@+ cz zone_cz0" in program.splitlines()
+    assert compiler.compile(qc).splitlines()[:2] == automatic.splitlines()[:2]
+
+
+@pytest.mark.parametrize(
+    ("sites", "message"),
+    [
+        ([], "requires 2 sites, got 0"),
+        ([(0, 0, 0)], "requires 2 sites, got 1"),
+        ([(0, 0, 0), (0, 0, 1), (0, 0, 2)], "requires 2 sites, got 3"),
+        ([(0, 0, 0), (99, 0, 0)], "Unknown SLM ID 99"),
+        ([(0, 0, 0), (0, -1, 0)], "three nonnegative integers"),
+        ([(0, 0, 0), (0, 2, 0)], "outside SLM 0"),
+        ([(0, 0, 0), (1, 0, 2)], "outside SLM 1"),
+        ([(0, 0, 0), (0, 0, 0)], "Multiple qubits occupy"),
+        ([(0, 0, 0), (2, 0, 0)], "entanglement zone"),
+    ],
+)
+def test_invalid_initial_placement(sites: list[tuple[int, int, int]], message: str) -> None:
+    """Reject invalid fillings before routing."""
+    arch = ZonedNeutralAtomArchitecture.from_json_file(
+        str(circ_dir.parent / "architectures" / "two_storage_arrays.json")
+    )
+    compiler = RoutingAwareCompiler(arch)
+    with pytest.raises(ValueError, match=message):
+        compiler.compile(load(QuantumCircuit(2)), initial_placement=sites)
+
+
+def test_ambiguous_slm_id() -> None:
+    """Only supplied addresses need an unambiguous SLM ID."""
+    spec = json.loads((circ_dir.parent / "architectures" / "two_storage_arrays.json").read_text())
+    spec["entanglement_zones"][0]["slms"][0]["id"] = 1
+    arch = ZonedNeutralAtomArchitecture.from_json_string(json.dumps(spec))
+    compiler = RoutingAwareCompiler(arch)
+    qc = load(QuantumCircuit(1))
+    with pytest.raises(ValueError, match="Ambiguous SLM ID 1"):
+        compiler.compile(qc, initial_placement=[(1, 0, 0)])
+    assert "atom (2.000, 8.000) atom0" in compiler.compile(qc, initial_placement=[(0, 0, 0)])
+    assert "atom (2.000, 11.000) atom0" in compiler.compile(qc)
