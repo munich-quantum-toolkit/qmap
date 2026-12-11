@@ -195,33 +195,6 @@ auto HeuristicPlacer::discretizeNonOccupiedEntanglementSites(
   return std::pair{rowIndices, columnIndices};
 }
 
-auto HeuristicPlacer::makeInitialPlacement(const size_t nQubits) const
-    -> Placement {
-  auto slmIt = architecture_.get().storageZones.cbegin();
-  std::size_t c = 0;
-  std::int64_t r = reverseInitialPlacement_
-                       ? static_cast<std::int64_t>((*slmIt)->nRows) - 1
-                       : 0;
-  const std::int64_t step = reverseInitialPlacement_ ? -1 : 1;
-  Placement initialPlacement;
-  initialPlacement.reserve(nQubits);
-  for (qc::Qubit qubit = 0; qubit < nQubits; ++qubit) {
-    initialPlacement.emplace_back(**slmIt, r, c++);
-    if (c == (*slmIt)->nCols) {
-      // the end of the row reached, go to the next row
-      r += step;
-      c = 0;
-      if (step == 1 ? r == static_cast<std::int64_t>((*slmIt)->nRows)
-                    : r == -1) {
-        // the end of the slm reached, go to the next slm
-        ++slmIt;
-        r = step == 1 ? static_cast<std::int64_t>((*slmIt)->nRows) - 1 : 0;
-      }
-    }
-  }
-  return initialPlacement;
-}
-
 auto HeuristicPlacer::makeIntermediatePlacement(
     const Placement& previousPlacement,
     const std::unordered_set<qc::Qubit>& previousReuseQubits,
@@ -1389,18 +1362,6 @@ auto HeuristicPlacer::Config::createForMethod(const Method method) -> Config {
 HeuristicPlacer::HeuristicPlacer(const Architecture& architecture,
                                  const Config& config)
     : architecture_(architecture), config_(config) {
-  // get first storage SLM and first entanglement SLM
-  const auto& firstStorageSLM = *architecture_.get().storageZones.front();
-  const auto& firstEntanglementSLM =
-      architecture_.get().entanglementZones.front()->front();
-  // check which side of the first storage SLM is closer to the entanglement
-  // SLM
-  if (firstStorageSLM.location.second < firstEntanglementSLM.location.second) {
-    // if the entanglement SLM is closer to the last row of the storage, SLM
-    // start initial placement of the atoms in the last row instead of the
-    // first and hence revert initial placement
-    reverseInitialPlacement_ = true;
-  }
   windowMinHeight_ = static_cast<size_t>(std::round(
       config_.windowRatio * static_cast<double>(config_.windowMinWidth)));
 }
@@ -1412,7 +1373,7 @@ auto HeuristicPlacer::place(
     -> std::vector<Placement> {
   std::vector<Placement> placement;
   placement.reserve((2 * twoQubitGateLayers.size()) + 1);
-  placement.emplace_back(makeInitialPlacement(nQubits));
+  placement.emplace_back(architecture_.get().makeInitialPlacement(nQubits));
   for (size_t layer = 0; layer < twoQubitGateLayers.size(); ++layer) {
     const auto& [gatePlacement, qubitPlacement] = makeIntermediatePlacement(
         placement.back(),

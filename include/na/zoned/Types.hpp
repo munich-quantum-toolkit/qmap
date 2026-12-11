@@ -30,8 +30,6 @@ using SingleQubitGateLayer = std::vector<std::unique_ptr<const qc::Operation>>;
 using QubitPair = std::array<qc::Qubit, 2>;
 /// A list of two-qubit gates representing a two-qubit gate layer.
 using TwoQubitGateLayer = std::vector<QubitPair>;
-/// Placement of one layer as a mapping from qubits (indices) to sites
-using Placement = std::vector<Site>;
 /**
  * Routing from one layer to the next. The first dimension determines the
  * rearrangement group, the second all qubits that are moved in this group.

@@ -54,15 +54,6 @@ class HeuristicPlacer : public PlacerBase {
 
   std::reference_wrapper<const Architecture> architecture_;
   /**
-   * @brief If true, during the initial placement, the atoms are placed starting
-   * in the last row instead of the first row.
-   * @details This flag is computed automatically based on the given
-   * architecture. If the (first) entanglement zone is closer to the bottom of
-   * the storage zone, this flag is set to true.
-   * @note Is automatically set in the constructor.
-   */
-  bool reverseInitialPlacement_ = false;
-  /**
    * @brief If the window is used, this denotes the minimum height in terms of
    * columns. The window is centered at the nearest site. This value is
    * computed based on the @ref windowMinWidth_ and the @ref windowRatio_.
@@ -839,15 +830,6 @@ private:
   [[nodiscard]] auto
   discretizeNonOccupiedEntanglementSites(const SiteSet& occupiedSites) const
       -> std::pair<RowColumnMap<uint8_t>, RowColumnMap<uint8_t>>;
-
-  /**
-   * @brief This function generates a trivial initial placement for the qubits
-   * and fills up the storage zone row by row in the order of the atoms.
-   * @param nQubits is the total number of qubits in the quantum computation
-   * @return a list of tuples containing the SLM, row, and column of the atom's
-   * initial placement
-   */
-  [[nodiscard]] auto makeInitialPlacement(size_t nQubits) const -> Placement;
 
   /**
    * @brief Generates the placements for the next two-qubit and single-qubit
