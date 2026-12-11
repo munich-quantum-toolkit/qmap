@@ -129,7 +129,6 @@ public:
 
     return {placement, routing};
   }
-
   /// @returns the statistics collected during the synthesis process.
   [[nodiscard]] auto getLayoutSynthesisStatistics() const -> const Statistics& {
     return statistics_;
