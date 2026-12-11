@@ -81,7 +81,8 @@ auto markTarget(const qc::Qubit target, std::vector<bool>& seen) -> bool {
   return true;
 }
 
-auto unsupportedGate(const qc::Operation& op) -> std::invalid_argument {
+auto makeUnsupportedGateError(const qc::Operation& op)
+    -> std::invalid_argument {
   const auto& controls = op.getControls();
   const bool negative = std::ranges::any_of(controls, [](const auto& control) {
     return control.type == qc::Control::Type::Neg;
@@ -100,7 +101,7 @@ auto checkGlobalLayer(Operations layer, const std::set<qc::OpType>& global,
   }
   const auto& first = *layer.front();
   if (first.isControlled()) {
-    throw unsupportedGate(first);
+    throw makeUnsupportedGateError(first);
   }
   const auto type = first.getType();
   if (!global.contains(type) || !qc::isSingleQubitGate(type)) {
@@ -115,7 +116,7 @@ auto checkGlobalLayer(Operations layer, const std::set<qc::OpType>& global,
   seen.assign(nQubits, false);
   for (const auto& gate : layer) {
     if (gate->isControlled()) {
-      throw unsupportedGate(*gate);
+      throw makeUnsupportedGateError(*gate);
     }
     if (!gate->isStandardOperation() || gate->getType() != type ||
         gate->getParameter() != parameters || gate->getNtargets() != 1 ||
@@ -173,7 +174,7 @@ auto NativeGates::validate(const qc::QuantumComputation& circuit) const
     if (!op.isStandardOperation()) {
       const auto* compound = dynamic_cast<const qc::CompoundOperation*>(&op);
       if (compound == nullptr) {
-        throw unsupportedGate(op);
+        throw makeUnsupportedGateError(op);
       }
       checkGlobalLayer(compound->getOps(), global, nQubits, seen);
       if (nQubits == 1) {
@@ -185,17 +186,17 @@ auto NativeGates::validate(const qc::QuantumComputation& circuit) const
           controls.begin()->type != qc::Control::Type::Pos ||
           controls.begin()->qubit >= nQubits ||
           op.getTargets().front() >= nQubits) {
-        throw unsupportedGate(op);
+        throw makeUnsupportedGateError(op);
       }
     } else if (type == qc::Barrier) {
       if (!coversAllQubits(op.getTargets())) {
-        throw unsupportedGate(op);
+        throw makeUnsupportedGateError(op);
       }
     } else if (!qc::isSingleQubitGate(type)) {
-      throw unsupportedGate(op);
+      throw makeUnsupportedGateError(op);
     } else if (op.getNtargets() == 1) {
       if (op.getTargets().front() >= nQubits) {
-        throw unsupportedGate(op);
+        throw makeUnsupportedGateError(op);
       }
       if (!local.contains(type)) {
         count = std::min(nQubits, remaining.size());
@@ -203,7 +204,7 @@ auto NativeGates::validate(const qc::QuantumComputation& circuit) const
       }
     } else if (op.getNtargets() == 0 || !global.contains(type) ||
                !coversAllQubits(op.getTargets())) {
-      throw unsupportedGate(op);
+      throw makeUnsupportedGateError(op);
     }
     const bool wrapped = scheduledGate != remaining.front().get();
     if (!normalized && (wrapped || count > 1)) {

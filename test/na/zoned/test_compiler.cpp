@@ -144,8 +144,9 @@ TEST_F(NativeGateTest, ControlledGates) {
   qc::QuantumComputation negativeCZ(2);
   negativeCZ.emplace_back<qc::StandardOperation>(
       qc::Control{0, qc::Control::Type::Neg}, 1, qc::Z);
-  EXPECT_THROW(std::ignore = compiler.compile(negativeCZ),
-               std::invalid_argument);
+  EXPECT_THAT([&] { return compiler.compile(negativeCZ); },
+              ::testing::ThrowsMessage<std::invalid_argument>(
+                  ::testing::HasSubstr("cz with negative control")));
 
   arch.nativeGates->cz = false;
   EXPECT_THROW(std::ignore = RoutingAgnosticCompiler(arch).compile(cz),
