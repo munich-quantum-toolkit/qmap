@@ -673,20 +673,7 @@ auto VertexMatchingPlacer::placeAtomsInStorageZone(
 }
 VertexMatchingPlacer::VertexMatchingPlacer(const Architecture& architecture,
                                            const Config& config)
-    : architecture_(architecture), config_(config) {
-  // get first storage SLM and first entanglement SLM
-  const auto& firstStorageSLM = *architecture_.get().storageZones.front();
-  const auto& firstEntanglementSLM =
-      architecture_.get().entanglementZones.front()->front();
-  // check which side of the first storage SLM is closer to the entanglement
-  // SLM
-  if (firstStorageSLM.location.second < firstEntanglementSLM.location.second) {
-    // if the entanglement SLM is closer to the last row of the storage SLM
-    // start initial placement of the atoms in the last row instead of the
-    // first and hence revert initial placement
-    reverseInitialPlacement_ = true;
-  }
-}
+    : architecture_(architecture), config_(config) {}
 auto VertexMatchingPlacer::place(
     const size_t nQubits,
     const std::vector<TwoQubitGateLayer>& twoQubitGateLayers,
@@ -694,7 +681,7 @@ auto VertexMatchingPlacer::place(
     -> std::vector<Placement> {
   std::vector<Placement> placement;
   placement.reserve((2 * twoQubitGateLayers.size()) + 1);
-  placement.emplace_back(makeInitialPlacement(nQubits));
+  placement.emplace_back(architecture_.get().makeInitialPlacement(nQubits));
   // early return if no two-qubit gates are present
   if (twoQubitGateLayers.empty()) {
     return placement;
@@ -767,34 +754,5 @@ auto VertexMatchingPlacer::place(
     }
   }
   return placement;
-}
-auto VertexMatchingPlacer::makeInitialPlacement(const size_t nQubits) const
-    -> Placement {
-  auto slmIt = architecture_.get().storageZones.cbegin();
-  std::size_t c = 0;
-  std::int64_t r = reverseInitialPlacement_
-                       ? static_cast<std::int64_t>((*slmIt)->nRows) - 1
-                       : 0;
-  const std::int64_t step = reverseInitialPlacement_ ? -1 : 1;
-  Placement initialPlacement;
-  initialPlacement.reserve(nQubits);
-  for (qc::Qubit qubit = 0; qubit < nQubits; ++qubit) {
-    initialPlacement.emplace_back(**slmIt, r, c++);
-    if (c == (*slmIt)->nCols) {
-      // the end of the row reached, go to the next row
-      r += step;
-      c = 0;
-      if (r == static_cast<std::int64_t>((*slmIt)->nRows)) {
-        // the end of the slm reached, go to the next slm
-        ++slmIt;
-        if (step > 0) {
-          r = static_cast<std::int64_t>((*slmIt)->nRows) - 1;
-        } else {
-          r = 0;
-        }
-      }
-    }
-  }
-  return initialPlacement;
 }
 } // namespace na::zoned

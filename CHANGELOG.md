@@ -30,6 +30,8 @@ releases may include breaking changes.
 
 ### Fixed
 
+- 🐛 Fill all storage arrays in row order during automatic initial placement and
+  report when a circuit exceeds storage capacity ([#1269]) ([**@denialhaag**])
 - 🐛 Correct the direction of V and V† rotations in zoned neutral-atom
   compilation ([#1272]) ([**@burgholzer**])
 - 🐛 Export the global rotation zone for MQT NAViz so rotations reach atoms in
@@ -408,6 +410,7 @@ _📚 Refer to the [GitHub Release Notes] for previous changelogs._
 <!-- PR links (sorted by PR number in descending order) -->
 
 [#1272]: https://github.com/munich-quantum-toolkit/qmap/pull/1272
+[#1269]: https://github.com/munich-quantum-toolkit/qmap/pull/1269
 [#1259]: https://github.com/munich-quantum-toolkit/qmap/pull/1259
 [#1258]: https://github.com/munich-quantum-toolkit/qmap/pull/1258
 [#1244]: https://github.com/munich-quantum-toolkit/qmap/pull/1244

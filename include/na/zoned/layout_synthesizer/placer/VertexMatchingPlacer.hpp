@@ -38,11 +38,6 @@ class VertexMatchingPlacer : public PlacerBase {
       VertexMatchingPlacerTest_MinimumWeightFullBipartiteMatchingEmpty_Test;
 
   std::reference_wrapper<const Architecture> architecture_;
-  /**
-   * If true, during the initial placement the atoms are placed starting in the
-   * last row instead of the first row in the first SLM
-   */
-  bool reverseInitialPlacement_ = false;
 
 public:
   struct Config {
@@ -102,9 +97,6 @@ public:
       -> std::vector<Placement> override;
 
 private:
-  /// Generate qubit initial layout
-  auto makeInitialPlacement(size_t nQubits) const -> Placement;
-
   /**
    * @note implemented following pseudocode in
    * https://www2.eecs.berkeley.edu/Pubs/TechRpts/1978/ERL-m-78-67.pdf

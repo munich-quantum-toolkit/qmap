@@ -47,6 +47,11 @@ rotation for Y and RY, and local RZ or U3 operations for the other gates.
 
 ### Zoned neutral-atom placement
 
+Both zoned placers now fill storage arrays in order and use the same row
+direction on each array. When the first array filled up, earlier versions could
+skip storage sites or assign an atom to a row outside the array. Recompile
+circuits that need more sites than the first storage array provides.
+
 When a preferred storage column is full, the routing-aware placer uses the
 nearest column with a free site on the same array to estimate movement. It uses
 the lower column number in a tie. This can change the placement of a circuit.

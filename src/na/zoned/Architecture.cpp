@@ -28,6 +28,7 @@
 #include <spdlog/spdlog.h>
 #include <sstream>
 #include <stdexcept>
+#include <string>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
@@ -591,6 +592,36 @@ auto Architecture::exportNAVizMachine() const -> std::string {
     }
   }
   return ss.str();
+}
+
+auto Architecture::makeInitialPlacement(const size_t nQubits) const
+    -> Placement {
+  if (nQubits == 0) {
+    return {};
+  }
+  size_t capacity = 0;
+  for (const auto& slm : storageZones) {
+    capacity += slm->nRows * slm->nCols;
+  }
+  if (nQubits > capacity) {
+    throw std::invalid_argument("Cannot place " + std::to_string(nQubits) +
+                                " qubits on " + std::to_string(capacity) +
+                                " storage sites.");
+  }
+  const bool reverseRows = storageZones.front()->location.second <
+                           entanglementZones.front()->front().location.second;
+  Placement placement;
+  placement.reserve(nQubits);
+  for (const auto& slm : storageZones) {
+    const auto count =
+        std::min(nQubits - placement.size(), slm->nRows * slm->nCols);
+    for (size_t site = 0; site < count; ++site) {
+      const auto row = site / slm->nCols;
+      placement.emplace_back(*slm, reverseRows ? slm->nRows - 1 - row : row,
+                             site % slm->nCols);
+    }
+  }
+  return placement;
 }
 
 auto Architecture::isValidSLMPosition(const SLM& slm, const std::size_t r,
