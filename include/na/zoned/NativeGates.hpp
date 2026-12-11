@@ -10,9 +10,11 @@
 
 #pragma once
 
+#include "ir/QuantumComputation.hpp"
 #include "ir/operations/OpType.hpp"
 
 #include <nlohmann/json_fwd.hpp>
+#include <optional>
 #include <set>
 
 namespace na::zoned {
@@ -28,5 +30,17 @@ struct NativeGates {
    * @throws std::invalid_argument If a field or gate name is invalid.
    */
   [[nodiscard]] static auto fromJSON(const nlohmann::json& spec) -> NativeGates;
+
+  /**
+   * @brief Check the input circuit before scheduling.
+   * @details A global broadcast must apply the same gate with the same
+   * parameters to every qubit exactly once in consecutive operations.
+   * @return A circuit with broadcasts grouped and single-gate wrappers
+   * removed where needed, or std::nullopt if the input can be used directly.
+   * @throws std::invalid_argument If the declaration does not allow an
+   * operation or a global layer is incomplete.
+   */
+  [[nodiscard]] auto validate(const qc::QuantumComputation& circuit) const
+      -> std::optional<qc::QuantumComputation>;
 };
 } // namespace na::zoned
