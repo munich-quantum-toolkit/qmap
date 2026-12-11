@@ -11,6 +11,7 @@
 #pragma once
 
 #include "ir/Definitions.hpp"
+#include "na/zoned/NativeGates.hpp"
 
 #include <array>
 #include <cstddef>
@@ -155,6 +156,8 @@ struct Architecture {
    * class. Outside the class, the AODs are only referenced.
    */
   std::vector<std::unique_ptr<AOD>> aods;
+  /// Allowed input gates, if the architecture declares them.
+  std::optional<NativeGates> nativeGates;
   /// A struct to define the operation durations.
   struct OperationDurations {
     double timeAtomTransfer = 15;       ///< us
