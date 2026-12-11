@@ -25,6 +25,7 @@
 #include <ranges>
 #include <set>
 #include <stdexcept>
+#include <vector>
 
 namespace na::zoned {
 template <typename Compiler>
@@ -97,5 +98,45 @@ TYPED_TEST(InitialPlacementTest, ReturnsAtomsWhenNearestArrayIsFull) {
     const auto location = program.getLocationOfAtomAfterOperation(*atom, last);
     EXPECT_EQ(sites.erase(location), 1U);
   }
+}
+
+TEST(InitialStoragePlacementTest, InvalidFillings) {
+  auto spec = nlohmann::json::parse(std::ifstream(TEST_TWO_STORAGE_ARRAYS));
+  auto& secondArray = spec["storage_zones"][0]["slms"][1];
+  secondArray["id"] = 17;
+  const auto arch = Architecture::fromJSON(spec);
+  RoutingAwareCompiler compiler(arch);
+  const qc::QuantumComputation circuit(2);
+  const auto rejects = [&](const std::vector<SiteAddress>& sites,
+                           const char* message) {
+    EXPECT_THAT([&] { (void)compiler.compile(circuit, sites); },
+                ::testing::ThrowsMessage<std::invalid_argument>(
+                    ::testing::HasSubstr(message)));
+  };
+  rejects({}, "requires 2 sites, got 0");
+  rejects({{0, 0, 0}}, "requires 2 sites, got 1");
+  rejects({{0, 0, 0}, {0, 0, 1}, {0, 0, 2}}, "requires 2 sites, got 3");
+  rejects({{0, 0, 0}, {99, 0, 0}}, "Unknown SLM ID 99");
+  rejects({{0, 0, 0}, {0, 2, 0}}, "outside SLM 0");
+  rejects({{0, 0, 0}, {17, 0, 2}}, "outside SLM 17");
+  rejects({{0, 0, 0}, {2, 0, 0}}, "entanglement zone");
+  rejects({{0, 0, 0}, {0, 0, 0}}, "Multiple qubits occupy");
+}
+
+TEST(InitialStoragePlacementTest, OnlyReferencedIDsMustBeUnique) {
+  auto spec = nlohmann::json::parse(std::ifstream(TEST_TWO_STORAGE_ARRAYS));
+  spec["entanglement_zones"][0]["slms"][0]["id"] = 1;
+  const auto arch = Architecture::fromJSON(spec);
+  RoutingAwareCompiler compiler(arch);
+  const qc::QuantumComputation circuit(1);
+  const std::vector<SiteAddress> ambiguous{{1, 0, 0}};
+  EXPECT_THAT([&] { (void)compiler.compile(circuit, ambiguous); },
+              ::testing::ThrowsMessage<std::invalid_argument>(
+                  ::testing::HasSubstr("Ambiguous SLM ID 1")));
+  EXPECT_THAT(
+      compiler.compile(circuit, std::vector<SiteAddress>{{0, 0, 0}}).toString(),
+      ::testing::HasSubstr("atom (2.000, 8.000) atom0"));
+  EXPECT_THAT(compiler.compile(circuit).toString(),
+              ::testing::HasSubstr("atom (2.000, 11.000) atom0"));
 }
 } // namespace na::zoned
