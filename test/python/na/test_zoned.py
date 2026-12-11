@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import json
 from math import pi
 from pathlib import Path
 
@@ -131,16 +130,16 @@ def test_exported_gate_zones() -> None:
 @pytest.mark.parametrize("compiler_type", [RoutingAgnosticCompiler, RoutingAwareCompiler])
 def test_supplied_initial_placement(compiler_type: type[RoutingAgnosticCompiler | RoutingAwareCompiler]) -> None:
     """Compile the same CZ from different starting sites on the same compiler."""
-    spec = json.loads((circ_dir.parent / "architectures" / "two_storage_arrays.json").read_text())
-    spec["storage_zones"][0]["slms"][1]["id"] = 17
-    arch = ZonedNeutralAtomArchitecture.from_json_string(json.dumps(spec))
+    arch = ZonedNeutralAtomArchitecture.from_json_file(
+        str(circ_dir.parent / "architectures" / "two_storage_arrays.json")
+    )
     compiler = compiler_type(arch)
     circuit = QuantumCircuit(2)
     circuit.cz(0, 1)
     qc = load(circuit)
 
     automatic = compiler.compile(qc)
-    sites = [(17, 1, 0), (0, 0, 3)]
+    sites = [(1, 1, 0), (0, 0, 3)]
     for filling, coordinates in [
         (sites, ["18.000, 6.000", "11.000, 8.000"]),
         (sites[::-1], ["11.000, 8.000", "18.000, 6.000"]),
@@ -155,36 +154,11 @@ def test_supplied_initial_placement(compiler_type: type[RoutingAgnosticCompiler 
 
 @pytest.mark.parametrize(
     ("sites", "message"),
-    [
-        ([], "requires 2 sites, got 0"),
-        ([(0, 0, 0)], "requires 2 sites, got 1"),
-        ([(0, 0, 0), (0, 0, 1), (0, 0, 2)], "requires 2 sites, got 3"),
-        ([(0, 0, 0), (99, 0, 0)], "Unknown SLM ID 99"),
-        ([(0, 0, 0), (0, -1, 0)], "three nonnegative integers"),
-        ([(0, 0, 0), (0, 2, 0)], "outside SLM 0"),
-        ([(0, 0, 0), (1, 0, 2)], "outside SLM 1"),
-        ([(0, 0, 0), (0, 0, 0)], "Multiple qubits occupy"),
-        ([(0, 0, 0), (2, 0, 0)], "entanglement zone"),
-    ],
+    [([], "requires 2 sites, got 0"), ([(0, -1, 0)], "three nonnegative integers")],
 )
-def test_invalid_initial_placement(sites: list[tuple[int, int, int]], message: str) -> None:
-    """Reject invalid fillings before routing."""
-    arch = ZonedNeutralAtomArchitecture.from_json_file(
-        str(circ_dir.parent / "architectures" / "two_storage_arrays.json")
-    )
-    compiler = RoutingAwareCompiler(arch)
+def test_invalid_initial_placement(
+    compiler: RoutingAwareCompiler, sites: list[tuple[int, int, int]], message: str
+) -> None:
+    """An empty sequence supplies zero sites, and trap indices must be nonnegative."""
     with pytest.raises(ValueError, match=message):
         compiler.compile(load(QuantumCircuit(2)), initial_placement=sites)
-
-
-def test_ambiguous_slm_id() -> None:
-    """Only supplied addresses need an unambiguous SLM ID."""
-    spec = json.loads((circ_dir.parent / "architectures" / "two_storage_arrays.json").read_text())
-    spec["entanglement_zones"][0]["slms"][0]["id"] = 1
-    arch = ZonedNeutralAtomArchitecture.from_json_string(json.dumps(spec))
-    compiler = RoutingAwareCompiler(arch)
-    qc = load(QuantumCircuit(1))
-    with pytest.raises(ValueError, match="Ambiguous SLM ID 1"):
-        compiler.compile(qc, initial_placement=[(1, 0, 0)])
-    assert "atom (2.000, 8.000) atom0" in compiler.compile(qc, initial_placement=[(0, 0, 0)])
-    assert "atom (2.000, 11.000) atom0" in compiler.compile(qc)

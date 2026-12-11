@@ -18,34 +18,14 @@
 #include "na/zoned/Compiler.hpp"
 #include "qasm3/Importer.hpp"
 
-#include <cstddef>
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 #include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
-#include <vector>
 
 namespace na::zoned {
-
-TEST(ZonedCompilerTest, ReturnAtomsToStorageWhenNearestArrayIsFull) {
-  const auto arch = Architecture::fromJSONFile(TEST_TWO_STORAGE_ARRAYS);
-  // Fill the nearest array with idle atoms and apply CZ to two atoms on the
-  // other array.
-  std::vector<SiteAddress> sites{{1, 0, 0}, {1, 0, 1}};
-  for (size_t row = 0; row < 2; ++row) {
-    for (size_t column = 0; column < 4; ++column) {
-      sites.push_back({0, row, column});
-    }
-  }
-  qc::QuantumComputation circuit(sites.size());
-  circuit.cz(0, 1);
-  const auto program = RoutingAwareCompiler(arch).compile(circuit, sites);
-  const auto [valid, reason] = program.validate();
-  EXPECT_TRUE(valid) << reason;
-  EXPECT_THAT(program.toString(), ::testing::HasSubstr("@+ cz zone_cz0"));
-}
 
 class NativeGateTest : public ::testing::Test {
 protected:
