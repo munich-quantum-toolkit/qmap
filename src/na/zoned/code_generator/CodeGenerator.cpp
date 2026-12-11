@@ -83,6 +83,9 @@ auto appendLocalGate(const qc::Operation& gate,
       u3(params.front(), params.at(1), params.at(2));
     } else if (type == qc::U2) {
       u3(qc::PI_2, params.front(), params.at(1));
+    } else if (type == qc::R) {
+      const auto phi = params.at(1);
+      u3(params.front(), phi - qc::PI_2, qc::PI_2 - phi);
     } else if (type == qc::RX) {
       u3(params.front(), -qc::PI_2, qc::PI_2);
     } else if (type == qc::RY) {
