@@ -12,6 +12,8 @@ releases may include breaking changes.
 
 ### Added
 
+- ✨ Allow zoned architectures to declare global and local single-qubit gates
+  (including `R`) and CZ ([#1268]) ([**@denialhaag**])
 - 👷 Enable testing on Python 3.15 ([#1236]) ([**@denialhaag**])
 
 ### Changed
@@ -400,6 +402,7 @@ _📚 Refer to the [GitHub Release Notes] for previous changelogs._
 
 <!-- PR links (sorted by PR number in descending order) -->
 
+[#1268]: https://github.com/munich-quantum-toolkit/qmap/pull/1268
 [#1259]: https://github.com/munich-quantum-toolkit/qmap/pull/1259
 [#1258]: https://github.com/munich-quantum-toolkit/qmap/pull/1258
 [#1244]: https://github.com/munich-quantum-toolkit/qmap/pull/1244

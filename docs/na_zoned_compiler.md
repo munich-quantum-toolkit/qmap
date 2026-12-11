@@ -69,11 +69,11 @@ controlled z-gates. The following circuit is equivalent to the previous one but
 decomposes the circuit into the native gate set of the zoned neutral atom
 architecture.
 
-```{note}
-Even though other single-qubit gates may not be supported by the hardware, the
-compiler can handle arbitrary single-qubit gates. It will translate them to
-generic u3 gates and include them in the output.
-```
+The optional `native_gates` field below makes both compilers check the circuit
+before scheduling. A global rotation can also be written as
+`qc.ry(theta, range(n))` on a circuit with `n` qubits. A custom gate can wrap
+one declared local operation. Without the field, the compiler can translate
+other supported single-qubit gates to generic U3 gates.
 
 ```{code-cell} ipython3
 from qiskit import QuantumCircuit
@@ -131,6 +131,7 @@ from mqt.qmap.na.zoned import ZonedNeutralAtomArchitecture
 
 arch = ZonedNeutralAtomArchitecture.from_json_string("""{
   "name": "Architecture with one entanglement and one storage zone",
+  "native_gates": {"global": ["ry"], "local": ["rz", "z"], "cz": true},
   "operation_duration": {"rydberg_gate": 0.36, "single_qubit_gate": 52, "atom_transfer": 15},
   "operation_fidelity": {"rydberg_gate": 0.995, "single_qubit_gate": 0.9997, "atom_transfer": 0.999},
   "qubit_spec": {"T": 1.5e6},
