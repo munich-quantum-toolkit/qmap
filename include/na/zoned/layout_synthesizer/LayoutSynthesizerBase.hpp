@@ -35,11 +35,9 @@ public:
    * @brief Place and route the qubits from their starting storage sites.
    * @param initialPlacement Distinct storage traps from this architecture, in
    * qubit order.
-   * @param twoQubitGateLayers is a vector of two-qubit gate layers,
-   * where each layer contains the two-qubit gates to be placed.
-   * @param reuseQubits is a vector of qubit sets that can be reused
-   * between layers.
-   * @returns A Layout object containing the placement and routing results.
+   * @param twoQubitGateLayers Two-qubit gates grouped by layer.
+   * @param reuseQubits Qubits eligible for reuse between consecutive layers.
+   * @return The placements and the routes between them.
    */
   [[nodiscard]] virtual auto
   synthesize(Placement initialPlacement,
