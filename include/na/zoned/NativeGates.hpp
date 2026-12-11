@@ -35,8 +35,8 @@ struct NativeGates {
    * @brief Check the input circuit before scheduling.
    * @details A global broadcast must apply the same gate with the same
    * parameters to every qubit exactly once in consecutive operations.
-   * @return A circuit with broadcasts grouped and single-gate wrappers
-   * removed where needed, or std::nullopt if the input can be used directly.
+   * @return A circuit with broadcasts grouped, or std::nullopt if the input can
+   * be used directly.
    * @throws std::invalid_argument If the declaration does not allow an
    * operation or a global layer is incomplete.
    */
