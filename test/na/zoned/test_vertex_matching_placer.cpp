@@ -58,14 +58,14 @@ protected:
 };
 TEST_F(VertexMatchingPlacerPlaceTest, Empty) {
   constexpr size_t nQubits = 1;
-  EXPECT_THAT(placer.place(nQubits,
+  EXPECT_THAT(placer.place(architecture.makeInitialPlacement(nQubits),
                            std::vector<std::vector<std::array<qc::Qubit, 2>>>{},
                            std::vector<std::unordered_set<qc::Qubit>>{}),
               ::testing::ElementsAre(::testing::SizeIs(nQubits)));
 }
 TEST_F(VertexMatchingPlacerPlaceTest, OneGate) {
   constexpr size_t nQubits = 2;
-  EXPECT_THAT(placer.place(nQubits,
+  EXPECT_THAT(placer.place(architecture.makeInitialPlacement(nQubits),
                            std::vector<std::vector<std::array<qc::Qubit, 2>>>{
                                {{0U, 1U}}},
                            std::vector<std::unordered_set<qc::Qubit>>{}),
@@ -76,7 +76,7 @@ TEST_F(VertexMatchingPlacerPlaceTest, OneGate) {
 TEST_F(VertexMatchingPlacerPlaceTest, TwoGatesCons) {
   constexpr size_t nQubits = 4;
   const auto& placement = placer.place(
-      nQubits,
+      architecture.makeInitialPlacement(nQubits),
       std::vector<std::vector<std::array<qc::Qubit, 2>>>{{{0U, 1U}, {2U, 3U}}},
       std::vector<std::unordered_set<qc::Qubit>>{});
   EXPECT_THAT(placement, ::testing::SizeIs(3));
@@ -115,7 +115,8 @@ TEST_F(VertexMatchingPlacerPlaceTest, TwoGatesCons) {
 TEST_F(VertexMatchingPlacerPlaceTest, OneGateCross) {
   constexpr size_t nQubits = 2;
   const auto& placement = placer.place(
-      nQubits, std::vector<std::vector<std::array<qc::Qubit, 2>>>{{{1U, 0U}}},
+      architecture.makeInitialPlacement(nQubits),
+      std::vector<std::vector<std::array<qc::Qubit, 2>>>{{{1U, 0U}}},
       std::vector<std::unordered_set<qc::Qubit>>{});
   EXPECT_THAT(placement, ::testing::SizeIs(3));
   EXPECT_THAT(placement, ::testing::Each(::testing::SizeIs(nQubits)));
@@ -135,7 +136,7 @@ TEST_F(VertexMatchingPlacerPlaceTest, OneGateCross) {
 TEST_F(VertexMatchingPlacerPlaceTest, TwoGatesZip) {
   constexpr size_t nQubits = 4;
   const auto& placement = placer.place(
-      nQubits,
+      architecture.makeInitialPlacement(nQubits),
       std::vector<std::vector<std::array<qc::Qubit, 2>>>{{{0U, 2U}, {1U, 3U}}},
       std::vector<std::unordered_set<qc::Qubit>>{});
   EXPECT_THAT(placement, ::testing::SizeIs(3));
@@ -161,7 +162,7 @@ TEST_F(VertexMatchingPlacerPlaceTest, TwoGatesZip) {
 TEST_F(VertexMatchingPlacerPlaceTest, FullEntanglementZone) {
   constexpr size_t nQubits = 32;
   const auto& placement = placer.place(
-      nQubits,
+      architecture.makeInitialPlacement(nQubits),
       std::vector<std::vector<std::array<qc::Qubit, 2>>>{{{0U, 1U},
                                                           {2U, 3U},
                                                           {4U, 5U},
@@ -193,7 +194,7 @@ TEST_F(VertexMatchingPlacerPlaceTest, FullEntanglementZone) {
 TEST_F(VertexMatchingPlacerPlaceTest, TwoTwoQubitLayerReuse) {
   constexpr size_t nQubits = 3;
   const auto& placement =
-      placer.place(nQubits,
+      placer.place(architecture.makeInitialPlacement(nQubits),
                    std::vector<std::vector<std::array<qc::Qubit, 2>>>{
                        {{0U, 1U}}, {{1U, 2U}}},
                    std::vector<std::unordered_set<qc::Qubit>>{{1U}});

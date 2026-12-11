@@ -284,15 +284,9 @@ public:
   /// Constructs an A* placer for the given architecture and configuration.
   HeuristicPlacer(const Architecture& architecture, const Config& config);
 
-  /**
-   * This function defines the interface of the placer and delegates the
-   * placement of the qubits to the respective functions.
-   * @param nQubits denotes the number of qubits to be placed
-   * @param twoQubitGateLayers are the qubits that must be placed for each layer
-   * @param reuseQubits are the qubits that are reused in the next stage
-   */
+  /// Place each gate layer using the configured search method.
   [[nodiscard]] auto
-  place(size_t nQubits,
+  place(Placement initialPlacement,
         const std::vector<TwoQubitGateLayer>& twoQubitGateLayers,
         const std::vector<std::unordered_set<qc::Qubit>>& reuseQubits)
       -> std::vector<Placement> override;

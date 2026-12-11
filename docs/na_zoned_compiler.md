@@ -202,6 +202,19 @@ code = compiler.compile(circ)
 print(code)
 ```
 
+To choose the starting traps, list them in qubit order as
+`(slm_id, row, column)` tuples. Use the storage array's `id` from the
+architecture file and zero-based row and column indices. Each ID must identify a
+single SLM, and each atom must occupy a distinct position.
+
+```{code-cell} ipython3
+sites = [(0, 0, column) for column in range(8)]
+code = compiler.compile(circ, initial_placement=sites)
+```
+
+Omit `initial_placement` to let the compiler fill the storage arrays
+automatically.
+
 ```{note}
 The A* placer checks the number of queued nodes after each expansion. By
 default, it stops with an error if the queue holds 10 million or more nodes. Set

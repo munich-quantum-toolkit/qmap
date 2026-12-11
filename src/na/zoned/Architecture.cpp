@@ -25,6 +25,7 @@
 #include <limits>
 #include <memory>
 #include <nlohmann/json.hpp>
+#include <span>
 #include <spdlog/spdlog.h>
 #include <sstream>
 #include <stdexcept>
@@ -582,6 +583,58 @@ auto Architecture::makeInitialPlacement(const size_t nQubits) const
       placement.emplace_back(*slm, reverseRows ? slm->nRows - 1 - row : row,
                              site % slm->nCols);
     }
+  }
+  return placement;
+}
+
+auto Architecture::resolveStoragePlacement(
+    std::span<const SiteAddress> addresses) const -> Placement {
+  std::unordered_map<size_t, const SLM*> slms;
+  const auto registerSLM = [&slms](const SLM& slm) {
+    const auto [it, inserted] = slms.try_emplace(slm.id, &slm);
+    if (!inserted) {
+      it->second = nullptr; // The ID identifies more than one SLM.
+    }
+  };
+  for (const auto& slm : storageZones) {
+    registerSLM(*slm);
+  }
+  for (const auto& zone : entanglementZones) {
+    for (const auto& slm : *zone) {
+      registerSLM(slm);
+    }
+  }
+
+  Placement placement;
+  placement.reserve(addresses.size());
+  std::unordered_set<std::pair<size_t, size_t>> occupied;
+  for (const auto& [id, row, column] : addresses) {
+    const auto it = slms.find(id);
+    if (it == slms.end()) {
+      throw std::invalid_argument("Unknown SLM ID " + std::to_string(id) + ".");
+    }
+    if (it->second == nullptr) {
+      throw std::invalid_argument("Ambiguous SLM ID " + std::to_string(id) +
+                                  ".");
+    }
+    const auto& slm = *it->second;
+    if (!slm.isStorage()) {
+      throw std::invalid_argument(
+          "Initial placement requires storage sites. SLM " +
+          std::to_string(id) + " is in an entanglement zone.");
+    }
+    if (!isValidSLMPosition(slm, row, column)) {
+      throw std::invalid_argument("Site (" + std::to_string(row) + ", " +
+                                  std::to_string(column) + ") is outside SLM " +
+                                  std::to_string(id) + ".");
+    }
+    const auto position = exactSLMLocation(slm, row, column);
+    if (!occupied.insert(position).second) {
+      throw std::invalid_argument("Multiple qubits occupy storage position (" +
+                                  std::to_string(position.first) + ", " +
+                                  std::to_string(position.second) + ").");
+    }
+    placement.emplace_back(slm, row, column);
   }
   return placement;
 }

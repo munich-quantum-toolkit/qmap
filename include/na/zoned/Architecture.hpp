@@ -22,6 +22,7 @@
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
+#include <span>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -45,7 +46,7 @@ struct AOD {
 
 /// A 2D-array of SLM traps.
 struct SLM {
-  std::size_t id = 0; ///< SLM id, used only in output
+  std::size_t id = 0; ///< SLM identifier from the architecture specification.
   /// Separation of individual sites in x and y direction.
   std::pair<std::size_t, std::size_t> siteSeparation{0, 0};
   std::size_t nRows = 0; ///< number of rows
@@ -74,6 +75,12 @@ struct SLM {
    * location and dimensions.
    */
   [[nodiscard]] auto operator==(const SLM& other) const -> bool;
+};
+/// Address of a trap in the architecture specification.
+struct SiteAddress {
+  std::size_t slmId;
+  std::size_t row;
+  std::size_t column;
 };
 /// An element of type Site identifies a concrete site in an SLM array.
 using Site =
@@ -310,6 +317,18 @@ public:
   /// at row zero.
   /// @throws std::invalid_argument If the qubits exceed storage capacity.
   [[nodiscard]] auto makeInitialPlacement(std::size_t nQubits) const
+      -> Placement;
+  /**
+   * @brief Resolve storage trap addresses in qubit order.
+   * @details Each address must identify one SLM and an in-bounds storage site.
+   * Two qubits cannot occupy the same position.
+   * @param addresses The SLM ID, row, and column for each qubit.
+   * @return The corresponding sites in this architecture.
+   * @throws std::invalid_argument If an address is invalid or a site is
+   * occupied twice.
+   */
+  [[nodiscard]] auto
+  resolveStoragePlacement(std::span<const SiteAddress> addresses) const
       -> Placement;
   /**
    * Check if the given position is a valid SLM position, i.e., whether the

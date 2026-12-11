@@ -12,6 +12,8 @@ releases may include breaking changes.
 
 ### Added
 
+- ✨ Allow zoned compilers to start each qubit at a caller-supplied storage site
+  ([#1271]) ([**@denialhaag**])
 - ✨ Allow zoned architectures to declare global and local single-qubit gates
   and CZ. Both zoned compilers now support R rotations with or without a
   declaration ([#1272]) ([**@denialhaag**], [**@burgholzer**])
@@ -19,6 +21,8 @@ releases may include breaking changes.
 
 ### Changed
 
+- ♻️ Change the C++ zoned placer and layout synthesizer interfaces to take the
+  initial placement in qubit order ([#1271]) ([**@denialhaag**])
 - ⬆️ Update [munich-quantum-toolkit/workflows] to `v3.0.0` ([#1244])
   ([**@denialhaag**])
 - ⚡️ Reuse exact-mapper transitions across layers and avoid rebuilding the
@@ -412,6 +416,7 @@ _📚 Refer to the [GitHub Release Notes] for previous changelogs._
 <!-- PR links (sorted by PR number in descending order) -->
 
 [#1272]: https://github.com/munich-quantum-toolkit/qmap/pull/1272
+[#1271]: https://github.com/munich-quantum-toolkit/qmap/pull/1271
 [#1269]: https://github.com/munich-quantum-toolkit/qmap/pull/1269
 [#1259]: https://github.com/munich-quantum-toolkit/qmap/pull/1259
 [#1258]: https://github.com/munich-quantum-toolkit/qmap/pull/1258

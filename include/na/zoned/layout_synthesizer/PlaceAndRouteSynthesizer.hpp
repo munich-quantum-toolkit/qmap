@@ -11,11 +11,13 @@
 #pragma once
 
 #include "LayoutSynthesizerBase.hpp"
+#include "na/zoned/Architecture.hpp"
 #include "na/zoned/Types.hpp"
 
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace na::zoned {
@@ -35,7 +37,7 @@ namespace na::zoned {
  * Recurring Template Pattern (CRTP) to allow the concrete class to access the
  * methods of the placer and router.
  * @tparam Placer is the type of the placer used for placing qubits. It should
- * implement a `place` method that takes the number of qubits, two-qubit gate
+ * implement a `place` method that takes the initial placement, two-qubit gate
  * layers, and reuse qubits, and returns a vector of `Placement` objects.
  * @tparam Router is the type of the router used for routing qubits. It should
  * implement a `route` method that takes a vector of `Placement` objects and
@@ -98,13 +100,13 @@ private:
 
 public:
   [[nodiscard]] auto
-  synthesize(size_t nQubits,
+  synthesize(Placement initialPlacement,
              const std::vector<TwoQubitGateLayer>& twoQubitGateLayers,
              const std::vector<std::unordered_set<qc::Qubit>>& reuseQubits)
       -> Layout override {
     const auto& placementStart = std::chrono::system_clock::now();
-    const auto& placement =
-        SELF.place(nQubits, twoQubitGateLayers, reuseQubits);
+    const auto& placement = SELF.place(std::move(initialPlacement),
+                                       twoQubitGateLayers, reuseQubits);
     const auto& placementEnd = std::chrono::system_clock::now();
     const auto& routing = SELF.route(placement);
     const auto& routingEnd = std::chrono::system_clock::now();
@@ -127,6 +129,7 @@ public:
 
     return {placement, routing};
   }
+
   /// @returns the statistics collected during the synthesis process.
   [[nodiscard]] auto getLayoutSynthesisStatistics() const -> const Statistics& {
     return statistics_;
