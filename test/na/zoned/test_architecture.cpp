@@ -9,10 +9,12 @@
  */
 
 #include "na/zoned/Architecture.hpp"
+#include "na/zoned/NativeGates.hpp"
 
 #include <cstddef>
 #include <gtest/gtest.h>
 #include <sstream>
+#include <stdexcept>
 
 namespace na::zoned {
 constexpr std::string_view architectureJson = R"({
@@ -130,6 +132,16 @@ TEST(ArchitectureTest, MissingName) {
 })"_json;
   EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
                std::invalid_argument);
+}
+TEST(ArchitectureTest, InvalidNativeGates) {
+  for (const auto& spec :
+       {R"([])"_json, R"({"global":false})"_json, R"({"local":[1]})"_json,
+        R"({"local":["cx"]})"_json, R"({"global":["i"]})"_json,
+        R"({"cz":1})"_json, R"({"globals":[]})"_json}) {
+    SCOPED_TRACE(spec.dump());
+    EXPECT_THROW(std::ignore = NativeGates::fromJSON(spec),
+                 std::invalid_argument);
+  }
 }
 TEST(ArchitectureTest, InvalidDurations) {
   nlohmann::json spec = R"({
