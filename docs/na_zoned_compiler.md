@@ -71,9 +71,7 @@ architecture.
 
 The optional `native_gates` field below makes both compilers check the circuit
 before scheduling. A global rotation can also be written as
-`qc.ry(theta, range(n))` on a circuit with `n` qubits. A custom gate can wrap
-one declared local operation. Without the field, the compiler can translate
-other supported single-qubit gates to generic U3 gates.
+`qc.ry(theta, range(n))` on a circuit with `n` qubits.
 
 ```{code-cell} ipython3
 from qiskit import QuantumCircuit

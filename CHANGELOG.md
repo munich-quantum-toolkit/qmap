@@ -13,7 +13,7 @@ releases may include breaking changes.
 ### Added
 
 - ✨ Allow zoned architectures to declare global and local single-qubit gates
-  (including `R`) and CZ ([#1268]) ([**@denialhaag**])
+  and CZ ([#1268]) ([**@denialhaag**])
 - 👷 Enable testing on Python 3.15 ([#1236]) ([**@denialhaag**])
 
 ### Changed
