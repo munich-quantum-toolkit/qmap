@@ -63,15 +63,21 @@ def test_na_routing_aware_compiler(compiler: RoutingAwareCompiler, circuit_filen
     assert stats["totalTime"] > 0
 
 
-def test_global_hadamard(compiler: RoutingAwareCompiler) -> None:
-    """Apply the Hadamard from a Qiskit custom gate to every atom."""
-    gates = QuantumCircuit(5)
-    gates.h(range(5))
-    circuit = QuantumCircuit(5)
-    circuit.append(gates.to_gate(), range(5))
+@pytest.mark.parametrize(("n", "custom"), [(5, True), (5, False), (1, True)])
+def test_global_hadamard(n: int, custom: bool) -> None:
+    """Apply a Qiskit broadcast or custom Hadamard gate to every atom."""
+    architecture_path = circ_dir.parent / "architectures" / "native_gates.json"
+    architecture = ZonedNeutralAtomArchitecture.from_json_file(str(architecture_path))
+    compiler = RoutingAwareCompiler(architecture)
+    circuit = QuantumCircuit(n)
+    circuit.h(range(n))
+    if custom:
+        gate = circuit.to_gate()
+        circuit = QuantumCircuit(n)
+        circuit.append(gate, range(n))
 
     output = compiler.compile(load(circuit))
-    for qubit in range(5):
+    for qubit in range(n):
         assert output.count(f"1.57080 0.00000 3.14159 atom{qubit}\n") == 1
 
 

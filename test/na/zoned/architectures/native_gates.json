@@ -1,0 +1,45 @@
+{
+  "name": "Native gate example",
+  "native_gates": { "global": ["h", "ry"], "local": ["rz", "r"], "cz": true },
+  "storage_zones": [
+    {
+      "slms": [
+        {
+          "id": 0,
+          "site_separation": [8, 8],
+          "r": 2,
+          "c": 3,
+          "location": [8, 8]
+        }
+      ]
+    }
+  ],
+  "entanglement_zones": [
+    {
+      "zone_id": 0,
+      "slms": [
+        {
+          "id": 1,
+          "site_separation": [18, 12],
+          "r": 2,
+          "c": 2,
+          "location": [8, 40]
+        },
+        {
+          "id": 2,
+          "site_separation": [18, 12],
+          "r": 2,
+          "c": 2,
+          "location": [11, 40]
+        }
+      ]
+    }
+  ],
+  "aods": [{ "id": 0, "site_separation": 2, "r": 3, "c": 4 }],
+  "rydberg_range": [
+    [
+      [6, 38],
+      [33, 55]
+    ]
+  ]
+}

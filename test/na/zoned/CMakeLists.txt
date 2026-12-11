@@ -13,5 +13,9 @@ if(TARGET MQT::QMapNAZoned)
   string(REPLACE ";" "\",\"" CIRCUITS "\"${CIRCUITS}\"")
   package_add_test(mqt-qmap-na-zoned-test MQT::QMapNAZoned ${SOURCES})
   target_link_libraries(mqt-qmap-na-zoned-test PRIVATE MQT::CoreQASM)
-  target_compile_definitions(mqt-qmap-na-zoned-test PRIVATE TEST_CIRCUITS=${CIRCUITS})
+  target_compile_definitions(
+    mqt-qmap-na-zoned-test
+    PRIVATE
+      TEST_CIRCUITS=${CIRCUITS}
+      TEST_NATIVE_GATES_ARCHITECTURE="${CMAKE_CURRENT_SOURCE_DIR}/architectures/native_gates.json")
 endif()
