@@ -91,7 +91,7 @@ auto unsupportedGate(const qc::Operation& op) -> std::invalid_argument {
       qc::toString(op.getType()) + (negative ? " with negative control" : ""));
 }
 
-/// @brief Check that a global layer applies the same gate to every qubit once.
+/// Check that a global layer applies the same gate to every qubit once.
 auto checkGlobalLayer(Operations layer, const std::set<qc::OpType>& global,
                       const std::size_t nQubits, std::vector<bool>& seen)
     -> void {
