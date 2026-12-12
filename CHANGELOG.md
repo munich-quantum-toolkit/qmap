@@ -21,6 +21,9 @@ releases may include breaking changes.
 
 ### Changed
 
+- ⚡️ Compute entanglement sites on demand to avoid storing a table for all pairs
+  of storage traps. The C++ method `nearestEntanglementSite` now returns a
+  `Site` by value ([#1271]) ([**@burgholzer**])
 - ♻️ Change the C++ zoned placer and layout synthesizer interfaces to take the
   initial placement in qubit order. Require nonnegative integer SLM IDs in
   architecture files ([#1271]) ([**@denialhaag**], [**@burgholzer**])

@@ -62,6 +62,10 @@ argument. For automatic filling, pass
 or layout synthesizer, update the override to take `Placement initialPlacement`
 and use it as the starting layout.
 
+`Architecture::nearestEntanglementSite` now returns a `Site` by value. If your
+code keeps a pointer to the result, store the returned site instead. The
+architecture must outlive the site because the site refers to its SLM.
+
 Recompile circuits that span multiple storage arrays. Both zoned placers now
 fill arrays in order and use the same row direction on each array. Earlier
 versions could skip sites, place atoms outside an array, or fail when returning

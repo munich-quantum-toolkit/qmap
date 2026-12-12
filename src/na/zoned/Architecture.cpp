@@ -11,7 +11,6 @@
 #include "na/zoned/Architecture.hpp"
 
 #include "na/zoned/NativeGates.hpp"
-#include "spdlog/spdlog.h"
 
 #include <algorithm>
 #include <cassert>
@@ -25,16 +24,15 @@
 #include <limits>
 #include <memory>
 #include <nlohmann/json.hpp>
+#include <ranges>
 #include <span>
 #include <spdlog/spdlog.h>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <tuple>
-#include <unordered_map>
 #include <unordered_set>
 #include <utility>
-#include <vector>
 
 namespace na::zoned {
 auto AOD::fromJSON(nlohmann::json aodSpec) -> AOD {
@@ -650,96 +648,9 @@ auto Architecture::exactSLMLocation(const SLM& slm, const std::size_t r,
           (slm.siteSeparation.second * r) + slm.location.second};
 }
 
-auto Architecture::findNearestStorageSLM(const size_t x, const size_t y) const
-    -> const SLM& {
-  double minimumDistance = std::numeric_limits<double>::max();
-  const SLM* nearestStorageSLM = nullptr;
-  for (const auto& storageSLM : storageZones) {
-    std::size_t minimalXDistance = 0;
-    if (x < storageSLM->location.first) {
-      minimalXDistance = storageSLM->location.first - x;
-    } else if (const auto maxX =
-                   storageSLM->location.first +
-                   ((storageSLM->nCols - 1) * storageSLM->siteSeparation.first);
-               x > maxX) {
-      minimalXDistance = x - maxX;
-    }
-    std::size_t minimalYDistance = 0;
-    if (y < storageSLM->location.second) {
-      minimalYDistance = storageSLM->location.second - y;
-    } else if (const auto maxY = storageSLM->location.second +
-                                 ((storageSLM->nRows - 1) *
-                                  storageSLM->siteSeparation.second);
-               y > maxY) {
-      minimalYDistance = y - maxY;
-    }
-    const auto minimalDistance = std::sqrt(std::pow(minimalXDistance, 2) +
-                                           std::pow(minimalYDistance, 2));
-    if (minimalDistance < minimumDistance) {
-      minimumDistance = minimalDistance;
-      nearestStorageSLM = storageSLM.get();
-    }
-  }
-  assert(nearestStorageSLM != nullptr);
-  return *nearestStorageSLM;
-}
-
-auto Architecture::findNearestEntanglementSLM(const size_t x, const size_t y,
-                                              const size_t otherX,
-                                              const size_t otherY) const
-    -> const SLM& {
-  // In the loop, we will calculate a lower bound of the distance
-  // between the entanglement site and a storage SLM. Any site in
-  // the storage SLM will have at least this distance to the
-  // entanglement site. This distance will be the variable @c
-  // minimalDistance. Among all storage SLMs, we will find the one
-  // that has the minimum distance to the entanglement site, the @c
-  // minimumDistance.
-  double minimumDistance = std::numeric_limits<double>::max();
-  const SLM* nearestEntanglementSLM = nullptr;
-  for (const auto& entangleSLMs : entanglementZones) {
-    for (const auto& entangleSLM : *entangleSLMs) {
-      std::size_t minimalXDistance = (x > otherX ? x - otherX : otherX - x);
-      if (x < entangleSLM.location.first &&
-          otherX < entangleSLM.location.first) {
-        minimalXDistance +=
-            2 * (entangleSLM.location.first - std::max(x, otherX));
-      } else if (const auto maxX = entangleSLM.location.first +
-                                   ((entangleSLM.nCols - 1) *
-                                    entangleSLM.siteSeparation.first);
-                 x > maxX && otherX > maxX) {
-        minimalXDistance += 2 * (std::min(x, otherX) - maxX);
-      }
-      std::size_t minimalYDistance = (y > otherY ? y - otherY : otherY - y);
-      if (y < entangleSLM.location.second &&
-          otherY < entangleSLM.location.second) {
-        minimalYDistance +=
-            2 * (entangleSLM.location.second - std::max(y, otherY));
-      } else if (const auto maxY = entangleSLM.location.second +
-                                   ((entangleSLM.nRows - 1) *
-                                    entangleSLM.siteSeparation.second);
-                 y > maxY && otherY > maxY) {
-        minimalYDistance += 2 * (std::min(y, otherY) - maxY);
-      }
-      const auto minimalDistance =
-          std::hypot(minimalXDistance, minimalYDistance);
-      if (minimalDistance < minimumDistance) {
-        minimumDistance = minimalDistance;
-        nearestEntanglementSLM = &entangleSLM;
-      }
-    }
-  }
-  assert(nearestEntanglementSLM != nullptr);
-  return *nearestEntanglementSLM;
-}
-
 auto Architecture::preprocessing() -> void {
-  //===--------------------------------------------------------------------===//
-  // calculate the nearest storage site for each entanglement site
-  //===--------------------------------------------------------------------===//
-  entanglementToNearestStorageSite.clear();
-  for (const auto& slms : entanglementZones) {
-    for (const auto& slm : *slms) {
+  for (const auto& zone : entanglementZones) {
+    for (const auto& slm : *zone) {
       auto& rows = entanglementToNearestStorageSite[slm];
       rows.reserve(slm.nRows);
       for (size_t row = 0; row < slm.nRows; ++row) {
@@ -747,46 +658,18 @@ auto Architecture::preprocessing() -> void {
         sites.reserve(slm.nCols);
         for (size_t col = 0; col < slm.nCols; ++col) {
           const auto [x, y] = exactSLMLocation(slm, row, col);
-          sites.push_back(findNearestStorageSLM(x, y).nearestSite(x, y));
-        }
-      }
-    }
-  }
-  //===--------------------------------------------------------------------===//
-  // calculate the nearest entanglement site for each storage site
-  //===--------------------------------------------------------------------===//
-  storageToNearestEntanglementSite.clear();
-  for (const auto& slm : storageZones) {
-    auto& rows = storageToNearestEntanglementSite[*slm];
-    rows.reserve(slm->nRows);
-    for (size_t row = 0; row < slm->nRows; ++row) {
-      auto& sites = rows.emplace_back();
-      sites.reserve(slm->nCols);
-      for (size_t col = 0; col < slm->nCols; ++col) {
-        const auto [x, y] = exactSLMLocation(*slm, row, col);
-        auto& partners = sites.emplace_back();
-        // nearestEntanglementSite looks up each unordered pair in this order.
-        for (const auto& otherSLM : storageZones) {
-          if (otherSLM < slm) {
-            continue;
-          }
-          auto& otherRows = partners[*otherSLM];
-          const auto firstRow = slm == otherSLM ? row : 0;
-          otherRows.reserve(otherSLM->nRows - firstRow);
-          for (size_t otherRow = firstRow; otherRow < otherSLM->nRows;
-               ++otherRow) {
-            auto& otherSites = otherRows.emplace_back();
-            const auto firstCol = slm == otherSLM && row == otherRow ? col : 0;
-            otherSites.reserve(otherSLM->nCols - firstCol);
-            for (size_t otherCol = firstCol; otherCol < otherSLM->nCols;
-                 ++otherCol) {
-              const auto [otherX, otherY] =
-                  exactSLMLocation(*otherSLM, otherRow, otherCol);
-              const auto& nearest =
-                  findNearestEntanglementSLM(x, y, otherX, otherY);
-              otherSites.push_back(nearest.nearestSite(x, y));
+          const auto distanceTo = [&](const Site& site) {
+            const auto& [target, r, c] = site;
+            return distance(slm, row, col, target, r, c);
+          };
+          auto nearest = storageZones.front()->nearestSite(x, y);
+          for (const auto& other : storageZones | std::views::drop(1)) {
+            const auto candidate = other->nearestSite(x, y);
+            if (distanceTo(candidate) < distanceTo(nearest)) {
+              nearest = candidate;
             }
           }
+          sites.push_back(nearest);
         }
       }
     }
@@ -804,62 +687,64 @@ auto Architecture::distance(const SLM& idx1, const std::size_t r1,
 }
 
 auto Architecture::nearestStorageSite(const SLM& slm, const std::size_t r,
-                                      const std::size_t c) const -> const
-    std::tuple<std::reference_wrapper<const SLM>, std::size_t, std::size_t>& {
-  return entanglementToNearestStorageSite.at(std::cref(slm))[r][c];
+                                      const std::size_t c) const
+    -> const Site& {
+  return entanglementToNearestStorageSite.at(slm)[r][c];
 }
 
 auto Architecture::nearestEntanglementSite(
     const SLM& idx1, const std::size_t r1, const std::size_t c1,
-    const SLM& idx2, const std::size_t r2, const std::size_t c2) const -> const
-    std::tuple<std::reference_wrapper<const SLM>, std::size_t, std::size_t>& {
+    const SLM& idx2, const std::size_t r2, const std::size_t c2) const -> Site {
   assert(idx1.isStorage() && idx2.isStorage());
-  if (&idx1 > &idx2 || (&idx1 == &idx2 && r1 > r2) ||
-      (&idx1 == &idx2 && r1 == r2 && c1 > c2)) {
-    return nearestEntanglementSite(idx2, r2, c2, idx1, r1, c1);
+  auto [x1, y1] = exactSLMLocation(idx1, r1, c1);
+  auto [x2, y2] = exactSLMLocation(idx2, r2, c2);
+  // Anchor the window at the first atom in physical row order. This also
+  // gives the same result when the operands belong to different arrays.
+  if (std::tie(y2, x2) < std::tie(y1, x1)) {
+    std::swap(x1, x2);
+    std::swap(y1, y2);
   }
-  assert(&idx1 < &idx2 || (&idx1 == &idx2 && r1 < r2) ||
-         (&idx1 == &idx2 && r1 == r2 && c1 <= c2));
-  return storageToNearestEntanglementSite.at(std::cref(idx1))[r1][c1].at(
-      std::cref(idx2))[&idx1 == &idx2 ? r2 - r1 : r2]
-                      [&idx1 == &idx2 && r1 == r2 ? c2 - c1 : c2];
+  // The shortest path along one axis must cover the distance between the
+  // atoms plus a round trip to the array if both atoms lie on the same side.
+  const auto travel = [](size_t a, size_t b, size_t start, size_t end) {
+    const auto [lo, hi] = std::minmax(a, b);
+    const auto gap = hi < start ? start - hi : (lo > end ? lo - end : 0);
+    return static_cast<double>(hi - lo) + 2.0 * static_cast<double>(gap);
+  };
+  const SLM* nearest = nullptr;
+  double best = std::numeric_limits<double>::max();
+  for (const auto& zone : entanglementZones) {
+    for (const auto& slm : *zone) {
+      const auto [endX, endY] =
+          exactSLMLocation(slm, slm.nRows - 1, slm.nCols - 1);
+      const auto dx = travel(x1, x2, slm.location.first, endX);
+      const auto dy = travel(y1, y2, slm.location.second, endY);
+      const auto squared = dx * dx + dy * dy;
+      if (squared < best) {
+        best = squared;
+        nearest = &slm;
+      }
+    }
+  }
+  assert(nearest != nullptr);
+  return nearest->nearestSite(x1, y1);
 }
 
 auto Architecture::nearestEntanglementSiteDistance(
     const SLM& slm1, const std::size_t r1, const std::size_t c1,
     const SLM& slm2, const std::size_t r2, const std::size_t c2) const
     -> double {
-  const auto& [x1, y1] = exactSLMLocation(slm1, r1, c1);
-  const auto& [x2, y2] = exactSLMLocation(slm2, r2, c2);
-  const auto& [entangleSLM, entangleRow, entangleCol] =
+  const auto [slm, row, col] =
       nearestEntanglementSite(slm1, r1, c1, slm2, r2, c2);
-  const auto& [entangleX, entangleY] =
-      exactSLMLocation(entangleSLM, entangleRow, entangleCol);
-  auto dis = std::numeric_limits<double>::max();
-  if (r1 == r2 and &slm1 == &slm2) {
-    dis = std::min(
-        std::max(std::hypot(
-                     static_cast<double>(x1) - static_cast<double>(entangleX),
-                     static_cast<double>(y1) - static_cast<double>(entangleY)),
-                 std::hypot(
-                     static_cast<double>(x2) - static_cast<double>(entangleX),
-                     static_cast<double>(y2) - static_cast<double>(entangleY))),
-        dis);
-  } else {
-    dis = std::min(
-        std::hypot(static_cast<double>(x1) - static_cast<double>(entangleX),
-                   static_cast<double>(y1) - static_cast<double>(entangleY)) +
-            std::hypot(static_cast<double>(x2) - static_cast<double>(entangleX),
-                       static_cast<double>(y2) -
-                           static_cast<double>(entangleY)),
-        dis);
-  }
-  return dis;
+  const auto d1 = distance(slm1, r1, c1, slm, row, col);
+  const auto d2 = distance(slm2, r2, c2, slm, row, col);
+  const auto sameRow = exactSLMLocation(slm1, r1, c1).second ==
+                       exactSLMLocation(slm2, r2, c2).second;
+  return sameRow ? std::max(d1, d2) : d1 + d2;
 }
 
 auto Architecture::otherEntanglementSite(const SLM& slm, std::size_t r,
-                                         std::size_t c) const
-    -> std::tuple<std::reference_wrapper<const SLM>, std::size_t, std::size_t> {
+                                         std::size_t c) const -> Site {
   assert(slm.entanglementZone_);
   const auto& otherSLM = &slm.entanglementZone_->front() == &slm
                              ? slm.entanglementZone_->back()
