@@ -164,6 +164,16 @@ arch = ZonedNeutralAtomArchitecture.from_json_string("""{
 }""")
 ```
 
+Both compilers fill the storage arrays in the order given in `storage_zones` and
+`slms`. They place qubits in index order, from left to right in each row. If the
+first storage array starts at a smaller y-coordinate than the first entanglement
+array, placement starts at the last row of each array. Otherwise, it starts at
+row zero. After a CZ gate, atoms can return to a different array if the nearest
+array is full.
+
+Storage sites must have distinct coordinates. If the circuit needs more sites
+than the arrays provide, compilation raises `ValueError` with both counts.
+
 In the following, we will first create a compiler with default settings. Those
 can later be fine-tuned to fit the needs of the user, see further down.
 

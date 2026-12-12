@@ -19,25 +19,92 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <functional>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <numeric>
 #include <optional>
-#include <queue>
-#include <set>
+#include <ranges>
 #include <spdlog/spdlog.h>
 #include <stdexcept>
 #include <tuple>
-#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
 namespace na::zoned {
+namespace {
+// Visit each free site once. Stop at the array boundary even when the
+// requested number of options exceeds the number of free sites.
+void addWindowOptions(const Site& center, const SiteSet& occupied,
+                      const HeuristicPlacer::Config& config, const size_t nJobs,
+                      const size_t step, const auto& options, const auto& add) {
+  const auto& [slm, row, col] = center;
+  const auto visit = [&](size_t top, size_t bottom, size_t left, size_t right) {
+    for (size_t r = top; r < bottom; ++r) {
+      for (size_t c = left; c < right; ++c) {
+        if (!occupied.contains(std::tie(slm, r, c))) {
+          add(r, c);
+        }
+      }
+    }
+  };
+  const auto rows = slm.get().nRows;
+  const auto cols = slm.get().nCols;
+  if (!config.useWindow) {
+    visit(0, rows, 0, cols);
+    return;
+  }
+  auto width = config.windowMinWidth;
+  auto height = static_cast<size_t>(
+      std::min(std::round(config.windowRatio * static_cast<double>(width)),
+               2.0 * static_cast<double>(rows)));
+  const auto bounds = [](size_t index, size_t extent, size_t limit) {
+    const auto radius = extent / 2;
+    return std::pair{index - std::min(index, radius),
+                     std::min(index + radius + 1, limit)};
+  };
+  auto [top, bottom] = bounds(row, height, rows);
+  auto [left, right] = bounds(col, width, cols);
+  visit(top, bottom, left, right);
+  const auto minimum = config.windowShare * static_cast<double>(nJobs);
+  while (static_cast<double>(options.size()) < minimum &&
+         (top != 0 || bottom != rows || left != 0 || right != cols)) {
+    if (left == 0 && right == cols) {
+      height += 2;
+    } else if (top == 0 && bottom == rows) {
+      width += 2;
+    } else if (config.windowRatio < 1.0) {
+      width += step;
+      height = static_cast<size_t>(
+          std::round(config.windowRatio * static_cast<double>(width)));
+    } else {
+      height += step;
+      width = static_cast<size_t>(
+          std::round(static_cast<double>(height) / config.windowRatio));
+    }
+    const auto [newTop, newBottom] = bounds(row, height, rows);
+    const auto [newLeft, newRight] = bounds(col, width, cols);
+    // New rows include the corners. Only extend the old rows sideways.
+    visit(newTop, top, newLeft, newRight);
+    visit(bottom, newBottom, newLeft, newRight);
+    if (newLeft < left) {
+      visit(top, bottom, newLeft, left);
+    }
+    if (right < newRight) {
+      visit(top, bottom, right, newRight);
+    }
+    top = newTop;
+    bottom = newBottom;
+    left = newLeft;
+    right = newRight;
+  }
+}
+} // namespace
+
 auto HeuristicPlacer::isGoal(const size_t nGates, const GateNode& node)
     -> bool {
   return node.level == nGates;
@@ -73,7 +140,7 @@ auto HeuristicPlacer::discretizePlacementOfAtoms(
     }
     ++columnIndex;
   }
-  return std::pair{rowIndices, columnIndices};
+  return {std::move(rowIndices), std::move(columnIndices)};
 }
 
 auto HeuristicPlacer::discretizeNonOccupiedStorageSites(
@@ -192,103 +259,7 @@ auto HeuristicPlacer::discretizeNonOccupiedEntanglementSites(
     }
     ++columnIndex;
   }
-  return std::pair{rowIndices, columnIndices};
-}
-
-auto HeuristicPlacer::makeInitialPlacement(const size_t nQubits) const
-    -> Placement {
-  auto slmIt = architecture_.get().storageZones.cbegin();
-  std::size_t c = 0;
-  std::int64_t r = reverseInitialPlacement_
-                       ? static_cast<std::int64_t>((*slmIt)->nRows) - 1
-                       : 0;
-  const std::int64_t step = reverseInitialPlacement_ ? -1 : 1;
-  Placement initialPlacement;
-  initialPlacement.reserve(nQubits);
-  for (qc::Qubit qubit = 0; qubit < nQubits; ++qubit) {
-    initialPlacement.emplace_back(**slmIt, r, c++);
-    if (c == (*slmIt)->nCols) {
-      // the end of the row reached, go to the next row
-      r += step;
-      c = 0;
-      if (step == 1 ? r == static_cast<std::int64_t>((*slmIt)->nRows)
-                    : r == -1) {
-        // the end of the slm reached, go to the next slm
-        ++slmIt;
-        r = step == 1 ? static_cast<std::int64_t>((*slmIt)->nRows) - 1 : 0;
-      }
-    }
-  }
-  return initialPlacement;
-}
-
-auto HeuristicPlacer::makeIntermediatePlacement(
-    const Placement& previousPlacement,
-    const std::unordered_set<qc::Qubit>& previousReuseQubits,
-    const std::unordered_set<qc::Qubit>& reuseQubits,
-    const TwoQubitGateLayer& twoQubitGates,
-    const TwoQubitGateLayer& nextTwoQubitGates)
-    -> std::pair<Placement, Placement> {
-  const auto& gatePlacement = placeGatesInEntanglementZone(
-      previousPlacement, previousReuseQubits, twoQubitGates, reuseQubits,
-      nextTwoQubitGates);
-  SPDLOG_TRACE("Placed gates");
-  return {gatePlacement,
-          placeAtomsInStorageZone(gatePlacement, reuseQubits, twoQubitGates,
-                                  nextTwoQubitGates)};
-}
-
-auto HeuristicPlacer::addGateOption(
-    const RowColumnMap<uint8_t>& discreteTargetRows,
-    const RowColumnMap<uint8_t>& discreteTargetColumns, const SLM& leftSLM,
-    const size_t leftRow, const size_t leftCol, const SLM& rightSLM,
-    const size_t rightRow, const size_t rightCol, const SLM& nearestSLM,
-    const size_t r, const size_t c, GateJob& job) const -> void {
-  //                  other
-  //         ┌─┐       ┌─┐ <-- Entanglement sites
-  //         └┬┘       └┬┘
-  //          │╲dis2   ╱│
-  //     dis1 │  ╲   ╱  │
-  //          │    ╳    │
-  //          │  ╱   ╲  │ dis4
-  //          │╱dis3   ╲│
-  //         ┌┴┐       ┌┴┐ <-- Storage sites
-  //         └─┘       └─┘
-  //          ^         ^
-  //        atom1     atom2
-  const auto& [otherSLM, otherRow, otherCol] =
-      architecture_.get().otherEntanglementSite(nearestSLM, r, c);
-  const auto dis1 = static_cast<float>(architecture_.get().distance(
-      leftSLM, leftRow, leftCol, nearestSLM, r, c));
-  const auto dis2 = static_cast<float>(architecture_.get().distance(
-      rightSLM, rightRow, rightCol, nearestSLM, r, c));
-  const auto dis3 = static_cast<float>(architecture_.get().distance(
-      leftSLM, leftRow, leftCol, otherSLM, otherRow, otherCol));
-  const auto dis4 = static_cast<float>(architecture_.get().distance(
-      rightSLM, rightRow, rightCol, otherSLM, otherRow, otherCol));
-  if (dis1 + dis4 <= dis2 + dis3) {
-    job.options.emplace_back(GateJob::Option{
-        std::array{
-            std::array{
-                discreteTargetRows.at(std::pair{std::cref(nearestSLM), r}),
-                discreteTargetColumns.at(std::pair{std::cref(nearestSLM), c})},
-            std::array{
-                discreteTargetRows.at(std::pair{std::cref(otherSLM), otherRow}),
-                discreteTargetColumns.at(
-                    std::pair{std::cref(otherSLM), otherCol})}},
-        std::array{dis1, dis4}});
-  } else {
-    job.options.emplace_back(GateJob::Option{
-        std::array{
-            std::array{
-                discreteTargetRows.at(std::pair{std::cref(otherSLM), otherRow}),
-                discreteTargetColumns.at(
-                    std::pair{std::cref(otherSLM), otherCol})},
-            std::array{
-                discreteTargetRows.at(std::pair{std::cref(nearestSLM), r}),
-                discreteTargetColumns.at(std::pair{std::cref(nearestSLM), c})}},
-        std::array{dis2, dis3}});
-  }
+  return {std::move(rowIndices), std::move(columnIndices)};
 }
 
 auto HeuristicPlacer::placeGatesInEntanglementZone(
@@ -297,13 +268,35 @@ auto HeuristicPlacer::placeGatesInEntanglementZone(
     const TwoQubitGateLayer& twoQubitGates,
     const std::unordered_set<qc::Qubit>& nextReuseQubits,
     const TwoQubitGateLayer& nextTwoQubitGates) -> Placement {
-  // Duplicate the previous placement as a starting point for the current
   auto currentPlacement = previousPlacement;
   //===------------------------------------------------------------------===//
   // Find gates and atoms that must be placed
   //===------------------------------------------------------------------===//
-  std::set<std::pair<double, QubitPair>, std::greater<>> gatesToPlace;
+  const auto& arch = architecture_.get();
+  // Choose the orientation with the shorter total travel distance. Keep
+  // distances in qubit order when the two targets swap.
+  const auto assignGate = [&](const QubitPair& gate, const Site& target) {
+    const auto& [slm, row, col] = target;
+    const auto other = arch.otherEntanglementSite(slm, row, col);
+    const auto distance = [&](qc::Qubit q, const Site& site) {
+      const auto& [from, r, c] = previousPlacement[q];
+      const auto& [to, tr, tc] = site;
+      return arch.distance(from, r, c, to, tr, tc);
+    };
+    const auto left = distance(gate[0], target);
+    const auto right = distance(gate[1], other);
+    const auto flippedLeft = distance(gate[0], other);
+    const auto flippedRight = distance(gate[1], target);
+    if (left + right <= flippedLeft + flippedRight) {
+      return std::pair{std::array{target, other}, std::array{left, right}};
+    }
+    return std::pair{std::array{other, target},
+                     std::array{flippedLeft, flippedRight}};
+  };
+  std::vector<std::pair<double, QubitPair>> gatesToPlace;
+  gatesToPlace.reserve(twoQubitGates.size());
   std::vector<qc::Qubit> atomsToPlace;
+  atomsToPlace.reserve(2 * twoQubitGates.size());
   for (const auto& gate : twoQubitGates) {
     const auto& [first, second] = gate;
     if (const auto firstQubitReuse =
@@ -316,59 +309,22 @@ auto HeuristicPlacer::placeGatesInEntanglementZone(
           previousPlacement[first];
       const auto& [storageSLM2, storageRow2, storageCol2] =
           previousPlacement[second];
-      const auto& [nearestSLM, nearestRow, nearestCol] =
-          architecture_.get().nearestEntanglementSite(storageSLM1, storageRow1,
-                                                      storageCol1, storageSLM2,
-                                                      storageRow2, storageCol2);
-      const auto& [otherSLM, otherRow, otherCol] =
-          architecture_.get().otherEntanglementSite(nearestSLM, nearestRow,
-                                                    nearestCol);
-      // Calculate the various distances to the entanglement sites
-      //
-      // Example:
-      //       nearest    other
-      //         ┌─┐       ┌─┐ <-- Entanglement sites
-      //         └┬┘       └┬┘
-      //          │╲dis2   ╱│
-      //     dis1 │  ╲   ╱  │
-      //          │    ╳    │
-      //          │  ╱   ╲  │ dis4
-      //          │╱dis3   ╲│
-      //         ┌┴┐       ┌┴┐ <-- Storage sites
-      //         └─┘       └─┘
-      //          ^         ^
-      //   gate->first   gate->second
-      const auto dis1 =
-          architecture_.get().distance(storageSLM1, storageRow1, storageCol1,
-                                       nearestSLM, nearestRow, nearestCol);
-      const auto dis2 =
-          architecture_.get().distance(storageSLM2, storageRow2, storageCol2,
-                                       nearestSLM, nearestRow, nearestCol);
-      const auto dis3 = architecture_.get().distance(
-          storageSLM1, storageRow1, storageCol1, otherSLM, otherRow, otherCol);
-      const auto dis4 = architecture_.get().distance(
-          storageSLM2, storageRow2, storageCol2, otherSLM, otherRow, otherCol);
-      if (dis1 + dis4 <= dis2 + dis3) {
-        // if the situation is as depicted in the example above
-        gatesToPlace.emplace(std::max(dis1, dis4), gate);
-      } else {
-        // otherwise, either the entanglement sites or storage sites are
-        // flipped
-        gatesToPlace.emplace(std::max(dis2, dis3), gate);
-      }
+      const auto& nearest =
+          arch.nearestEntanglementSite(storageSLM1, storageRow1, storageCol1,
+                                       storageSLM2, storageRow2, storageCol2);
+      gatesToPlace.emplace_back(
+          std::ranges::max(assignGate(gate, nearest).second), gate);
       atomsToPlace.emplace_back(first);
       atomsToPlace.emplace_back(second);
     } else {
       // one of the qubits is reused, so no need to place a gate
       if (firstQubitReuse) {
         const auto& [slm, r, c] = previousPlacement[first];
-        currentPlacement[second] =
-            architecture_.get().otherEntanglementSite(slm, r, c);
+        currentPlacement[second] = arch.otherEntanglementSite(slm, r, c);
       } else {
         // the second qubit is reused
         const auto& [slm, r, c] = previousPlacement[second];
-        currentPlacement[first] =
-            architecture_.get().otherEntanglementSite(slm, r, c);
+        currentPlacement[first] = arch.otherEntanglementSite(slm, r, c);
       }
     }
   }
@@ -383,8 +339,7 @@ auto HeuristicPlacer::placeGatesInEntanglementZone(
   //===------------------------------------------------------------------===//
   // Extract occupied entanglement sites from the previous placement
   //===------------------------------------------------------------------===//
-  // This set will only contain the first SLM in a pair of entanglement
-  // SLMs and represents the occupied pair of sites
+  // Reusing an atom reserves both sites of its entanglement pair.
   SiteSet occupiedEntanglementSites{};
   for (const auto qubit : reuseQubits) {
     const auto& [slm, r, c] = previousPlacement[qubit];
@@ -392,7 +347,7 @@ auto HeuristicPlacer::placeGatesInEntanglementZone(
       occupiedEntanglementSites.emplace(slm, r, c);
       // also add the interaction partner's site to the set
       const auto& [otherSLM, otherRow, otherCol] =
-          architecture_.get().otherEntanglementSite(slm, r, c);
+          arch.otherEntanglementSite(slm, r, c);
       occupiedEntanglementSites.emplace(otherSLM, otherRow, otherCol);
     }
   }
@@ -401,36 +356,21 @@ auto HeuristicPlacer::placeGatesInEntanglementZone(
   //===------------------------------------------------------------------===//
   const auto& [discreteTargetRows, discreteTargetColumns] =
       discretizeNonOccupiedEntanglementSites(occupiedEntanglementSites);
-  std::unordered_map<uint8_t, std::unordered_map<uint8_t, Site>> targetSites;
-  for (const auto& [row, r] : discreteTargetRows) {
-    const SLM& slm = row.first.get();
-    auto& targetSitesForThisRow = targetSites.try_emplace(r).first->second;
-    for (const auto& [column, c] : discreteTargetColumns) {
-      if (&slm == &column.first.get()) {
-        targetSitesForThisRow.emplace(c,
-                                      std::tie(slm, row.second, column.second));
-      }
-    }
-  }
-  assert(!targetSites.empty());
-  //===------------------------------------------------------------------===//
-  // Initialize the gate jobs
-  //===------------------------------------------------------------------===//
-  /// The number of either atom or gate jobs that must be performed
+  const auto discreteTarget = [&](const Site& target) {
+    const auto& [slm, row, col] = target;
+    return DiscreteSite{discreteTargetRows.at({slm, row}),
+                        discreteTargetColumns.at({slm, col})};
+  };
+  std::ranges::sort(gatesToPlace, std::greater<>{});
   const size_t nJobs = gatesToPlace.size();
-  /**
-   * a list of all gates that must be placed in the entanglement zone before a
-   * rydberg layer
-   */
   std::vector<GateJob> gateJobs;
   gateJobs.reserve(nJobs);
   for (const auto& gate : gatesToPlace | std::views::values) {
     const auto& [leftAtom, rightAtom] = gate;
     const auto& [leftSLM, leftRow, leftCol] = previousPlacement[leftAtom];
     const auto& [rightSLM, rightRow, rightCol] = previousPlacement[rightAtom];
-    const auto& [nearestSLM, nearestRow, nearestCol] =
-        architecture_.get().nearestEntanglementSite(
-            leftSLM, leftRow, leftCol, rightSLM, rightRow, rightCol);
+    const auto& nearest = arch.nearestEntanglementSite(
+        leftSLM, leftRow, leftCol, rightSLM, rightRow, rightCol);
     auto& job = gateJobs.emplace_back();
     job.qubits = gate;
     job.currentSites = std::array{
@@ -439,202 +379,66 @@ auto HeuristicPlacer::placeGatesInEntanglementZone(
         std::array{
             discreteRows.at(std::pair{std::cref(rightSLM), rightRow}),
             discreteColumns.at(std::pair{std::cref(rightSLM), rightCol})}};
-    size_t rLow = 0;
-    size_t rHigh = nearestSLM.get().nRows;
-    size_t cLow = 0;
-    size_t cHigh = nearestSLM.get().nCols;
-    if (config_.useWindow) {
-      rLow = nearestRow > windowMinHeight_ / 2
-                 ? nearestRow - (windowMinHeight_ / 2)
-                 : 0;
-      rHigh = std::min(nearestRow + (windowMinHeight_ / 2) + 1,
-                       nearestSLM.get().nRows);
-      cLow = nearestCol > config_.windowMinWidth / 2
-                 ? nearestCol - (config_.windowMinWidth / 2)
-                 : 0;
-      cHigh = std::min(nearestCol + (config_.windowMinWidth / 2) + 1,
-                       nearestSLM.get().nCols);
-    }
-    for (size_t r = rLow; r < rHigh; ++r) {
-      for (size_t c = cLow; c < cHigh; ++c) {
-        if (!occupiedEntanglementSites.contains(std::tie(nearestSLM, r, c))) {
-          addGateOption(discreteTargetRows, discreteTargetColumns, leftSLM,
-                        leftRow, leftCol, rightSLM, rightRow, rightCol,
-                        nearestSLM, r, c, job);
-        }
-      }
-    }
-    size_t expansion = 0;
-    while (config_.useWindow &&
-           static_cast<double>(job.options.size()) <
-               config_.windowShare * static_cast<double>(nJobs)) {
-      // the window does not contain enough options, so expand it
-      ++expansion;
-      size_t windowWidth = 0;
-      size_t windowHeight = 0;
-      if (config_.windowRatio < 1.0) {
-        // landscapes ==> expand width and adjust height
-        windowWidth = config_.windowMinWidth + expansion;
-        windowHeight = static_cast<size_t>(
-            std::round(config_.windowRatio * static_cast<double>(windowWidth)));
-      } else {
-        // portraits ==> expand height and adjust width
-        windowHeight = windowMinHeight_ + expansion;
-        windowWidth = static_cast<size_t>(std::round(
-            static_cast<double>(windowHeight) / config_.windowRatio));
-      }
-      auto rLowNew =
-          nearestRow > windowHeight / 2 ? nearestRow - (windowHeight / 2) : 0;
-      auto rHighNew =
-          std::min(nearestRow + (windowHeight / 2) + 1, nearestSLM.get().nRows);
-      auto cLowNew =
-          nearestCol > windowWidth / 2 ? nearestCol - (windowWidth / 2) : 0;
-      auto cHighNew =
-          std::min(nearestCol + (windowWidth / 2) + 1, nearestSLM.get().nCols);
-      if (rLowNew < rLow) {
-        assert(rLow - rLowNew == 1);
-        for (size_t c = cLowNew; c < cHighNew; ++c) {
-          if (!occupiedEntanglementSites.contains(
-                  std::tie(nearestSLM, rLowNew, c))) {
-            addGateOption(discreteTargetRows, discreteTargetColumns, leftSLM,
-                          leftRow, leftCol, rightSLM, rightRow, rightCol,
-                          nearestSLM, rLowNew, c, job);
-          }
-        }
-      }
-      if (rHighNew > rHigh) {
-        assert(rHighNew - rHigh == 1);
-        for (size_t c = cLowNew; c < cHighNew; ++c) {
-          // NOTE: we have to use rHighNew - 1 here, which is equal to rHigh
-          if (!occupiedEntanglementSites.contains(
-                  std::tie(nearestSLM, rHigh, c))) {
-            addGateOption(discreteTargetRows, discreteTargetColumns, leftSLM,
-                          leftRow, leftCol, rightSLM, rightRow, rightCol,
-                          nearestSLM, rHigh, c, job);
-          }
-        }
-      }
-      if (cLowNew < cLow) {
-        assert(cLow - cLowNew == 1);
-        for (size_t r = rLow; r < rHigh; ++r) {
-          if (!occupiedEntanglementSites.contains(
-                  std::tie(nearestSLM, r, cLowNew))) {
-            addGateOption(discreteTargetRows, discreteTargetColumns, leftSLM,
-                          leftRow, leftCol, rightSLM, rightRow, rightCol,
-                          nearestSLM, r, cLowNew, job);
-          }
-        }
-      }
-      if (cHighNew > cHigh) {
-        assert(cHighNew - cHigh == 1);
-        for (size_t r = rLow; r < rHigh; ++r) {
-          // NOTE: we have to use cHighNew - 1 here, which is equal to cHigh
-          if (!occupiedEntanglementSites.contains(
-                  std::tie(nearestSLM, r, cHigh))) {
-            addGateOption(discreteTargetRows, discreteTargetColumns, leftSLM,
-                          leftRow, leftCol, rightSLM, rightRow, rightCol,
-                          nearestSLM, r, cHigh, job);
-          }
-        }
-      }
-      rLow = rLowNew;
-      rHigh = rHighNew;
-      cLow = cLowNew;
-      cHigh = cHighNew;
-    }
-    std::ranges::sort(
-        job.options,
-        [](const GateJob::Option& lhs, const GateJob::Option& rhs) -> bool {
-          return lhs.distance < rhs.distance;
+    addWindowOptions(
+        nearest, occupiedEntanglementSites, config_, nJobs, 1, job.options,
+        [&](size_t r, size_t c) {
+          const auto [targets, distances] =
+              assignGate(gate, {std::get<0>(nearest), r, c});
+          job.options.push_back(
+              {targets[0],
+               {discreteTarget(targets[0]), discreteTarget(targets[1])},
+               {static_cast<float>(distances[0]),
+                static_cast<float>(distances[1])}});
         });
-    // Determine whether a lookahead for the gate should be considered.
-    // That is the case if the gate to be placed contains a reuse qubit
-    // because then we do not only decide the position of the gate in this layer
-    // but also of the gate in the next layer.
-    bool leftReuse = nextReuseQubits.contains(leftAtom);
-    bool rightReuse = nextReuseQubits.contains(rightAtom);
-    if (leftReuse || rightReuse) {
-      qc::Qubit nextInteractionPartner = 0;
-      for (const auto& nextGate : nextTwoQubitGates) {
-        const auto& [nextLeftAtom, nextRightAtom] = nextGate;
-        if (leftReuse) {
-          if (nextLeftAtom == leftAtom) {
-            nextInteractionPartner = nextRightAtom;
-            break;
-          }
-          if (nextRightAtom == leftAtom) {
-            nextInteractionPartner = nextLeftAtom;
-            break;
-          }
-        }
-        if (rightReuse) {
-          if (nextLeftAtom == rightAtom) {
-            nextInteractionPartner = nextRightAtom;
-            break;
-          }
-          if (nextRightAtom == rightAtom) {
-            nextInteractionPartner = nextLeftAtom;
-            break;
-          }
-        }
+    if (job.options.empty()) {
+      throw std::runtime_error(
+          "No free entanglement pair in the placement window.");
+    }
+    std::ranges::sort(job.options, {}, &GateJob::Option::distance);
+    // Reusing an atom fixes its location for the next gate as well.
+    const bool leftReuse = nextReuseQubits.contains(leftAtom);
+    if (!leftReuse && !nextReuseQubits.contains(rightAtom)) {
+      continue;
+    }
+    const auto reused = leftReuse ? leftAtom : rightAtom;
+    for (const auto& [left, right] : nextTwoQubitGates) {
+      if (left != reused && right != reused) {
+        continue;
       }
-      job.meanLookaheadCost = 0.0F;
       const auto& [nextSLM, nextRow, nextCol] =
-          previousPlacement[nextInteractionPartner];
+          previousPlacement[left == reused ? right : left];
       for (auto& option : job.options) {
-        const auto& [row, col] = option.sites[leftReuse ? 0 : 1];
+        const auto& [slm, row, col] = option.firstTarget;
         const auto& [targetSLM, targetRow, targetCol] =
-            targetSites.at(row).at(col);
-        const auto distance = static_cast<float>(architecture_.get().distance(
+            leftReuse ? option.firstTarget
+                      : arch.otherEntanglementSite(slm, row, col);
+        const auto distance = static_cast<float>(arch.distance(
             nextSLM, nextRow, nextCol, targetSLM, targetRow, targetCol));
         option.lookaheadCost = config_.lookaheadFactor * std::sqrt(distance);
         job.meanLookaheadCost += option.lookaheadCost;
       }
       job.meanLookaheadCost /= static_cast<float>(job.options.size());
+      break;
     }
   }
   //===------------------------------------------------------------------===//
   // Get the extent of discrete source and target
   //===------------------------------------------------------------------===//
-  assert(!discreteRows.empty()); // ==> the following std::max_element does not
-                                 // return a nullptr
-  const uint8_t maxDiscreteSourceRow =
-      std::ranges::max_element(discreteRows, [](const auto& lhs,
-                                                const auto& rhs) {
-        return lhs.second < rhs.second;
-      })->second;
-  assert(
-      !discreteColumns.empty()); // ==> the following std::max_element does not
-  // return a nullptr
-  const uint8_t maxDiscreteSourceColumn =
-      std::ranges::max_element(discreteColumns, [](const auto& lhs,
-                                                   const auto& rhs) {
-        return lhs.second < rhs.second;
-      })->second;
-  assert(!discreteTargetRows
-              .empty()); // ==> the following std::max_element does not
-  // return a nullptr
-  const uint8_t maxDiscreteTargetRow =
-      std::ranges::max_element(discreteTargetRows, [](const auto& lhs,
-                                                      const auto& rhs) {
-        return lhs.second < rhs.second;
-      })->second;
-  assert(!discreteTargetColumns
-              .empty()); // ==> the following std::max_element does not
-  // return a nullptr
-  const uint8_t maxDiscreteTargetColumn =
-      std::ranges::max_element(discreteTargetColumns, [](const auto& lhs,
-                                                         const auto& rhs) {
-        return lhs.second < rhs.second;
-      })->second;
-  // return a nullptr
+  const auto maxDiscreteSourceRow =
+      std::ranges::max(discreteRows | std::views::values);
+  const auto maxDiscreteSourceColumn =
+      std::ranges::max(discreteColumns | std::views::values);
+  const auto maxDiscreteTargetRow =
+      std::ranges::max(discreteTargetRows | std::views::values);
+  const auto maxDiscreteTargetColumn =
+      std::ranges::max(discreteTargetColumns | std::views::values);
   const std::array<float, 2> scaleFactors{
       std::min(1.F, static_cast<float>(1 + maxDiscreteTargetRow) /
                         static_cast<float>(1 + maxDiscreteSourceRow)),
       std::min(1.F, static_cast<float>(1 + maxDiscreteTargetColumn) /
                         static_cast<float>(1 + maxDiscreteSourceColumn))};
   //===------------------------------------------------------------------===//
-  // Run the DFS algorithm
+  // Search for a placement
   //===------------------------------------------------------------------===//
   const auto deepeningFactor = config_.deepeningFactor;
   const auto deepeningValue = config_.deepeningValue;
@@ -677,11 +481,9 @@ auto HeuristicPlacer::placeGatesInEntanglementZone(
     assert(node->level <= gateJobs.size());
     const auto& job = gateJobs[node->level - 1];
     const auto& option = job.options[node->option];
-    for (size_t j = 0; j < 2; ++j) {
-      const auto atom = job.qubits[j];
-      const auto& [row, col] = option.sites[j];
-      currentPlacement[atom] = targetSites.at(row).at(col);
-    }
+    const auto& [slm, row, col] = option.firstTarget;
+    currentPlacement[job.qubits[0]] = option.firstTarget;
+    currentPlacement[job.qubits[1]] = arch.otherEntanglementSite(slm, row, col);
     node = node->parent;
   }
   return currentPlacement;
@@ -692,7 +494,6 @@ auto HeuristicPlacer::placeAtomsInStorageZone(
     const std::unordered_set<qc::Qubit>& reuseQubits,
     const TwoQubitGateLayer& twoQubitGates,
     const TwoQubitGateLayer& nextTwoQubitGates) -> Placement {
-  // Duplicate the previous placement as a starting point for the current
   auto currentPlacement = previousPlacement;
   if (twoQubitGates.empty()) {
     return currentPlacement;
@@ -701,6 +502,9 @@ auto HeuristicPlacer::placeAtomsInStorageZone(
   // Find atoms that must be placed
   //===------------------------------------------------------------------===//
   std::vector<qc::Qubit> atomsToPlace;
+  atomsToPlace.reserve(2 * twoQubitGates.size());
+  const bool multipleArrays = architecture_.get().storageZones.size() > 1;
+  SLMMap<size_t> storageDemand;
   double maxDistance = 0.0;
   size_t atomIndexWithMaxDistance = 0;
   for (const auto& gate : twoQubitGates) {
@@ -708,6 +512,9 @@ auto HeuristicPlacer::placeAtomsInStorageZone(
       const auto& [slm, r, c] = previousPlacement[qubit];
       const auto& [nearestSLM, nearestRow, nearestCol] =
           architecture_.get().nearestStorageSite(slm, r, c);
+      if (multipleArrays) {
+        ++storageDemand[nearestSLM];
+      }
       const auto distance = architecture_.get().distance(
           slm, r, c, nearestSLM, nearestRow, nearestCol);
       if (distance > maxDistance) {
@@ -720,25 +527,20 @@ auto HeuristicPlacer::placeAtomsInStorageZone(
   //===------------------------------------------------------------------===//
   // Discretize the previous placement of the atoms to be placed
   //===------------------------------------------------------------------===//
-  // Place the atoms with the longest distance first, but the place atoms in
-  // increasing order of distance to the first atom
-  // swap atoms at index 0 and atomIndexWithMaxDistance
-  std::swap(atomsToPlace.front(), atomsToPlace.at(atomIndexWithMaxDistance));
-  const auto& frontPlacement = previousPlacement[atomsToPlace.front()];
-  std::set<std::pair<double, qc::Qubit>> atomsWithoutFirstAtom;
-  for (auto atomIt = atomsToPlace.cbegin() + 1; atomIt != atomsToPlace.cend();
-       ++atomIt) {
-    const auto& [frontSLM, frontRow, frontCol] = frontPlacement;
-    const auto& [slm, r, c] = previousPlacement[*atomIt];
-    const auto distance =
-        architecture_.get().distance(slm, r, c, frontSLM, frontRow, frontCol);
-    atomsWithoutFirstAtom.emplace(distance, *atomIt);
+  // Start with the farthest atom and order the others by distance to it.
+  std::swap(atomsToPlace.front(), atomsToPlace[atomIndexWithMaxDistance]);
+  const auto& [firstSLM, firstRow, firstCol] =
+      previousPlacement[atomsToPlace.front()];
+  std::vector<std::pair<double, qc::Qubit>> distances;
+  distances.reserve(atomsToPlace.size() - 1);
+  for (const auto atom : atomsToPlace | std::views::drop(1)) {
+    const auto& [slm, r, c] = previousPlacement[atom];
+    distances.emplace_back(
+        architecture_.get().distance(slm, r, c, firstSLM, firstRow, firstCol),
+        atom);
   }
-  std::ranges::transform(std::as_const(atomsWithoutFirstAtom),
-                         atomsToPlace.begin() + 1,
-                         [](const auto& pair) { return pair.second; });
-  // Discretize the previous placement of the atoms to be placed that are
-  // ordered now
+  std::ranges::sort(distances);
+  std::ranges::copy(distances | std::views::values, atomsToPlace.begin() + 1);
   const auto& [discreteRows, discreteColumns] =
       discretizePlacementOfAtoms(previousPlacement, atomsToPlace);
   //===------------------------------------------------------------------===//
@@ -748,6 +550,9 @@ auto HeuristicPlacer::placeAtomsInStorageZone(
   for (const auto& [slm, r, c] : previousPlacement) {
     if (slm.get().isStorage()) {
       occupiedStorageSites.emplace(slm, r, c);
+      if (multipleArrays) {
+        ++storageDemand[slm];
+      }
     }
   }
   //===------------------------------------------------------------------===//
@@ -755,28 +560,13 @@ auto HeuristicPlacer::placeAtomsInStorageZone(
   //===------------------------------------------------------------------===//
   const auto& [discreteTargetRows, columnsBySLM] =
       discretizeNonOccupiedStorageSites(occupiedStorageSites);
-  std::unordered_map<uint8_t, std::unordered_map<uint8_t, Site>> targetSites;
   uint8_t maxDiscreteTargetColumn = 0;
-  for (const auto& [row, r] : discreteTargetRows) {
-    const SLM& slm = row.first.get();
-    auto& targetSitesForThisRow = targetSites.try_emplace(r).first->second;
-    const auto& columns = columnsBySLM.at(slm);
-    for (const auto column : columns.free) {
-      const auto c = columns.nearest[column];
-      maxDiscreteTargetColumn = std::max(maxDiscreteTargetColumn, c);
-      targetSitesForThisRow.emplace(c, std::tie(slm, row.second, column));
-    }
+  for (const auto& columns : columnsBySLM | std::views::values) {
+    maxDiscreteTargetColumn =
+        std::max(maxDiscreteTargetColumn, columns.nearest.back());
   }
-  assert(!targetSites.empty());
-  //===------------------------------------------------------------------===//
-  // Initialize atom jobs
-  //===------------------------------------------------------------------===//
-  /// The number of either atom or gate jobs that must be performed
-  size_t nJobs = atomsToPlace.size();
-  /**
-   * a list of all atoms that must be placed in the storage zone after a
-   * rydberg layer
-   */
+
+  const size_t nJobs = atomsToPlace.size();
   std::vector<AtomJob> atomJobs;
   atomJobs.reserve(nJobs);
   uint8_t minDiscreteColumnOfNearestSite = std::numeric_limits<uint8_t>::max();
@@ -784,9 +574,9 @@ auto HeuristicPlacer::placeAtomsInStorageZone(
   for (const auto atom : atomsToPlace) {
     const auto& [previousSLM, previousRow, previousCol] =
         previousPlacement[atom];
-    const auto& [nearestSLM, nearestRow, nearestCol] =
-        architecture_.get().nearestStorageSite(previousSLM, previousRow,
-                                               previousCol);
+    const auto& nearest = architecture_.get().nearestStorageSite(
+        previousSLM, previousRow, previousCol);
+    const auto& [nearestSLM, nearestRow, nearestCol] = nearest;
     const auto& columnIndices = columnsBySLM.at(nearestSLM).nearest;
     const auto discreteColumnOfNearestSite = columnIndices.at(nearestCol);
     minDiscreteColumnOfNearestSite =
@@ -799,214 +589,67 @@ auto HeuristicPlacer::placeAtomsInStorageZone(
         discreteRows.at(std::pair{std::cref(previousSLM), previousRow}),
         discreteColumns.at(std::pair{std::cref(previousSLM), previousCol})};
     if (reuseQubits.contains(atom)) {
-      // atom can be reused, so we add an option for the atom to stay at the
-      // current site
-      job.options.emplace_back(AtomJob::Option{{0, 0}, true, 0.0F});
+      job.options.push_back({previousPlacement[atom], {}, 0.0F});
     }
-    size_t rLow = 0;
-    size_t rHigh = nearestSLM.get().nRows;
-    size_t cLow = 0;
-    size_t cHigh = nearestSLM.get().nCols;
-    if (config_.useWindow) {
-      rLow = nearestRow > windowMinHeight_ / 2
-                 ? nearestRow - (windowMinHeight_ / 2)
-                 : 0;
-      rHigh = std::min(nearestRow + (windowMinHeight_ / 2) + 1,
-                       nearestSLM.get().nRows);
-      cLow = nearestCol > config_.windowMinWidth / 2
-                 ? nearestCol - (config_.windowMinWidth / 2)
-                 : 0;
-      cHigh = std::min(nearestCol + (config_.windowMinWidth / 2) + 1,
-                       nearestSLM.get().nCols);
+    const auto addOption = [&](const SLM& slm, size_t r, size_t c,
+                               uint8_t column) {
+      const auto distance = architecture_.get().distance(
+          previousSLM, previousRow, previousCol, slm, r, c);
+      job.options.push_back({{slm, r, c},
+                             {discreteTargetRows.at({slm, r}), column},
+                             static_cast<float>(distance)});
+    };
+    if (multipleArrays && storageDemand.at(nearestSLM) >
+                              nearestSLM.get().nRows * nearestSLM.get().nCols) {
+      // The nearest array cannot hold all returning atoms. Allow this job to
+      // use any free storage site, including those outside its window.
+      for (const auto& [slm, row] : discreteTargetRows | std::views::keys) {
+        const auto& columns = columnsBySLM.at(slm);
+        for (const auto col : columns.free) {
+          if (!occupiedStorageSites.contains({slm, row, col})) {
+            addOption(slm, row, col, columns.nearest[col]);
+          }
+        }
+      }
+    } else {
+      addWindowOptions(nearest, occupiedStorageSites, config_, nJobs, 2,
+                       job.options, [&](size_t r, size_t c) {
+                         addOption(nearestSLM, r, c, columnIndices[c]);
+                       });
     }
-    for (size_t r = rLow; r < rHigh; ++r) {
-      for (size_t c = cLow; c < cHigh; ++c) {
-        if (!occupiedStorageSites.contains(std::tie(nearestSLM, r, c))) {
-          const auto distance = static_cast<float>(architecture_.get().distance(
-              previousSLM, previousRow, previousCol, nearestSLM, r, c));
-          job.options.emplace_back(AtomJob::Option{
-              {discreteTargetRows.at(std::pair{std::cref(nearestSLM), r}),
-               columnIndices.at(c)},
-              false,
-              distance});
-        }
-      }
+    if (job.options.empty()) {
+      throw std::runtime_error("No free storage site in the placement window.");
     }
-    size_t expansion = 0;
-    while (config_.useWindow &&
-           static_cast<double>(job.options.size()) <
-               config_.windowShare * static_cast<double>(nJobs)) {
-      // the window does not contain enough options, so expand it
-      ++expansion;
-      size_t windowWidth = 0;
-      size_t windowHeight = 0;
-      if (config_.windowRatio < 1.0) {
-        // landscape ==> expand width and adjust height
-        // the overall width and height is divided by 2 later, hence an
-        // expansion of 2 is needed to actually increase the window size
-        windowWidth = config_.windowMinWidth + 2 * expansion;
-        windowHeight = static_cast<size_t>(
-            std::round(config_.windowRatio * static_cast<double>(windowWidth)));
-      } else {
-        // portraits ==> expand height and adjust width
-        // the overall width and height is divided by 2 later, hence an
-        // expansion of 2 is needed to actually increase the window size
-        windowHeight = windowMinHeight_ + 2 * expansion;
-        windowWidth = static_cast<size_t>(std::round(
-            static_cast<double>(windowHeight) / config_.windowRatio));
+    std::ranges::sort(job.options, {}, &AtomJob::Option::distance);
+    for (const auto& [left, right] : nextTwoQubitGates) {
+      if (left != atom && right != atom) {
+        continue;
       }
-      auto rLowNew =
-          nearestRow > windowHeight / 2 ? nearestRow - (windowHeight / 2) : 0;
-      auto rHighNew =
-          std::min(nearestRow + (windowHeight / 2) + 1, nearestSLM.get().nRows);
-      auto cLowNew =
-          nearestCol > windowWidth / 2 ? nearestCol - (windowWidth / 2) : 0;
-      auto cHighNew =
-          std::min(nearestCol + (windowWidth / 2) + 1, nearestSLM.get().nCols);
-      if (rLowNew < rLow) {
-        assert(rLow - rLowNew == 1);
-        for (size_t c = cLowNew; c < cHighNew; ++c) {
-          if (!occupiedStorageSites.contains(
-                  std::tie(nearestSLM, rLowNew, c))) {
-            const auto distance =
-                static_cast<float>(architecture_.get().distance(
-                    previousSLM, previousRow, previousCol, nearestSLM, rLowNew,
-                    c));
-            job.options.emplace_back(
-                AtomJob::Option{{discreteTargetRows.at(
-                                     std::pair{std::cref(nearestSLM), rLowNew}),
-                                 columnIndices.at(c)},
-                                false,
-                                distance});
-          }
-        }
+      const auto& [nextSLM, nextRow, nextCol] =
+          previousPlacement[left == atom ? right : left];
+      for (auto& option : job.options) {
+        const auto& [slm, r, c] = option.target;
+        const auto distance = static_cast<float>(
+            architecture_.get().distance(nextSLM, nextRow, nextCol, slm, r, c));
+        option.lookaheadCost =
+            slm.get().isEntanglement()
+                ? std::max(0.0F, std::sqrt(distance) - config_.reuseLevel)
+                : config_.lookaheadFactor * std::sqrt(distance);
+        job.meanLookaheadCost += option.lookaheadCost;
       }
-      if (rHighNew > rHigh) {
-        assert(rHighNew - rHigh == 1);
-        for (size_t c = cLowNew; c < cHighNew; ++c) {
-          // NOTE: we have to use rHighNew - 1 here, which is equal to rHigh
-          if (!occupiedStorageSites.contains(std::tie(nearestSLM, rHigh, c))) {
-            const auto distance =
-                static_cast<float>(architecture_.get().distance(
-                    previousSLM, previousRow, previousCol, nearestSLM, rHigh,
-                    c));
-            job.options.emplace_back(AtomJob::Option{
-                {discreteTargetRows.at(std::pair{std::cref(nearestSLM), rHigh}),
-                 columnIndices.at(c)},
-                false,
-                distance});
-          }
-        }
-      }
-      if (cLowNew < cLow) {
-        assert(cLow - cLowNew == 1);
-        for (size_t r = rLow; r < rHigh; ++r) {
-          if (!occupiedStorageSites.contains(
-                  std::tie(nearestSLM, r, cLowNew))) {
-            const auto distance =
-                static_cast<float>(architecture_.get().distance(
-                    previousSLM, previousRow, previousCol, nearestSLM, r,
-                    cLowNew));
-            job.options.emplace_back(AtomJob::Option{
-                {discreteTargetRows.at(std::pair{std::cref(nearestSLM), r}),
-                 columnIndices.at(cLowNew)},
-                false,
-                distance});
-          }
-        }
-      }
-      if (cHighNew > cHigh) {
-        assert(cHighNew - cHigh == 1);
-        for (size_t r = rLow; r < rHigh; ++r) {
-          // NOTE: we have to use cHighNew - 1 here, which is equal to cHigh
-          if (!occupiedStorageSites.contains(std::tie(nearestSLM, r, cHigh))) {
-            const auto distance =
-                static_cast<float>(architecture_.get().distance(
-                    previousSLM, previousRow, previousCol, nearestSLM, r,
-                    cHigh));
-            job.options.emplace_back(AtomJob::Option{
-                {discreteTargetRows.at(std::pair{std::cref(nearestSLM), r}),
-                 columnIndices.at(cHigh)},
-                false,
-                distance});
-          }
-        }
-      }
-      rLow = rLowNew;
-      rHigh = rHighNew;
-      cLow = cLowNew;
-      cHigh = cHighNew;
-    }
-    std::ranges::sort(
-        job.options,
-        [](const AtomJob::Option& lhs, const AtomJob::Option& rhs) -> bool {
-          return lhs.distance < rhs.distance;
-        });
-    // Determine lookahead for the atom to be placed is a reuse qubit
-    for (const auto& nextGate : nextTwoQubitGates) {
-      const auto& [nextLeftAtom, nextRightAtom] = nextGate;
-      if (nextLeftAtom == atom || nextRightAtom == atom) {
-        const qc::Qubit nextInteractionPartner =
-            nextLeftAtom == atom ? nextRightAtom : nextLeftAtom;
-        const auto& [nextSLM, nextRow, nextCol] =
-            previousPlacement[nextInteractionPartner];
-        // use this attribute to sum up the costs and calculate the mean by
-        // dividing by the number of options
-        job.meanLookaheadCost = 0.0F;
-        for (auto& option : job.options) {
-          if (option.reuse) {
-            const auto distance =
-                static_cast<float>(architecture_.get().distance(
-                    nextSLM, nextRow, nextCol, previousSLM, previousRow,
-                    previousCol));
-            // NOTE: the multiplication with the lookahead factor is missing
-            // here on purpose as this is the distance the "reuse" costs by
-            // taking the distance of the next interaction partner as cost here
-            option.lookaheadCost =
-                std::max(0.0F, std::sqrt(distance) - config_.reuseLevel);
-          } else {
-            const auto& [row, col] = option.site;
-            const auto& [targetSLM, targetRow, targetCol] =
-                targetSites.at(row).at(col);
-            const auto distance = static_cast<float>(
-                architecture_.get().distance(nextSLM, nextRow, nextCol,
-                                             targetSLM, targetRow, targetCol));
-            option.lookaheadCost =
-                config_.lookaheadFactor * std::sqrt(distance);
-          }
-          job.meanLookaheadCost += option.lookaheadCost;
-        }
-        job.meanLookaheadCost /= static_cast<float>(job.options.size());
-        break;
-      }
+      job.meanLookaheadCost /= static_cast<float>(job.options.size());
+      break;
     }
   }
   //===------------------------------------------------------------------===//
   // Get the extent of discrete source and target
   //===------------------------------------------------------------------===//
-  assert(!discreteRows.empty()); // ==> the following std::max_element does not
-                                 // return a nullptr
-  const uint8_t maxDiscreteSourceRow =
-      std::ranges::max_element(discreteRows, [](const auto& lhs,
-                                                const auto& rhs) {
-        return lhs.second < rhs.second;
-      })->second;
-  assert(
-      !discreteColumns.empty()); // ==> the following std::max_element does not
-  // return a nullptr
-  const uint8_t maxDiscreteSourceColumn =
-      std::ranges::max_element(discreteColumns, [](const auto& lhs,
-                                                   const auto& rhs) {
-        return lhs.second < rhs.second;
-      })->second;
-  assert(!discreteTargetRows
-              .empty()); // ==> the following std::max_element does not
-  // return a nullptr
-  const uint8_t maxDiscreteTargetRow =
-      std::ranges::max_element(discreteTargetRows, [](const auto& lhs,
-                                                      const auto& rhs) {
-        return lhs.second < rhs.second;
-      })->second;
+  const auto maxDiscreteSourceRow =
+      std::ranges::max(discreteRows | std::views::values);
+  const auto maxDiscreteSourceColumn =
+      std::ranges::max(discreteColumns | std::views::values);
+  const auto maxDiscreteTargetRow =
+      std::ranges::max(discreteTargetRows | std::views::values);
   const std::array<float, 2> scaleFactors{
       std::min(1.F, static_cast<float>(1 + maxDiscreteTargetRow) /
                         static_cast<float>(1 + maxDiscreteSourceRow)),
@@ -1017,12 +660,8 @@ auto HeuristicPlacer::placeAtomsInStorageZone(
           static_cast<float>(1 + maxDiscreteTargetColumn) /
               static_cast<float>(1 + maxDiscreteSourceColumn))};
   //===------------------------------------------------------------------===//
-  // Run the DFS algorithm
+  // Search for a placement
   //===------------------------------------------------------------------===//
-  /**
-   * A list of all nodes that have been created so far.
-   * This happens when a node is expanded by calling getNeighbors.
-   */
   const auto deepeningFactor = config_.deepeningFactor;
   const auto deepeningValue = config_.deepeningValue;
 
@@ -1065,12 +704,7 @@ auto HeuristicPlacer::placeAtomsInStorageZone(
     assert(node->level <= atomJobs.size());
     const auto& job = atomJobs[node->level - 1];
     assert(node->option < job.options.size());
-    const auto& option = job.options[node->option];
-    if (!option.reuse) {
-      const auto atom = job.atom;
-      const auto& [row, col] = option.site;
-      currentPlacement[atom] = targetSites.at(row).at(col);
-    }
+    currentPlacement[job.atom] = job.options[node->option].target;
     node = node->parent;
   }
   return currentPlacement;
@@ -1132,10 +766,8 @@ auto HeuristicPlacer::getHeuristic(const std::vector<AtomJob>& atomJobs,
     const auto& job = atomJobs[i];
     accMinLookaheadCost += job.meanLookaheadCost;
     for (const auto& option : job.options) {
-      if (option.reuse) {
-        // since them jobs are sorted by distance and this has distance 0 as the
-        // atom does not need to be moved at all, this job will always be the
-        // first one for atoms that may be reused
+      if (std::get<0>(option.target).get().isEntanglement()) {
+        // A reused atom can stay at its current site.
         break;
       }
       if (!node.consumedFreeSites.contains(option.site)) {
@@ -1217,7 +849,8 @@ auto HeuristicPlacer::getNeighbors(const std::vector<AtomJob>& atomJobs,
   assert(atomJob.options.size() <= std::numeric_limits<uint16_t>::max());
   for (uint16_t i = 0; i < static_cast<uint16_t>(atomJob.options.size()); ++i) {
     const auto& option = atomJob.options[i];
-    const auto& [site, reuse, distance, lookaheadCost] = option;
+    const auto& [target, site, distance, lookaheadCost] = option;
+    const bool reuse = std::get<0>(target).get().isEntanglement();
     // skip the sites that are already consumed
     if (!reuse && node->consumedFreeSites.contains(site)) {
       continue;
@@ -1256,8 +889,7 @@ auto HeuristicPlacer::getNeighbors(const std::vector<GateJob>& gateJobs,
   assert(gateJob.options.size() <= std::numeric_limits<uint16_t>::max());
   for (uint16_t i = 0; i < static_cast<uint16_t>(gateJob.options.size()); ++i) {
     const auto& option = gateJob.options[i];
-    const auto& [sites, distances, lookaheadCost] = option;
-    const auto& [leftSite, rightSite] = sites;
+    const auto& [leftSite, rightSite] = option.sites;
     // skip if one of the sites is already consumed
     if (node->consumedFreeSites.contains(leftSite) ||
         node->consumedFreeSites.contains(rightSite)) {
@@ -1275,13 +907,13 @@ auto HeuristicPlacer::getNeighbors(const std::vector<GateJob>& gateJobs,
     // horizontal group
     checkCompatibilityAndAddPlacement(
         currentSiteOfLeftAtom.front(), leftSite.front(),
-        currentSiteOfLeftAtom.back(), leftSite.back(), distances.front(),
+        currentSiteOfLeftAtom.back(), leftSite.back(), option.distance.front(),
         child.groups, child.maxDistancesOfPlacedAtomsPerGroup);
     checkCompatibilityAndAddPlacement(
         currentSiteOfRightAtom.front(), rightSite.front(),
-        currentSiteOfRightAtom.back(), rightSite.back(), distances.back(),
+        currentSiteOfRightAtom.back(), rightSite.back(), option.distance.back(),
         child.groups, child.maxDistancesOfPlacedAtomsPerGroup);
-    child.lookaheadCost += lookaheadCost;
+    child.lookaheadCost += option.lookaheadCost;
     // add the final child to the list of children to be returned
     neighbors.emplace_back(std::make_shared<const GateNode>(std::move(child)));
   }
@@ -1389,20 +1021,10 @@ auto HeuristicPlacer::Config::createForMethod(const Method method) -> Config {
 HeuristicPlacer::HeuristicPlacer(const Architecture& architecture,
                                  const Config& config)
     : architecture_(architecture), config_(config) {
-  // get first storage SLM and first entanglement SLM
-  const auto& firstStorageSLM = *architecture_.get().storageZones.front();
-  const auto& firstEntanglementSLM =
-      architecture_.get().entanglementZones.front()->front();
-  // check which side of the first storage SLM is closer to the entanglement
-  // SLM
-  if (firstStorageSLM.location.second < firstEntanglementSLM.location.second) {
-    // if the entanglement SLM is closer to the last row of the storage, SLM
-    // start initial placement of the atoms in the last row instead of the
-    // first and hence revert initial placement
-    reverseInitialPlacement_ = true;
+  if (config.useWindow &&
+      (!std::isfinite(config.windowRatio) || config.windowRatio <= 0.0)) {
+    throw std::invalid_argument("Window ratio must be finite and positive.");
   }
-  windowMinHeight_ = static_cast<size_t>(std::round(
-      config_.windowRatio * static_cast<double>(config_.windowMinWidth)));
 }
 
 auto HeuristicPlacer::place(
@@ -1412,18 +1034,21 @@ auto HeuristicPlacer::place(
     -> std::vector<Placement> {
   std::vector<Placement> placement;
   placement.reserve((2 * twoQubitGateLayers.size()) + 1);
-  placement.emplace_back(makeInitialPlacement(nQubits));
+  placement.emplace_back(architecture_.get().makeInitialPlacement(nQubits));
+  const std::unordered_set<qc::Qubit> noReuse;
+  const TwoQubitGateLayer noGates;
   for (size_t layer = 0; layer < twoQubitGateLayers.size(); ++layer) {
-    const auto& [gatePlacement, qubitPlacement] = makeIntermediatePlacement(
-        placement.back(),
-        layer == 0 ? std::unordered_set<qc::Qubit>{} : reuseQubits[layer - 1],
-        layer == reuseQubits.size() ? std::unordered_set<qc::Qubit>{}
-                                    : reuseQubits[layer],
-        twoQubitGateLayers[layer],
-        layer == twoQubitGateLayers.size() - 1 ? TwoQubitGateLayer{}
-                                               : twoQubitGateLayers[layer + 1]);
-    placement.emplace_back(gatePlacement);
-    placement.emplace_back(qubitPlacement);
+    const auto& previousReuse = layer == 0 ? noReuse : reuseQubits[layer - 1];
+    const auto& reuse =
+        layer == reuseQubits.size() ? noReuse : reuseQubits[layer];
+    const auto& gates = twoQubitGateLayers[layer];
+    const auto& next = layer + 1 == twoQubitGateLayers.size()
+                           ? noGates
+                           : twoQubitGateLayers[layer + 1];
+    placement.push_back(placeGatesInEntanglementZone(
+        placement.back(), previousReuse, gates, reuse, next));
+    placement.push_back(
+        placeAtomsInStorageZone(placement.back(), reuse, gates, next));
     SPDLOG_DEBUG("Placed layer: {}", layer);
   }
   return placement;

@@ -28,8 +28,10 @@
 #include <spdlog/spdlog.h>
 #include <sstream>
 #include <stdexcept>
+#include <string>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -94,42 +96,24 @@ auto SLM::fromJSON(nlohmann::json slmSpec) -> SLM {
   } else {
     throw std::invalid_argument("SLM id is missed in architecture spec");
   }
-  if (slmSpec.contains("site_separation")) {
-    if (slmSpec["site_separation"].is_array() &&
-        slmSpec["site_separation"].size() == 2 &&
-        slmSpec["site_separation"][0].is_number() &&
-        slmSpec["site_separation"][1].is_number()) {
-      slm.siteSeparation = slmSpec["site_separation"];
-    } else {
-      throw std::invalid_argument(
-          "SLM site separation must be a 2D number array in architecture spec");
-    }
-  } else {
+  const auto positiveInteger = [](const nlohmann::json& value) {
+    return value.is_number_integer() && value > 0;
+  };
+  if (!slmSpec.contains("site_separation") ||
+      !slmSpec["site_separation"].is_array() ||
+      slmSpec["site_separation"].size() != 2 ||
+      !std::ranges::all_of(slmSpec["site_separation"], positiveInteger)) {
     throw std::invalid_argument(
-        "SLM site separation is missed in architecture spec");
+        "SLM site spacing requires two positive integers.");
   }
-  if (slmSpec.contains("r")) {
-    if (slmSpec["r"].is_number()) {
-      slm.nRows = slmSpec["r"];
-    } else {
-      throw std::invalid_argument(
-          "SLM row number must be a number in architecture spec");
-    }
-  } else {
+  slm.siteSeparation = slmSpec["site_separation"];
+  if (!slmSpec.contains("r") || !positiveInteger(slmSpec["r"]) ||
+      !slmSpec.contains("c") || !positiveInteger(slmSpec["c"])) {
     throw std::invalid_argument(
-        "SLM row number is missed in architecture spec");
+        "SLM row and column counts must be positive integers.");
   }
-  if (slmSpec.contains("c")) {
-    if (slmSpec["c"].is_number()) {
-      slm.nCols = slmSpec["c"];
-    } else {
-      throw std::invalid_argument(
-          "SLM column number must be a number in architecture spec");
-    }
-  } else {
-    throw std::invalid_argument(
-        "SLM column number is missed in architecture spec");
-  }
+  slm.nRows = slmSpec["r"];
+  slm.nCols = slmSpec["c"];
   if (slmSpec.contains("location")) {
     if (slmSpec["location"].is_array() && slmSpec["location"].size() == 2 &&
         slmSpec["location"][0].is_number() &&
@@ -355,61 +339,38 @@ auto Architecture::fromJSON(const nlohmann::json& json) -> Architecture {
   } else {
     throw std::invalid_argument("Rydberg range is missed in architecture spec");
   }
-  // check if the storage zones exist and are valid, otherwise throw an error
-  // JSON Example:
-  // "storage_zones": [
-  //   {
-  //     "slms": [
-  //       {
-  //         "id": 0,
-  //         "site_separation": [
-  //           3,
-  //           3
-  //         ],
-  //         "r": 20,
-  //         "c": 20,
-  //         "location": [
-  //           0,
-  //           0
-  //         ]
-  //       }
-  //     ],
-  //     "offset": [
-  //       0,
-  //       0
-  //     ],
-  //     "dimension": [
-  //       60,
-  //       60
-  //     ]
-  //   }
-  // ]
-  if (json.contains("storage_zones")) {
-    if (json["storage_zones"].is_array()) {
-      if (!json["storage_zones"].empty()) {
-        for (const auto& zone : json["storage_zones"]) {
-          if (zone.contains("slms") && zone["slms"].is_array()) {
-            for (const auto& slmSpec : zone["slms"]) {
-              arch.storageZones.emplace_back(
-                  std::make_unique<SLM>(SLM::fromJSON(slmSpec)));
-            }
-          } else {
-            throw std::invalid_argument(
-                "Storage zone configuration must contain an array of slms");
+  if (!json.contains("storage_zones") || !json["storage_zones"].is_array()) {
+    throw std::invalid_argument(
+        "Storage zone configuration must be an array in architecture spec");
+  }
+  for (const auto& zone : json["storage_zones"]) {
+    if (!zone.contains("slms") || !zone["slms"].is_array()) {
+      throw std::invalid_argument(
+          "Storage zone configuration must contain an array of slms");
+    }
+    for (const auto& spec : zone["slms"]) {
+      arch.storageZones.emplace_back(
+          std::make_unique<SLM>(SLM::fromJSON(spec)));
+    }
+  }
+  if (arch.storageZones.empty()) {
+    throw std::invalid_argument(
+        "The architecture requires at least one storage array.");
+  }
+  if (arch.storageZones.size() > 1) {
+    std::unordered_set<std::pair<size_t, size_t>> positions;
+    for (const auto& slm : arch.storageZones) {
+      for (size_t r = 0; r < slm->nRows; ++r) {
+        for (size_t c = 0; c < slm->nCols; ++c) {
+          const auto position = arch.exactSLMLocation(*slm, r, c);
+          if (!positions.insert(position).second) {
+            throw std::invalid_argument("Storage arrays share site (" +
+                                        std::to_string(position.first) + ", " +
+                                        std::to_string(position.second) + ").");
           }
         }
-      } else {
-        throw std::invalid_argument(
-            "Storage zone configuration must contain at least one zone in "
-            "architecture spec");
       }
-    } else {
-      throw std::invalid_argument(
-          "Storage zone configuration must be an array in architecture spec");
     }
-  } else {
-    throw std::invalid_argument(
-        "Storage zone configuration is missed in architecture spec");
   }
   // check if the entanglement zones exist and are valid, otherwise throw an
   // error
@@ -591,6 +552,38 @@ auto Architecture::exportNAVizMachine() const -> std::string {
     }
   }
   return ss.str();
+}
+
+auto Architecture::makeInitialPlacement(const size_t nQubits) const
+    -> Placement {
+  if (nQubits == 0) {
+    return {};
+  }
+  size_t capacity = 0;
+  for (const auto& slm : storageZones) {
+    capacity += slm->nRows * slm->nCols;
+  }
+  if (nQubits > capacity) {
+    throw std::invalid_argument("Cannot place " + std::to_string(nQubits) +
+                                " qubits on " + std::to_string(capacity) +
+                                " storage sites.");
+  }
+  const bool reverseRows =
+      !entanglementZones.empty() &&
+      storageZones.front()->location.second <
+          entanglementZones.front()->front().location.second;
+  Placement placement;
+  placement.reserve(nQubits);
+  for (const auto& slm : storageZones) {
+    const auto count =
+        std::min(nQubits - placement.size(), slm->nRows * slm->nCols);
+    for (size_t site = 0; site < count; ++site) {
+      const auto row = site / slm->nCols;
+      placement.emplace_back(*slm, reverseRows ? slm->nRows - 1 - row : row,
+                             site % slm->nCols);
+    }
+  }
+  return placement;
 }
 
 auto Architecture::isValidSLMPosition(const SLM& slm, const std::size_t r,
