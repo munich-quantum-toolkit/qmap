@@ -13,6 +13,7 @@
 #include "ir/operations/StandardOperation.hpp"
 #include "ir/operations/SymbolicOperation.hpp"
 #include "na/ir/NAComputation.hpp"
+#include "na/ir/operations/NAComputationGlobalRYOperation.hpp"
 #include "na/ir/operations/NAComputationLoadOperation.hpp"
 #include "na/ir/operations/NAComputationStoreOperation.hpp"
 #include "na/zoned/Types.hpp"
@@ -81,17 +82,16 @@ TEST_F(CodeGeneratorGenerateTest, Empty) {
 }
 TEST_F(CodeGeneratorGenerateTest, GlobalRYGate) {
   const auto& slm = *architecture.storageZones.front();
-  EXPECT_EQ(
-      codeGenerator
-          .generate(makeSingleOpLayer<qc::StandardOperation>(0U, qc::RY,
-                                                             std::vector{0.1}),
-                    std::vector<std::vector<std::tuple<
-                        std::reference_wrapper<const SLM>, size_t, size_t>>>{
-                        {{slm, 0, 0}}},
-                    std::vector<std::vector<std::vector<qc::Qubit>>>{})
-          .toString(),
-      "atom (0.000, 0.000) atom0\n"
-      "@+ ry 0.10000 global\n");
+  const auto code = codeGenerator.generate(
+      makeSingleOpLayer<qc::StandardOperation>(0U, qc::RY, std::vector{0.1}),
+      {Placement{{slm, 0, 0}}}, {});
+  EXPECT_EQ(code.toString(), "atom (0.000, 0.000) atom0\n"
+                             "@+ ry 0.10000 global\n");
+  ASSERT_EQ(code.size(), 1U);
+  const auto& zones = code[0].as<NAComputationGlobalRYOperation>().getZones();
+  ASSERT_EQ(zones.size(), 1U);
+  EXPECT_TRUE(zones.front()->contains({0, 0}));
+  EXPECT_TRUE(zones.front()->contains({5, 70}));
 }
 TEST_F(CodeGeneratorGenerateTest, GlobalYGate) {
   const auto& slm = *architecture.storageZones.front();

@@ -56,7 +56,7 @@ struct SLM {
    * SLMs in the same group.
    */
   const std::array<SLM, 2>* entanglementZone_ = nullptr;
-  /// Only used for printing.
+  /// Identifier of the entanglement zone in the architecture specification.
   std::optional<std::size_t> entanglementId_ = std::nullopt;
   /// Creates an SLM with default values.
   SLM() = default;
@@ -246,34 +246,55 @@ public:
   Architecture(Architecture&&) noexcept = default;
   Architecture& operator=(Architecture&&) noexcept = default;
   /**
-   * Export the architecture for the NAViz tool.
-   * specification
+   * @brief Global rotations target this rectangle in architecture coordinates.
+   */
+  struct GlobalZone {
+    static constexpr auto name = "global";
+    std::size_t minX;
+    std::size_t minY;
+    std::size_t maxX;
+    std::size_t maxY;
+  };
+  /// Return the bounds of all storage and entanglement arrays.
+  /// @details Each array extends one site spacing past its last column in x and
+  /// one site spacing past its last row in y.
+  /// @throws std::runtime_error If the architecture has no arrays.
+  [[nodiscard]] auto getGlobalZone() const -> GlobalZone;
+  /// Name the CZ target by its zero-based index in `rydberg_range`.
+  [[nodiscard]] static auto getRydbergZoneName(std::size_t index)
+      -> std::string {
+    return "zone_cz" + std::to_string(index);
+  }
+  /**
+   * @brief Return the MQT NAViz `.namachine` description as a string.
+   * @details The description lists trap positions, the `global` zone for Y
+   * rotations, and the Rydberg zones for CZ gates.
    */
   auto exportNAVizMachine() const -> std::string;
   /**
-   * Export the architecture for the NAViz tool.
-   * @param os the output stream to write the NAViz-compatible architecture
+   * @brief Write the MQT NAViz machine description to a stream.
+   * @param os Output stream for the machine description.
    */
   auto exportNAVizMachine(std::ostream&& os) const -> void {
     os << exportNAVizMachine();
   }
   /**
-   * Export the architecture for the NAViz tool.
-   * @param os the output stream to write the NAViz-compatible architecture
+   * @brief Write the MQT NAViz machine description to a stream.
+   * @param os Output stream for the machine description.
    */
   auto exportNAVizMachine(std::ostream& os) const -> void {
     exportNAVizMachine(std::move(os));
   }
   /**
-   * Export the architecture for the NAViz tool.
-   * NAViz-compatible architecture
+   * @brief Write the MQT NAViz machine description to a file.
+   * @param path Path to the output file.
    */
   auto exportNAVizMachine(const std::filesystem::path& path) const -> void {
     exportNAVizMachine(std::ofstream(path));
   }
   /**
-   * Export the architecture for the NAViz tool.
-   * NAViz-compatible architecture
+   * @brief Write the MQT NAViz machine description to a file.
+   * @param filename Path to the output file.
    */
   auto exportNAVizMachine(const std::string& filename) const -> void {
     exportNAVizMachine(std::filesystem::path(filename));
