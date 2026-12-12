@@ -1,6 +1,10 @@
 {
   "name": "Native gate example",
-  "native_gates": { "global": ["h", "ry"], "local": ["rz", "r"], "cz": true },
+  "native_gates": {
+    "global": ["h", "ry"],
+    "local": ["rz", "r", "v", "vdg"],
+    "cz": true
+  },
   "storage_zones": [
     {
       "slms": [
