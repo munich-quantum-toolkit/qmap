@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <gtest/gtest.h>
 #include <sstream>
+#include <stdexcept>
 
 namespace na::zoned {
 constexpr std::string_view architectureJson = R"({
@@ -117,6 +118,9 @@ TEST_F(TwoZoneArchitectureTest, NearestEntanglementSite) {
 }
 TEST_F(TwoZoneArchitectureTest, ExportNoThrow) {
   ASSERT_NO_THROW(arch.exportNAVizMachine(arch.name + ".namachine"));
+}
+TEST(ArchitectureTest, ExportEmptyArchitecture) {
+  EXPECT_THROW(Architecture{}.exportNAVizMachine(), std::runtime_error);
 }
 TEST(ArchitectureTest, InvalidName) {
   nlohmann::json spec = R"({

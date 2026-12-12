@@ -516,6 +516,9 @@ auto Architecture::fromJSON(const nlohmann::json& json) -> Architecture {
 }
 
 auto Architecture::getGlobalZone() const -> GlobalZone {
+  if (storageZones.empty() && entanglementZones.empty()) {
+    throw std::runtime_error("An empty architecture has no global zone.");
+  }
   GlobalZone bounds{.minX = std::numeric_limits<std::size_t>::max(),
                     .minY = std::numeric_limits<std::size_t>::max(),
                     .maxX = 0,

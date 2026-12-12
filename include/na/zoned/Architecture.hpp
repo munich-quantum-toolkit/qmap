@@ -255,11 +255,10 @@ public:
     std::size_t maxX;
     std::size_t maxY;
   };
-  /**
-   * @brief Return the bounds of all storage and entanglement arrays.
-   * @details Each array extends one site spacing past its last column in x and
-   * one site spacing past its last row in y.
-   */
+  /// Return the bounds of all storage and entanglement arrays.
+  /// @details Each array extends one site spacing past its last column in x and
+  /// one site spacing past its last row in y.
+  /// @throws std::runtime_error If the architecture has no arrays.
   [[nodiscard]] auto getGlobalZone() const -> GlobalZone;
   /**
    * @brief Return the MQT NAViz `.namachine` description as a string.
