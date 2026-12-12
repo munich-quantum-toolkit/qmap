@@ -44,7 +44,7 @@ struct PlacementWindow {
         (arrays > 1 ? std::max(1.0, share) : share) * static_cast<double>(jobs);
     size_t count = 0;
     visitArray(nearest, occupied, minimum, count, add);
-    if (arrays == 1 || count >= jobs) {
+    if (arrays == 1 || (enabled && count >= jobs)) {
       return;
     }
     const auto [x, y] = arch.exactSLMLocation(array, row, col);
