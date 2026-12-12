@@ -49,8 +49,8 @@ using RowColumnSet =
 class HeuristicPlacer : public PlacerBase {
   friend class HeuristicPlacerTest_AStarSearch_Test;
   friend class AStarPlacerPlaceTest_NearestFreeStorageColumn_Test;
-  using DiscreteSite = std::array<uint8_t, 2>;
-  using CompatibilityGroup = std::array<std::map<uint8_t, uint8_t>, 2>;
+  using DiscreteSite = std::array<size_t, 2>;
+  using CompatibilityGroup = std::array<std::map<size_t, size_t>, 2>;
 
   std::reference_wrapper<const Architecture> architecture_;
 
@@ -204,79 +204,14 @@ private:
     std::vector<Option> options;
   };
 
-  /**
-   * @brief A node representing one stage in the process of placing all atoms
-   * that must be moved for the next stage starting from the last mapping
-   * until a new mapping is found satisfying all constraints of the next
-   * stage
-   */
-  struct AtomNode {
-    /// The parent node.
-    std::shared_ptr<const AtomNode> parent = nullptr;
-    /**
-     * The current level in the search tree. A level equal to the number of
-     * atoms to be placed indicates that all atoms have been placed.
-     */
-    uint16_t level = 0;
-    /**
-     * The index of the chosen option for the current atom instead of a pointer
-     * to that option to save memory
-     */
-    uint16_t option = 0;
-    /// The accumulated lookahead cost
+  /// A partial assignment of atoms to storage sites or gates to pairs.
+  struct SearchNode {
+    std::shared_ptr<const SearchNode> parent;
+    size_t level = 0;
+    size_t option = 0;
     float lookaheadCost = 0.0F;
-    /**
-     * A set of all sites that are already occupied by an atom due to the
-     * current placement
-     */
     std::unordered_set<DiscreteSite> consumedFreeSites;
-    /**
-     * A binary search tree representing the horizontal and vertical group,
-     * @see getNeighbors for more details
-     */
     std::vector<CompatibilityGroup> groups;
-    /**
-     * The maximum distance of placed atoms in every group to their
-     * target location
-     */
-    std::vector<float> maxDistancesOfPlacedAtomsPerGroup;
-  };
-
-  /**
-   * @brief A node representing one stage in the process of placing all atoms
-   * that must be moved for the next stage starting from the last mapping
-   * until a new mapping is found satisfying all constraints of the next
-   * stage.
-   */
-  struct GateNode {
-    /// The parent node.
-    std::shared_ptr<const GateNode> parent = nullptr;
-    /**
-     * The current level in the search tree. A level equal to the number of
-     * gates to be placed indicates that all gates have been placed.
-     */
-    uint16_t level = 0;
-    /**
-     * The index of the chosen option for the current gate instead of a pointer
-     * to that option to save memory
-     */
-    uint16_t option = 0;
-    /// The accumulated lookahead cost
-    float lookaheadCost = 0.0F;
-    /**
-     * A set of all sites that are already occupied by an atom due to the
-     * current placement
-     */
-    std::unordered_set<DiscreteSite> consumedFreeSites;
-    /**
-     * A binary search tree representing the horizontal and vertical group,
-     * @see getNeighbors for more details
-     */
-    std::vector<CompatibilityGroup> groups;
-    /**
-     * The maximum distance of placed atoms in every group to their
-     * target location
-     */
     std::vector<float> maxDistancesOfPlacedAtomsPerGroup;
   };
 
@@ -764,22 +699,20 @@ private:
   [[nodiscard]] auto
   discretizePlacementOfAtoms(const Placement& placement,
                              const std::vector<qc::Qubit>& atoms) const
-      -> std::pair<RowColumnMap<uint8_t>, RowColumnMap<uint8_t>>;
+      -> std::pair<RowColumnMap<size_t>, RowColumnMap<size_t>>;
 
   struct StorageColumns {
-    /// Physical column numbers with at least one free site on this SLM.
-    std::vector<size_t> free;
     /// Discrete index of the nearest free column for each physical column.
-    std::vector<uint8_t> nearest;
+    std::vector<size_t> nearest;
 
     /// Add a free column in increasing order of physical column number.
-    void add(size_t column, uint8_t index);
+    void add(size_t column, size_t index);
   };
 
   /// Assign a discrete index to each free storage row and column coordinate.
   [[nodiscard]] auto
   discretizeNonOccupiedStorageSites(const SiteSet& occupiedSites) const
-      -> std::pair<RowColumnMap<uint8_t>, SLMMap<StorageColumns>>;
+      -> std::pair<RowColumnMap<size_t>, SLMMap<StorageColumns>>;
 
   /**
    * @brief This function discretizes the entanglement zone of the architecture
@@ -791,7 +724,7 @@ private:
    */
   [[nodiscard]] auto
   discretizeNonOccupiedEntanglementSites(const SiteSet& occupiedSites) const
-      -> std::pair<RowColumnMap<uint8_t>, RowColumnMap<uint8_t>>;
+      -> std::pair<RowColumnMap<size_t>, RowColumnMap<size_t>>;
 
   /**
    * @brief This function places the atoms corresponding to gates in the
@@ -842,39 +775,14 @@ private:
                                const TwoQubitGateLayer& nextTwoQubitGates)
       -> Placement;
 
-  /**
-   * @param nGates is the number of gates to be placed
-   * @param node is the node to be checked
-   * @return true if the given node is a goal node
-   */
-  [[nodiscard]] static auto isGoal(size_t nGates, const GateNode& node) -> bool;
-  /**
-   * @param nAtoms is the number of atoms to be placed
-   * @param node is the node to be checked
-   * @return true if the given node is a goal node
-   */
-  [[nodiscard]] static auto isGoal(size_t nAtoms, const AtomNode& node) -> bool;
+  /// Assign one option per job with the configured search method.
+  template <class Job>
+  [[nodiscard]] auto search(const std::vector<Job>& jobs,
+                            const std::array<float, 2>& scaleFactors) const
+      -> std::shared_ptr<const SearchNode>;
 
-  /**
-   * @brief Returns the cost of a node, i.e., the total cost to reach that node
-   * from the start node.
-   * @details The cost of a node is the sum of the distances of all atoms to
-   * their target sites. Additionally, the cost of the lookahead is added to the
-   * total cost.
-   * @param node is the node to be checked
-   * @return the cost of the node
-   */
-  [[nodiscard]] static auto getCost(const GateNode& node) -> float;
-  /**
-   * @brief Returns the cost of a node, i.e., the total cost to reach that node
-   * from the start node.
-   * @details The cost of a node is the sum of the distances of all atoms to
-   * their target sites. Additionally, the cost of the lookahead is added to the
-   * total cost.
-   * @param node is the node to be checked
-   * @return the cost of the node
-   */
-  [[nodiscard]] static auto getCost(const AtomNode& node) -> float;
+  /// Combine travel time and lookahead cost for the assigned jobs.
+  [[nodiscard]] static auto getCost(const SearchNode& node) -> float;
 
   /**
    * @brief Calculates the standard deviation of the differences value - key
@@ -895,81 +803,21 @@ private:
                            const std::vector<CompatibilityGroup>& groups)
       -> float;
 
-  /**
-   * @brief Return the estimated cost still required to reach a goal node.
-   * @param atomJobs are the atoms to be placed
-   * @param deepeningFactor is the factor to adjust the influence of the
-   * standard deviation term
-   * @param deepeningValue is the value added to the sum of standard deviations
-   * @param scaleFactors are the scale factors for the horizontal and vertical
-   * groups
-   * @param node is the node to be checked
-   * @return the heuristic cost
-   */
-  [[nodiscard]] static auto
-  getHeuristic(const std::vector<AtomJob>& atomJobs, float deepeningFactor,
-               float deepeningValue, const std::array<float, 2>& scaleFactors,
-               const AtomNode& node) -> float;
+  /// Estimate the remaining travel time and lookahead cost.
+  template <class Job>
+  [[nodiscard]] auto getHeuristic(const std::vector<Job>& jobs,
+                                  const std::array<float, 2>& scaleFactors,
+                                  const SearchNode& node) const -> float;
 
-  /**
-   * @brief Return the estimated cost still required to reach a goal node.
-   * @param gateJobs are the gates to be placed
-   * @param deepeningFactor is the factor to adjust the influence of the
-   * standard deviation term
-   * @param deepeningValue is the value added to the sum of standard deviations
-   * @param scaleFactors are the scale factors for the horizontal and vertical
-   * groups
-   * @param node is the node to be checked
-   * @return the heuristic cost
-   */
+  /// Extend the current assignment by one atom or gate.
   [[nodiscard]] static auto
-  getHeuristic(const std::vector<GateJob>& gateJobs, float deepeningFactor,
-               float deepeningValue, const std::array<float, 2>& scaleFactors,
-               const GateNode& node) -> float;
-
-  /**
-   * @brief Return references to all neighbors of the given node.
-   * @details When calling this function, the neighbors are allocated
-   * permanently such that (1) the returned references remain valid when the
-   * execution returned from this function and (2) not all nodes in the tree
-   * have to be created before they are needed. Hence, nodes are only created on
-   * demand in this function. Consequently, this function must only be called
-   * once per node. Otherwise, neighbors for the same node are created twice.
-   * @par
-   * When creating a new node, the horizontal and vertical groups are checked
-   * whether the new corresponding placement is compatible with any of the
-   * existing groups. If yes, the new placement is added to the respective group
-   * and otherwise, a new group is formed with the new placement.
-   * @param atomJobs are the atoms to be placed.
-   * @param node is the node to be expanded.
-   * @return a list of references to the neighbors of the given node
-   */
+  getNeighbors(const std::vector<AtomJob>& jobs,
+               const std::shared_ptr<const SearchNode>& node)
+      -> std::vector<std::shared_ptr<const SearchNode>>;
   [[nodiscard]] static auto
-  getNeighbors(const std::vector<AtomJob>& atomJobs,
-               const std::shared_ptr<const AtomNode>& node)
-      -> std::vector<std::shared_ptr<const AtomNode>>;
-
-  /**
-   * @brief Return references to all neighbors of the given node.
-   * @details When calling this function, the neighbors are allocated
-   * permanently such that (1) the returned references remain valid when the
-   * execution returned from this function and (2) not all nodes in the tree
-   * have to be created before they are needed. Hence, nodes are only created on
-   * demand in this function. Consequently, this function must only be called
-   * once per node. Otherwise, neighbors for the same node are created twice.
-   * @par
-   * When creating a new node, the horizontal and vertical groups are checked
-   * whether the new corresponding placement is compatible with any of the
-   * existing groups. If yes, the new placement is added to the respective group
-   * and otherwise, a new group is formed with the new placement.
-   * @param gateJobs are the gates to be placed.
-   * @param node is the node to be expanded.
-   * @return a list of references to the neighbors of the given node
-   */
-  [[nodiscard]] static auto
-  getNeighbors(const std::vector<GateJob>& gateJobs,
-               const std::shared_ptr<const GateNode>& node)
-      -> std::vector<std::shared_ptr<const GateNode>>;
+  getNeighbors(const std::vector<GateJob>& jobs,
+               const std::shared_ptr<const SearchNode>& node)
+      -> std::vector<std::shared_ptr<const SearchNode>>;
 
   /**
    * Checks the compatibility with a new assignment, i.e., a key-value pair,
@@ -988,10 +836,10 @@ private:
    * not compatible with the group, an empty optional is returned.
    */
   [[nodiscard]] static auto
-  checkCompatibilityWithGroup(uint8_t key, uint8_t value,
-                              const std::map<uint8_t, uint8_t>& group)
+  checkCompatibilityWithGroup(size_t key, size_t value,
+                              const std::map<size_t, size_t>& group)
       -> std::optional<
-          std::pair<std::map<uint8_t, uint8_t>::const_iterator, bool>>;
+          std::pair<std::map<size_t, size_t>::const_iterator, bool>>;
 
   /**
    * Checks for the new placement of the atom whether it is compatible with
@@ -1007,8 +855,8 @@ private:
    * @return true if the new placement could be added to an existing group
    */
   static auto
-  checkCompatibilityAndAddPlacement(uint8_t hKey, uint8_t hValue, uint8_t vKey,
-                                    uint8_t vValue, float distance,
+  checkCompatibilityAndAddPlacement(size_t hKey, size_t hValue, size_t vKey,
+                                    size_t vValue, float distance,
                                     std::vector<CompatibilityGroup>& groups,
                                     std::vector<float>& maxDistances) -> bool;
 };

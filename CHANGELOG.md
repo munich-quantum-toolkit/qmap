@@ -35,6 +35,10 @@ releases may include breaking changes.
 
 ### Fixed
 
+- 🐛 Use free pairs in other entanglement zones when gates compete for a pair.
+  Keep distinct rows and columns on wide arrays, and limit the search for return
+  sites when the nearest storage array is full ([#1271]) ([**@denialhaag**],
+  [**@burgholzer**])
 - 🐛 Keep the architecture alive when creating a zoned compiler from JSON in
   Python ([#1271]) ([**@denialhaag**], [**@burgholzer**])
 - 🐛 Fill storage arrays in order and return atoms to free sites after CZ gates

@@ -109,50 +109,18 @@ private:
                                        const Placement& placementAfter) const
       -> double;
 
-  /**
-   * This combines the cost of moving the atoms to the entanglement zone and
-   * back.
-   *
-   * @param placementBefore The placement before the movement
-   * @param placementBetween The placement between the movement
-   * @param placementAfter The placement after the movement
-   * @return The cost of the movement
-   */
-  [[nodiscard]] auto
-  computeLayersMovementCost(const Placement& placementBefore,
-                            const Placement& placementBetween,
-                            const Placement& placementAfter) const -> double;
-
-  /**
-   * Decides which placement to use for the next layer, i.e., with our without
-   * reuse.
-   *
-   * @param previousGatePlacement The placement before the movement
-   * @param placementsWithoutReuse The placement without reuse
-   * @param placementsWithReuse The placement with reuse
-   * @return The placement to use for the next layer
-   */
-  [[nodiscard]] auto filterMapping(
-      const Placement& previousGatePlacement,
-      const std::pair<Placement, Placement>& placementsWithoutReuse,
-      const std::pair<Placement, Placement>& placementsWithReuse) const
-      -> std::pair<Placement, Placement>;
-  /**
-   * Generate gate mapping based on minimum weight matching for the first
-   * layer of gates
-   */
+  /// Keep reused atoms in their pairs and match the remaining gates to free
+  /// pairs.
   [[nodiscard]] auto
   placeGatesInEntanglementZone(const Placement& previousQubitPlacement,
-                               const std::unordered_set<qc::Qubit>& reuseQubits,
-                               const TwoQubitGateLayer& twoQubitGates,
-                               const TwoQubitGateLayer& nextTwoQubitGates,
-                               bool reuse) const -> Placement;
+                               const TwoQubitGateLayer& gates) const
+      -> Placement;
 
   /// Generate qubit mapping based on minimum weight matching.
   auto placeAtomsInStorageZone(const Placement& initialPlacement,
                                const Placement& previousGatePlacement,
                                const std::unordered_set<qc::Qubit>& reuseQubits,
-                               const TwoQubitGateLayer& nextTwoQubitGates,
-                               bool reuse) const -> Placement;
+                               const TwoQubitGateLayer& nextTwoQubitGates) const
+      -> Placement;
 };
 } // namespace na::zoned

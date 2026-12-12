@@ -11,6 +11,7 @@
 #include "ir/QuantumComputation.hpp"
 #include "na/ir/NAComputation.hpp"
 #include "na/ir/entities/Location.hpp"
+#include "na/ir/operations/NAComputationGlobalCZOperation.hpp"
 #include "na/ir/operations/NAComputationOperation.hpp"
 #include "na/zoned/Architecture.hpp"
 #include "na/zoned/Compiler.hpp"
@@ -25,6 +26,7 @@
 #include <ranges>
 #include <set>
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 namespace na::zoned {
@@ -79,25 +81,78 @@ TYPED_TEST(InitialPlacementTest, ReturnsAtomsWhenNearestArrayIsFull) {
   qc::QuantumComputation circuit(12);
   circuit.cz(8, 9);
   circuit.cz(9, 0);
-  const auto program = TypeParam(arch).compile(circuit);
+  const std::vector<SiteAddress> supplied{
+      {0, 0, 3}, {0, 0, 2}, {0, 0, 1}, {0, 0, 0}, {0, 1, 0}, {0, 1, 1},
+      {0, 1, 2}, {0, 1, 3}, {1, 0, 1}, {1, 1, 0}, {1, 1, 1}, {1, 0, 0}};
+  TypeParam compiler(arch);
+  for (const bool automatic : {true, false}) {
+    SCOPED_TRACE(automatic);
+    const auto program = automatic ? compiler.compile(circuit)
+                                   : compiler.compile(circuit, supplied);
+    const auto [valid, reason] = program.validate();
+    ASSERT_TRUE(valid) << reason;
+    ASSERT_EQ(std::ranges::count(program, "@+ cz zone_cz0",
+                                 &NAComputationOperation::toString),
+              2);
+
+    // At capacity every storage site must hold exactly one atom at the end.
+    std::set<Location> sites;
+    ASSERT_EQ(program.getAtomsSize(), 12U);
+    for (const auto& location :
+         program.getInitialLocations() | std::views::values) {
+      sites.insert(location);
+    }
+    const auto& last = **std::prev(program.end());
+    for (const auto& atom : program.getAtoms()) {
+      const auto location =
+          program.getLocationOfAtomAfterOperation(*atom, last);
+      EXPECT_EQ(sites.erase(location), 1U);
+    }
+  }
+}
+
+TYPED_TEST(InitialPlacementTest, ParallelGatesAcrossZones) {
+  // Both gates prefer the left pair. The other pair is 255 columns away.
+  auto spec = nlohmann::json::parse(std::ifstream(TEST_TWO_STORAGE_ARRAYS));
+  auto& storage = spec["storage_zones"][0]["slms"];
+  storage.erase(1);
+  storage[0]["r"] = 1;
+  storage[0]["c"] = 257;
+  auto& zones = spec["entanglement_zones"];
+  for (auto& slm : zones[0]["slms"]) {
+    slm["c"] = 1;
+  }
+  zones.push_back(zones.front());
+  zones[1]["zone_id"] = 8;
+  zones[1]["slms"][0].update({{"id", 4}, {"location", {768, 26}}});
+  zones[1]["slms"][1].update({{"id", 5}, {"location", {770, 26}}});
+  spec["rydberg_range"].push_back({{766, 24}, {772, 28}});
+  const auto arch = Architecture::fromJSON(spec);
+  typename TypeParam::Config config;
+  if constexpr (std::is_same_v<TypeParam, RoutingAwareCompiler>) {
+    // At both ends of the row each atom has a unique nearest return site.
+    config.layoutSynthesizerConfig.placerConfig.windowMinWidth = 0;
+    config.layoutSynthesizerConfig.placerConfig.windowShare = 0;
+  }
+  qc::QuantumComputation circuit(4);
+  circuit.cz(0, 1);
+  circuit.cz(2, 3);
+  const std::vector<SiteAddress> sites{
+      {0, 0, 0}, {0, 0, 1}, {0, 0, 2}, {0, 0, 3}};
+  const auto program = TypeParam(arch, config).compile(circuit, sites);
   const auto [valid, reason] = program.validate();
   ASSERT_TRUE(valid) << reason;
-  ASSERT_EQ(std::ranges::count(program, "@+ cz zone_cz0",
-                               &NAComputationOperation::toString),
-            2);
-
-  // At capacity every storage site must hold exactly one atom at the end.
-  std::set<Location> sites;
-  ASSERT_EQ(program.getAtomsSize(), 12U);
-  for (const auto& location :
-       program.getInitialLocations() | std::views::values) {
-    sites.insert(location);
-  }
-  const auto& last = **std::prev(program.end());
+  const auto cz = std::ranges::find_if(program, [](const auto& op) {
+    return op->template is<NAComputationGlobalCZOperation>();
+  });
+  ASSERT_NE(cz, program.end());
+  std::set<Location> targets;
   for (const auto& atom : program.getAtoms()) {
-    const auto location = program.getLocationOfAtomAfterOperation(*atom, last);
-    EXPECT_EQ(sites.erase(location), 1U);
+    targets.insert(program.getLocationOfAtomAfterOperation(*atom, **cz));
   }
+  EXPECT_THAT(targets,
+              ::testing::ElementsAre(Location{3, 26}, Location{5, 26},
+                                     Location{768, 26}, Location{770, 26}));
 }
 
 TEST(InitialStoragePlacementTest, InvalidFillings) {
