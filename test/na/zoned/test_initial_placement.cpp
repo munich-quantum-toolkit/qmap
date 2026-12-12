@@ -10,14 +10,20 @@
 
 #include "ir/QuantumComputation.hpp"
 #include "na/ir/NAComputation.hpp"
+#include "na/ir/entities/Location.hpp"
+#include "na/ir/operations/NAComputationOperation.hpp"
 #include "na/zoned/Architecture.hpp"
 #include "na/zoned/Compiler.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <fstream>
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
+#include <iterator>
 #include <nlohmann/json.hpp>
+#include <ranges>
+#include <set>
 #include <stdexcept>
 
 namespace na::zoned {
@@ -62,6 +68,34 @@ TYPED_TEST(InitialPlacementTest, FillsBothStorageArrays) {
     EXPECT_THAT([&] { (void)compiler.compile(qc::QuantumComputation(13)); },
                 ::testing::ThrowsMessage<std::invalid_argument>(
                     ::testing::HasSubstr("13 qubits on 12 storage sites")));
+  }
+}
+
+TYPED_TEST(InitialPlacementTest, ReturnsAtomsWhenNearestArrayIsFull) {
+  const auto arch = Architecture::fromJSONFile(TEST_TWO_STORAGE_ARRAYS);
+  // Only the second array has vacancies after the first CZ. The next CZ
+  // pairs an atom on that array with one on the first array.
+  qc::QuantumComputation circuit(12);
+  circuit.cz(8, 9);
+  circuit.cz(9, 0);
+  const auto program = TypeParam(arch).compile(circuit);
+  const auto [valid, reason] = program.validate();
+  ASSERT_TRUE(valid) << reason;
+  ASSERT_EQ(std::ranges::count(program, "@+ cz zone_cz0",
+                               &NAComputationOperation::toString),
+            2);
+
+  // At capacity every storage site must hold exactly one atom at the end.
+  std::set<Location> sites;
+  ASSERT_EQ(program.getAtomsSize(), 12U);
+  for (const auto& location :
+       program.getInitialLocations() | std::views::values) {
+    sites.insert(location);
+  }
+  const auto& last = **std::prev(program.end());
+  for (const auto& atom : program.getAtoms()) {
+    const auto location = program.getLocationOfAtomAfterOperation(*atom, last);
+    EXPECT_EQ(sites.erase(location), 1U);
   }
 }
 } // namespace na::zoned

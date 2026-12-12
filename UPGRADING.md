@@ -47,10 +47,16 @@ rotation for Y and RY, and local RZ or U3 operations for the other gates.
 
 ### Zoned neutral-atom placement
 
-Both zoned placers now fill storage arrays in order and use the same row
-direction on each array. When the first array filled up, earlier versions could
-skip storage sites or assign an atom to a row outside the array. Recompile
-circuits that need more sites than the first storage array provides.
+Recompile circuits that span multiple storage arrays. Both zoned placers now
+fill arrays in order and use the same row direction on each array. Earlier
+versions could skip sites, place atoms outside an array, or fail when returning
+atoms after a CZ gate.
+
+Each storage site must have distinct physical coordinates. If two arrays share a
+site, adjust their locations or spacing before loading the architecture. Use
+positive integers for the row count, column count, and site spacing of each SLM.
+If you enable windowing in the routing-aware placer, set `window_ratio` to a
+finite, positive value.
 
 When a preferred storage column is full, the routing-aware placer uses the
 nearest column with a free site on the same array to estimate movement. It uses

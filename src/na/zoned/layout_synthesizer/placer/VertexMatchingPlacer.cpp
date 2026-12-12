@@ -460,217 +460,135 @@ auto VertexMatchingPlacer::placeAtomsInStorageZone(
     const std::unordered_set<qc::Qubit>& reuseQubits,
     const TwoQubitGateLayer& nextTwoQubitGates, const bool reuse) const
     -> Placement {
-  // for each storage SLM array, construct a matrix indicating occupancy of
-  // sites
-  SLMMap<std::vector<std::vector<bool>>> isEmptyStorageSite{};
-  // for each SLM array, initialize the site as empty
-  for (const auto& slm : architecture_.get().storageZones) {
-    isEmptyStorageSite.emplace(
-        *slm, std::vector(slm->nRows, std::vector(slm->nCols, true)));
-  }
-  // qubits that need to be placed, in particular, this does not include
-  // qubits that are reused NOTE: the indices stored in qubitToPlace are
-  // the indices of the lastGateMapping and do not refer to the actual
-  // index of a qubit
-  std::vector<qc::Qubit> qubitToPlace{};
-  // go through the placement of qubits after the last gate
+  const auto& arch = architecture_.get();
+  SiteSet occupied;
+  occupied.reserve(previousGatePlacement.size());
+  std::vector<qc::Qubit> returning;
   for (qc::Qubit q = 0; q < previousGatePlacement.size(); ++q) {
-    const auto& [slm, r, c] = previousGatePlacement[q];
-    if (isEmptyStorageSite.find(slm) != isEmptyStorageSite.end()) {
-      // the mapped qubit is in the storage zone, set the site as occupied
-      isEmptyStorageSite.at(slm)[r][c] = false;
-    } else if (!reuse || reuseQubits.find(q) == reuseQubits.end()) {
-      // the mapped qubit is in the entangling zone and must be placed (if
-      // not reused)
-      qubitToPlace.emplace_back(q);
+    const auto& site = previousGatePlacement[q];
+    if (std::get<0>(site).get().isStorage()) {
+      occupied.insert(site);
+    } else if (!reuse || !reuseQubits.contains(q)) {
+      returning.push_back(q);
     }
   }
-  // occupied sites in the initial mapping that are currently unoccupied;
-  // those are used as candidate sites for qubit placement as it is
-  // guaranteed that they exist
-  SiteSet commonSite{};
-  for (const auto& [slm, r, c] : initialPlacement) {
-    if (isEmptyStorageSite.find(slm) != isEmptyStorageSite.end()) {
-      if (isEmptyStorageSite.at(slm)[r][c]) {
-        // add site to common sites if it is currently unoccupied
-        commonSite.emplace(slm, r, c);
-      }
-    } else {
-      // site is in an entangling zone and not yet added to
-      // isEmptyStorageSite
-      isEmptyStorageSite.emplace(
-          slm,
-          std::vector(slm.get().nRows, std::vector(slm.get().nCols, true)));
-      commonSite.emplace(slm, r, c);
-    }
-  }
-  // dictionary to store the qubit interactions with other qubits
-  std::unordered_map<qc::Qubit, std::vector<qc::Qubit>> dictQubitInteraction{};
-  for (const auto q : qubitToPlace) {
-    dictQubitInteraction.emplace(q, std::vector<qc::Qubit>{});
-  }
-  if (!nextTwoQubitGates.empty()) {
-    for (const auto& gate : nextTwoQubitGates) {
-      if (dictQubitInteraction.find(gate.front()) !=
-              dictQubitInteraction.end() &&
-          ((!reuse) || (reuseQubits.find(gate.back()) == reuseQubits.end()))) {
-        dictQubitInteraction[gate.front()].emplace_back(gate.back());
-      }
-      if (dictQubitInteraction.find(gate.back()) !=
-              dictQubitInteraction.end() &&
-          ((!reuse) || (reuseQubits.find(gate.front()) == reuseQubits.end()))) {
-        dictQubitInteraction[gate.back()].emplace_back(gate.front());
-      }
-    }
-  }
-  const size_t expandFactor = 1;
 
-  SiteMap<size_t> siteStorageToIdx{};
-  std::vector<Site> listStorage{};
-  std::vector<size_t> listColCoo{};
-  std::vector<size_t> listRowCoo{};
-  std::vector<double> listData{};
-
-  for (size_t i = 0; i < qubitToPlace.size(); ++i) {
-    const auto q = qubitToPlace[i];
-    SLMMap<std::tuple<size_t, size_t, size_t, size_t>> dictBoudingbox{};
-    const auto& [slm, r, c] = initialPlacement[q];
-    auto lowerRow = r;
-    auto upperRow = lowerRow;
-    auto leftCol = c;
-    auto rightCol = leftCol;
-    const std::pair<size_t, size_t>& exactLocQ =
-        architecture_.get().exactSLMLocation(slm, r, c);
-    const auto& [initSLM, initRow, initCol] = initialPlacement[q];
-    const std::pair<size_t, size_t>& exactLocGate =
-        architecture_.get().exactSLMLocation(initSLM, initRow, initCol);
-    if (exactLocGate.second < exactLocQ.second) {
-      lowerRow = 0;
-    } else {
-      upperRow = slm.get().nRows;
+  // Every returning atom can use any vacant initial site. Together these
+  // sites guarantee a full matching even when the nearest array is full.
+  SiteMap<size_t> indices;
+  std::vector<Site> sites;
+  for (const auto& site : initialPlacement) {
+    if (!occupied.contains(site)) {
+      indices.emplace(site, sites.size());
+      sites.push_back(site);
     }
+  }
+  const auto nVacant = sites.size();
 
-    dictBoudingbox.emplace(std::get<0>(initialPlacement[q]),
-                           std::tuple{lowerRow, upperRow, leftCol, rightCol});
-    for (const qc::Qubit neighbor : dictQubitInteraction.at(q)) {
-      const auto& [tmpSLM, tmpRow, tmpCol] = previousGatePlacement[neighbor];
-      const auto& [neighborSLM, neighborRow, neighborCol] =
-          tmpSLM.get().isEntanglement()
-              ? architecture_.get().nearestStorageSite(tmpSLM, tmpRow, tmpCol)
-              : previousGatePlacement[neighbor];
-      if (const auto& it = dictBoudingbox.find(neighborSLM);
-          it != dictBoudingbox.end()) {
-        const auto& [lower, upper, left, right] = it->second;
-        it->second = std::tuple{
-            std::min(neighborRow, lower), std::max(neighborRow, upper),
-            std::min(neighborCol, left), std::max(neighborCol, right)};
-      } else {
-        lowerRow = neighborRow;
-        upperRow = neighborRow;
-        leftCol = neighborCol;
-        rightCol = neighborCol;
-        const auto y =
-            architecture_.get()
-                .exactSLMLocation(neighborSLM, neighborRow, neighborCol)
-                .second;
-        if (exactLocGate.second < y) {
-          lowerRow = 0;
-        } else {
-          upperRow = neighborSLM.get().nRows;
-        }
-        it->second = std::tuple{lowerRow, upperRow, leftCol, rightCol};
-      }
+  // A qubit has at most one partner in the next layer.
+  std::unordered_map<qc::Qubit, qc::Qubit> partners;
+  for (const auto& [a, b] : nextTwoQubitGates) {
+    if (!reuse || (!reuseQubits.contains(a) && !reuseQubits.contains(b))) {
+      partners.emplace(a, b);
+      partners.emplace(b, a);
     }
+  }
+
+  std::vector<std::vector<std::optional<double>>> costs;
+  costs.reserve(returning.size());
+  for (const auto q : returning) {
     const auto& [gateSLM, gateRow, gateCol] = previousGatePlacement[q];
-    const auto& [nearestSLM, nearestRow, nearestCol] =
-        architecture_.get().nearestStorageSite(gateSLM, gateRow, gateCol);
-    // todo: what is ratio?
-    const size_t ratio = 3;
-    if (const auto it = dictBoudingbox.find(nearestSLM);
-        it != dictBoudingbox.end()) {
-      const auto& [lower, upper, left, right] = it->second;
-      it->second = std::tuple{std::min(nearestRow - ratio, lower),
-                              std::max(nearestRow + ratio, upper),
-                              std::min(nearestCol - ratio, left),
-                              std::max(nearestCol + ratio, right)};
-    } else {
-      it->second = std::tuple{nearestRow - ratio, nearestRow + ratio,
-                              nearestCol - ratio, nearestCol + ratio};
-    }
-    auto setNearbySite = commonSite;
-    if (isEmptyStorageSite.at(initSLM)[initRow][initCol]) {
-      setNearbySite.emplace(initialPlacement[q]);
-    }
+    const auto gateY = arch.exactSLMLocation(gateSLM, gateRow, gateCol).second;
 
-    for (auto& [slmId, boundingBox] : dictBoudingbox) {
-      auto& [lower, upper, left, right] = boundingBox;
-      lower = lower > expandFactor ? lower - expandFactor : 0;
-      upper = std::min(upper + expandFactor + 1, slmId.get().nRows);
-      left = left > expandFactor ? left - expandFactor : 0;
-      right = std::min(right + expandFactor + 1, slmId.get().nCols);
-      for (auto row = lower; row < upper; ++row) {
-        for (auto col = left; col < right; ++col) {
-          if (isEmptyStorageSite.find(slmId) == isEmptyStorageSite.end() ||
-              isEmptyStorageSite.at(slmId)[row][col]) {
-            setNearbySite.emplace(slmId, row, col);
+    // Combine the initial site, the next partner's site and the region
+    // around the nearest storage site into one search box per array.
+    struct Bounds {
+      size_t top;
+      size_t bottom;
+      size_t left;
+      size_t right;
+    };
+    SLMMap<Bounds> boxes;
+    const auto include = [&](const Site& site, size_t radius) {
+      const auto& [slm, row, col] = site;
+      auto [it, inserted] = boxes.try_emplace(slm, Bounds{row, row, col, col});
+      auto& box = it->second;
+      if (inserted && radius == 0) {
+        if (gateY < arch.exactSLMLocation(slm, row, col).second) {
+          box.top = 0;
+        } else {
+          box.bottom = slm.get().nRows - 1;
+        }
+      }
+      box.top = std::min(box.top, row - std::min(row, radius));
+      box.bottom = std::max(box.bottom, row + radius);
+      box.left = std::min(box.left, col - std::min(col, radius));
+      box.right = std::max(box.right, col + radius);
+    };
+    include(initialPlacement[q], 0);
+    const Site* partner = nullptr;
+    if (const auto it = partners.find(q); it != partners.end()) {
+      const auto& site = previousGatePlacement[it->second];
+      const auto& [slm, row, col] = site;
+      if (slm.get().isStorage()) {
+        partner = &site;
+        include(site, 0);
+      } else {
+        include(arch.nearestStorageSite(slm, row, col), 0);
+      }
+    }
+    include(arch.nearestStorageSite(gateSLM, gateRow, gateCol), 3);
+
+    const auto costOf = [&](const Site& site) {
+      const auto& [slm, row, col] = site;
+      auto cost =
+          std::sqrt(arch.distance(gateSLM, gateRow, gateCol, slm, row, col));
+      // A partner still in the entanglement zone adds the same cost to
+      // every candidate and cannot affect the matching.
+      if (partner != nullptr) {
+        const auto& [otherSLM, otherRow, otherCol] = *partner;
+        cost += 0.1 * arch.nearestEntanglementSiteDistance(
+                          slm, row, col, otherSLM, otherRow, otherCol);
+      }
+      return cost;
+    };
+    auto& rowCosts = costs.emplace_back(sites.size());
+    for (size_t i = 0; i < nVacant; ++i) {
+      rowCosts[i] = costOf(sites[i]);
+    }
+    for (const auto& [slm, box] : boxes) {
+      // Include a one-site margin on each side.
+      const auto bottom = std::min(box.bottom + 2, slm.get().nRows);
+      const auto right = std::min(box.right + 2, slm.get().nCols);
+      for (auto r = box.top == 0 ? 0 : box.top - 1; r < bottom; ++r) {
+        for (auto c = box.left == 0 ? 0 : box.left - 1; c < right; ++c) {
+          const Site site{slm, r, c};
+          if (occupied.contains(site)) {
+            continue;
+          }
+          const auto [it, added] = indices.try_emplace(site, sites.size());
+          if (added) {
+            sites.push_back(site);
+            rowCosts.emplace_back();
+          }
+          if (it->second >= nVacant) {
+            rowCosts[it->second] = costOf(site);
           }
         }
       }
     }
-
-    for (const auto& site : setNearbySite) {
-      const auto& [it, success] =
-          siteStorageToIdx.try_emplace(site, listStorage.size());
-      if (success) {
-        listStorage.emplace_back(site);
-      }
-      const auto idxStorage = it->second;
-      const auto& [siteSLM, siteRow, siteCol] = site;
-      const double dis = architecture_.get().distance(
-          gateSLM, gateRow, gateCol, siteSLM, siteRow, siteCol);
-      double lookaheadCost = 0;
-      for (const auto& neighbor : dictQubitInteraction.at(q)) {
-        const auto& [neighborSLM, neighborRow, neighborCol] =
-            previousGatePlacement[neighbor];
-        if (neighborSLM.get().isStorage()) {
-          lookaheadCost += architecture_.get().nearestEntanglementSiteDistance(
-              siteSLM, siteRow, siteCol, neighborSLM, neighborRow, neighborCol);
-        } else {
-          const std::pair<size_t, size_t>& exactLocNeighborQ =
-              architecture_.get().exactSLMLocation(neighborSLM, neighborRow,
-                                                   neighborCol);
-          const auto dx = static_cast<std::int64_t>(exactLocNeighborQ.first) -
-                          static_cast<std::int64_t>(exactLocQ.first);
-          const auto dy = static_cast<std::int64_t>(exactLocNeighborQ.second) -
-                          static_cast<std::int64_t>(exactLocQ.second);
-          lookaheadCost += std::sqrt(std::sqrt((dx * dx) + (dy * dy)));
-        }
-      }
-      const double cost = std::sqrt(dis) + (0.1 * lookaheadCost);
-      listColCoo.emplace_back(idxStorage);
-      listRowCoo.emplace_back(i);
-      listData.emplace_back(cost);
-    }
   }
-
-  // to construct from three arrays:
-  // - listData the entries of the matrix, in any order
-  // - listRowCoo the row indices of the matrix entries
-  // - listColCoo the column indices of the matrix entries
-  // Where A[listRowCoo[k], listColCoo[k]] = listData[k].
-  std::vector costMatrix(
-      qubitToPlace.size(),
-      std::vector<std::optional<double>>(listStorage.size(), std::nullopt));
-  for (size_t k = 0; k < listData.size(); ++k) {
-    costMatrix[listRowCoo[k]][listColCoo[k]] = listData[k];
+  for (auto& row : costs) {
+    row.resize(sites.size());
   }
-  const auto& matching = minimumWeightFullBipartiteMatching(costMatrix);
-  auto newPlacement = previousGatePlacement;
-  for (size_t j = 0; j < matching.size(); ++j) {
-    newPlacement[qubitToPlace[j]] = listStorage[matching[j]];
+  const auto matching = minimumWeightFullBipartiteMatching(costs);
+  auto placement = previousGatePlacement;
+  for (size_t i = 0; i < matching.size(); ++i) {
+    placement[returning[i]] = sites[matching[i]];
   }
-  return newPlacement;
+  return placement;
 }
+
 VertexMatchingPlacer::VertexMatchingPlacer(const Architecture& architecture,
                                            const Config& config)
     : architecture_(architecture), config_(config) {}
