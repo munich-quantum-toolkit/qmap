@@ -38,6 +38,33 @@
 
 namespace na::zoned {
 namespace {
+using LinesByCoordinate =
+    std::map<size_t,
+             std::vector<std::pair<std::reference_wrapper<const SLM>, size_t>>>;
+
+/// Record each row and column that contains at least one free trap.
+void collectFreeLines(const SLM& slm, const SiteSet& occupied,
+                      LinesByCoordinate& rows, LinesByCoordinate& columns) {
+  for (size_t r = 0; r < slm.nRows; ++r) {
+    for (size_t c = 0; c < slm.nCols; ++c) {
+      if (!occupied.contains({slm, r, c})) {
+        rows[slm.location.second + slm.siteSeparation.second * r].emplace_back(
+            slm, r);
+        break;
+      }
+    }
+  }
+  for (size_t c = 0; c < slm.nCols; ++c) {
+    for (size_t r = 0; r < slm.nRows; ++r) {
+      if (!occupied.contains({slm, r, c})) {
+        columns[slm.location.first + slm.siteSeparation.first * c].emplace_back(
+            slm, c);
+        break;
+      }
+    }
+  }
+}
+
 /// Lines on different arrays share an index if their coordinates coincide.
 auto lineIndices(const auto& coordinates) -> RowColumnMap<size_t> {
   RowColumnMap<size_t> indices;
@@ -61,8 +88,8 @@ auto HeuristicPlacer::discretizePlacementOfAtoms(
   for (const auto atom : atoms) {
     const auto& [slm, r, c] = placement[atom];
     const auto& [x, y] = architecture_.get().exactSLMLocation(slm, r, c);
-    rows.try_emplace(y).first->second.emplace(std::cref(slm), r);
-    columns.try_emplace(x).first->second.emplace(std::cref(slm), c);
+    rows[y].emplace(slm, r);
+    columns[x].emplace(slm, c);
   }
   return {lineIndices(rows), lineIndices(columns)};
 }
@@ -70,35 +97,12 @@ auto HeuristicPlacer::discretizePlacementOfAtoms(
 auto HeuristicPlacer::discretizeNonOccupiedStorageSites(
     const SiteSet& occupiedSites) const
     -> std::pair<RowColumnMap<size_t>, SLMMap<StorageColumns>> {
-  using Lines =
-      std::vector<std::pair<std::reference_wrapper<const SLM>, size_t>>;
-  std::map<size_t, Lines> rows;
-  std::map<size_t, Lines> columns;
+  LinesByCoordinate rows;
+  LinesByCoordinate columns;
   SLMMap<StorageColumns> columnIndices;
   for (const auto& slm : architecture_.get().storageZones) {
     columnIndices[*slm].nearest.reserve(slm->nCols);
-    // find rows with free sites
-    for (size_t r = 0; r < slm->nRows; ++r) {
-      for (size_t c = 0; c < slm->nCols; ++c) {
-        if (!occupiedSites.contains(std::tie(*slm, r, c))) {
-          // free site in row r found at column c
-          rows[slm->location.second + slm->siteSeparation.second * r]
-              .emplace_back(*slm, r);
-          break;
-        }
-      }
-    }
-    // find columns with free sites
-    for (size_t c = 0; c < slm->nCols; ++c) {
-      for (size_t r = 0; r < slm->nRows; ++r) {
-        if (!occupiedSites.contains(std::tie(*slm, r, c))) {
-          // free site in column c found at row r
-          columns[slm->location.first + slm->siteSeparation.first * c]
-              .emplace_back(*slm, c);
-          break;
-        }
-      }
-    }
+    collectFreeLines(*slm, occupiedSites, rows, columns);
   }
   size_t columnIndex = 0;
   for (const auto& lines : columns | std::views::values) {
@@ -128,35 +132,11 @@ void HeuristicPlacer::StorageColumns::add(const size_t column,
 auto HeuristicPlacer::discretizeNonOccupiedEntanglementSites(
     const SiteSet& occupiedSites) const
     -> std::pair<RowColumnMap<size_t>, RowColumnMap<size_t>> {
-  std::map<size_t, RowColumnSet> rows;
-  std::map<size_t, RowColumnSet> columns;
+  LinesByCoordinate rows;
+  LinesByCoordinate columns;
   for (const auto& zone : architecture_.get().entanglementZones) {
     for (const auto& slm : *zone) {
-      // find rows with free sites
-      for (size_t r = 0; r < slm.nRows; ++r) {
-        for (size_t c = 0; c < slm.nCols; ++c) {
-          if (!occupiedSites.contains(std::tie(slm, r, c))) {
-            // free site in row r found at column c
-            rows.try_emplace(slm.location.second +
-                             (slm.siteSeparation.second * r))
-                .first->second.emplace(std::cref(slm), r);
-            break;
-          }
-        }
-      }
-      // find columns with free sites
-      for (size_t c = 0; c < slm.nCols; ++c) {
-        for (size_t r = 0; r < slm.nRows; ++r) {
-          if (!occupiedSites.contains(std::tie(slm, r, c))) {
-            // free site in column c found at row r
-            columns
-                .try_emplace(slm.location.first +
-                             (slm.siteSeparation.first * c))
-                .first->second.emplace(std::cref(slm), c);
-            break;
-          }
-        }
-      }
+      collectFreeLines(slm, occupiedSites, rows, columns);
     }
   }
   return {lineIndices(rows), lineIndices(columns)};
@@ -294,7 +274,9 @@ auto HeuristicPlacer::placeGatesInEntanglementZone(
       throw std::runtime_error(
           "No free entanglement pair in the placement window.");
     }
-    std::ranges::sort(job.options, {}, &GateJob::Option::distance);
+    std::ranges::sort(job.options, {}, [](const GateJob::Option& option) {
+      return std::ranges::max(option.distance);
+    });
     // Reusing an atom fixes its location for the next gate as well.
     const bool leftReuse = nextReuseQubits.contains(leftAtom);
     if (!leftReuse && !nextReuseQubits.contains(rightAtom)) {
@@ -348,7 +330,7 @@ auto HeuristicPlacer::placeGatesInEntanglementZone(
     assert(0 < node->level);
     assert(node->level <= gateJobs.size());
     const auto& job = gateJobs[node->level - 1];
-    const auto& option = job.options[node->option];
+    const auto& option = job.options[node->optionIndex];
     const auto& [slm, row, col] = option.firstTarget;
     currentPlacement[job.qubits[0]] = option.firstTarget;
     currentPlacement[job.qubits[1]] = arch.otherEntanglementSite(slm, row, col);
@@ -517,8 +499,8 @@ auto HeuristicPlacer::placeAtomsInStorageZone(
     assert(0 < node->level);
     assert(node->level <= atomJobs.size());
     const auto& job = atomJobs[node->level - 1];
-    assert(node->option < job.options.size());
-    currentPlacement[job.atom] = job.options[node->option].target;
+    assert(node->optionIndex < job.options.size());
+    currentPlacement[job.atom] = job.options[node->optionIndex].target;
     node = node->parent;
   }
   return currentPlacement;
@@ -565,21 +547,23 @@ auto HeuristicPlacer::sumStdDeviationForGroups(
   for (const auto& groupPair : groups) {
     for (size_t i = 0; i < 2; ++i) {
       const auto& group = groupPair[i];
-      std::vector<float> diffs;
-      diffs.reserve(group.size());
-      for (const auto& [key, value] : group) {
-        diffs.emplace_back(static_cast<float>(value) -
-                           (scaleFactors[i] * static_cast<float>(key)));
+      if (group.size() <= 1) {
+        continue;
       }
+      const auto differences =
+          group |
+          std::views::transform([scale = scaleFactors[i]](const auto& line) {
+            return static_cast<float>(line.second) -
+                   scale * static_cast<float>(line.first);
+          });
       const auto n = static_cast<float>(group.size());
-      const auto mean = std::accumulate(diffs.cbegin(), diffs.cend(), 0.F) / n;
-      const auto variance =
-          std::accumulate(diffs.cbegin(), diffs.cend(), 0.F,
-                          [mean](const float acc, const float diff) -> float {
-                            return acc + ((diff - mean) * (diff - mean));
-                          }) /
-          n;
-      sumStdDev += std::sqrt(variance);
+      const auto mean =
+          std::accumulate(differences.begin(), differences.end(), 0.F) / n;
+      float squared = 0.F;
+      for (const auto diff : differences) {
+        squared += (diff - mean) * (diff - mean);
+      }
+      sumStdDev += std::sqrt(squared / n);
     }
   }
   return sumStdDev;
@@ -596,19 +580,12 @@ auto HeuristicPlacer::getHeuristic(const std::vector<Job>& jobs,
     lookahead += job.meanLookaheadCost;
     // Options are sorted by distance. Use the first available site or pair.
     for (const auto& option : job.options) {
+      if (!node.available(option)) {
+        continue;
+      }
       if constexpr (std::is_same_v<Job, AtomJob>) {
-        if (std::get<0>(option.target).get().isEntanglement()) {
-          break; // A reused atom can stay at its current site.
-        }
-        if (node.consumedFreeSites.contains(option.site)) {
-          continue;
-        }
         remainingDistance = std::max(remainingDistance, option.distance);
       } else {
-        if (node.consumedFreeSites.contains(option.sites[0]) ||
-            node.consumedFreeSites.contains(option.sites[1])) {
-          continue;
-        }
         remainingDistance =
             std::max(remainingDistance, std::ranges::max(option.distance));
       }
@@ -631,84 +608,41 @@ auto HeuristicPlacer::getHeuristic(const std::vector<Job>& jobs,
              unplaced;
 }
 
+template <class Job>
 auto HeuristicPlacer::getNeighbors(
-    const std::vector<AtomJob>& atomJobs,
-    const std::shared_ptr<const SearchNode>& node)
+    const std::vector<Job>& jobs, const std::shared_ptr<const SearchNode>& node)
     -> std::vector<std::shared_ptr<const SearchNode>> {
-  const size_t atomToBePlacedNext = node->level;
-  assert(atomToBePlacedNext < atomJobs.size());
-  const auto& atomJob = atomJobs[atomToBePlacedNext];
+  assert(node->level < jobs.size());
+  const auto& job = jobs[node->level];
   std::vector<std::shared_ptr<const SearchNode>> neighbors;
-  neighbors.reserve(atomJob.options.size());
-  for (size_t i = 0; i < atomJob.options.size(); ++i) {
-    const auto& option = atomJob.options[i];
-    const auto& [target, site, distance, lookaheadCost] = option;
-    const bool reuse = std::get<0>(target).get().isEntanglement();
-    // skip the sites that are already consumed
-    if (!reuse && node->consumedFreeSites.contains(site)) {
+  neighbors.reserve(job.options.size());
+  for (size_t i = 0; i < job.options.size(); ++i) {
+    const auto& option = job.options[i];
+    if (!node->available(option)) {
       continue;
     }
-    SearchNode child = *node;
-    child.parent = node;
-    if (!reuse) {
-      child.consumedFreeSites.emplace(site);
-      // check whether the current placement is compatible with any existing
-      // group
+    auto child = std::make_shared<SearchNode>(*node);
+    child->parent = node;
+    ++child->level;
+    child->optionIndex = i;
+    child->lookaheadCost += option.lookaheadCost;
+    const auto moveAtom = [&](const DiscreteSite& from, const DiscreteSite& to,
+                              const float distance) {
+      child->consumedFreeSites.emplace(to);
       checkCompatibilityAndAddPlacement(
-          atomJob.currentSite.front(), site.front(), atomJob.currentSite.back(),
-          site.back(), distance, child.groups,
-          child.maxDistancesOfPlacedAtomsPerGroup);
+          from[0], to[0], from[1], to[1], distance, child->groups,
+          child->maxDistancesOfPlacedAtomsPerGroup);
+    };
+    if constexpr (std::is_same_v<Job, AtomJob>) {
+      if (std::get<0>(option.target).get().isStorage()) {
+        moveAtom(job.currentSite, option.site, option.distance);
+      }
+    } else {
+      for (size_t q = 0; q < job.qubits.size(); ++q) {
+        moveAtom(job.currentSites[q], option.sites[q], option.distance[q]);
+      }
     }
-    child.option = i;
-    ++child.level;
-    child.lookaheadCost += lookaheadCost;
-    // add the child to the list of children to be returned
-    neighbors.emplace_back(
-        std::make_shared<const SearchNode>(std::move(child)));
-  }
-  return neighbors;
-}
-
-auto HeuristicPlacer::getNeighbors(
-    const std::vector<GateJob>& gateJobs,
-    const std::shared_ptr<const SearchNode>& node)
-    -> std::vector<std::shared_ptr<const SearchNode>> {
-  const size_t gateToBePlacedNext = node->level;
-  assert(gateToBePlacedNext < gateJobs.size());
-  const auto& gateJob = gateJobs[gateToBePlacedNext];
-  std::vector<std::shared_ptr<const SearchNode>> neighbors;
-  // Get the current placement of the atoms that must be placed next
-  const auto& [currentSiteOfLeftAtom, currentSiteOfRightAtom] =
-      gateJob.currentSites;
-  neighbors.reserve(gateJob.options.size());
-  for (size_t i = 0; i < gateJob.options.size(); ++i) {
-    const auto& option = gateJob.options[i];
-    const auto& [leftSite, rightSite] = option.sites;
-    // skip if one of the sites is already consumed
-    if (node->consumedFreeSites.contains(leftSite) ||
-        node->consumedFreeSites.contains(rightSite)) {
-      continue;
-    }
-    SearchNode child = *node;
-    child.parent = node;
-    ++child.level;
-    child.option = i;
-    child.consumedFreeSites.emplace(leftSite);
-    child.consumedFreeSites.emplace(rightSite);
-    // check whether the current placement is compatible with any existing
-    // horizontal group
-    checkCompatibilityAndAddPlacement(
-        currentSiteOfLeftAtom.front(), leftSite.front(),
-        currentSiteOfLeftAtom.back(), leftSite.back(), option.distance.front(),
-        child.groups, child.maxDistancesOfPlacedAtomsPerGroup);
-    checkCompatibilityAndAddPlacement(
-        currentSiteOfRightAtom.front(), rightSite.front(),
-        currentSiteOfRightAtom.back(), rightSite.back(), option.distance.back(),
-        child.groups, child.maxDistancesOfPlacedAtomsPerGroup);
-    child.lookaheadCost += option.lookaheadCost;
-    // add the final child to the list of children to be returned
-    neighbors.emplace_back(
-        std::make_shared<const SearchNode>(std::move(child)));
+    neighbors.push_back(std::move(child));
   }
   return neighbors;
 }

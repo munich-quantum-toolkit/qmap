@@ -258,16 +258,16 @@ auto VertexMatchingPlacer::placeGatesInEntanglementZone(
       // nearer.
       const bool frontLeft =
           zone.front().location.first < zone.back().location.first;
-      const auto& l = frontLeft ? zone.front() : zone.back();
-      const auto& r = frontLeft ? zone.back() : zone.front();
-      const Site target{l, row, col};
+      const auto& leftSLM = frontLeft ? zone.front() : zone.back();
+      const auto& rightSLM = frontLeft ? zone.back() : zone.front();
+      const Site target{leftSLM, row, col};
       const auto [it, added] = indices.try_emplace(target, pairs.size());
       if (added) {
         pairs.push_back(target);
         costsForGate.emplace_back();
       }
-      const auto d1 = arch.distance(first, r1, c1, l, row, col);
-      const auto d2 = arch.distance(second, r2, c2, r, row, col);
+      const auto d1 = arch.distance(first, r1, c1, leftSLM, row, col);
+      const auto d2 = arch.distance(second, r2, c2, rightSLM, row, col);
       costsForGate[it->second] =
           sameRow ? std::sqrt(std::max(d1, d2)) : std::sqrt(d1) + std::sqrt(d2);
     });

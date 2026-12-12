@@ -26,6 +26,7 @@
 #include <optional>
 #include <queue>
 #include <spdlog/spdlog.h>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -160,7 +161,7 @@ private:
     qc::Qubit atom;
     /// The current site of the atom
     DiscreteSite currentSite;
-    /// The minimum lookahead distance
+    /// Mean lookahead cost over all options
     float meanLookaheadCost = 0.0F;
     /// A struct describing one potential target site
     struct Option {
@@ -187,7 +188,7 @@ private:
     std::array<qc::Qubit, 2> qubits;
     /// The current sites of the two atoms
     std::array<DiscreteSite, 2> currentSites;
-    /// The minimum lookahead distance
+    /// Mean lookahead cost over all options
     float meanLookaheadCost = 0.0F;
     /// A struct describing one potential target site for each atom
     struct Option {
@@ -195,7 +196,7 @@ private:
       Site firstTarget;
       /// Target rows and columns used by the search.
       std::array<DiscreteSite, 2> sites;
-      /// The max distance the atoms must travel to reach the target sites
+      /// Travel distance for each atom in qubit order
       std::array<float, 2> distance;
       /// The additional lookahead distance to next interaction partner
       float lookaheadCost = 0.0F;
@@ -208,11 +209,23 @@ private:
   struct SearchNode {
     std::shared_ptr<const SearchNode> parent;
     size_t level = 0;
-    size_t option = 0;
+    size_t optionIndex = 0;
     float lookaheadCost = 0.0F;
     std::unordered_set<DiscreteSite> consumedFreeSites;
     std::vector<CompatibilityGroup> groups;
     std::vector<float> maxDistancesOfPlacedAtomsPerGroup;
+
+    /// A reused atom can stay in its pair without reserving a storage site.
+    [[nodiscard]] auto available(const AtomJob::Option& option) const -> bool {
+      return std::get<0>(option.target).get().isEntanglement() ||
+             !consumedFreeSites.contains(option.site);
+    }
+
+    /// Both traps must be free to place a gate.
+    [[nodiscard]] auto available(const GateJob::Option& option) const -> bool {
+      return !consumedFreeSites.contains(option.sites[0]) &&
+             !consumedFreeSites.contains(option.sites[1]);
+    }
   };
 
 public:
@@ -810,12 +823,9 @@ private:
                                   const SearchNode& node) const -> float;
 
   /// Extend the current assignment by one atom or gate.
+  template <class Job>
   [[nodiscard]] static auto
-  getNeighbors(const std::vector<AtomJob>& jobs,
-               const std::shared_ptr<const SearchNode>& node)
-      -> std::vector<std::shared_ptr<const SearchNode>>;
-  [[nodiscard]] static auto
-  getNeighbors(const std::vector<GateJob>& jobs,
+  getNeighbors(const std::vector<Job>& jobs,
                const std::shared_ptr<const SearchNode>& node)
       -> std::vector<std::shared_ptr<const SearchNode>>;
 
