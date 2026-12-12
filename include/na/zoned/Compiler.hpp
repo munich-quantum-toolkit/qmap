@@ -31,7 +31,6 @@
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <spdlog/spdlog.h>
-#include <vector>
 
 namespace na::zoned {
 #define SELF (*static_cast<ConcreteType*>(this))

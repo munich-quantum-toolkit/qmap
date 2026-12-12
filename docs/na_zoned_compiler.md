@@ -69,9 +69,20 @@ controlled z-gates. The following circuit is equivalent to the previous one but
 decomposes the circuit into the native gate set of the zoned neutral atom
 architecture.
 
-The optional `native_gates` field below makes both compilers check the circuit
-before scheduling. A global rotation can also be written as
-`qc.ry(theta, range(n))` on a circuit with `n` qubits.
+The optional `native_gates` field below makes both compilers check the input
+before scheduling. Use the lowercase gate names in the imported MQT Core
+circuit. For example, Qiskit's `p(pi/4)` becomes `t` on import. Within
+`native_gates`, omitting `global`, `local` or `cz` disables that category.
+
+You can write a global rotation as `qc.ry(theta, range(n))` on `n` qubits.
+Consecutive operations must apply the same gate with the same angles to each
+qubit exactly once. A barrier or another operation ends the run. If a gate is
+both global and local, the compilers group complete broadcasts and keep the
+remaining gates local.
+
+The declaration controls which gates the compilers accept. The generated program
+uses global Y rotations for global Y and RY gates and local RZ or U3
+instructions for other single-qubit gates.
 
 ```{code-cell} ipython3
 from qiskit import QuantumCircuit

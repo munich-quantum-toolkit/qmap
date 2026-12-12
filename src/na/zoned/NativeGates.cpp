@@ -18,19 +18,23 @@
 #include "ir/operations/Operation.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
-#include <memory>
 #include <nlohmann/json.hpp>
 #include <numeric>
 #include <optional>
-#include <set>
-#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace na::zoned {
+namespace {
+auto isSupportedSingleQubitGate(const qc::OpType type) -> bool {
+  return type != qc::I && qc::isSingleQubitGate(type);
+}
+} // namespace
+
 auto NativeGates::fromJSON(const nlohmann::json& spec) -> NativeGates {
   if (!spec.is_object()) {
     throw std::invalid_argument("native_gates must be an object");
@@ -59,8 +63,7 @@ auto NativeGates::fromJSON(const nlohmann::json& spec) -> NativeGates {
       const auto& name = gate.get_ref<const std::string&>();
       const auto type = qc::opTypeFromString(name);
       // Controlled names such as cx also map to their underlying gate type.
-      if (qc::toString(type) != name || !qc::isSingleQubitGate(type) ||
-          type == qc::I) {
+      if (qc::toString(type) != name || !isSupportedSingleQubitGate(type)) {
         throw std::invalid_argument("Unsupported gate in native_gates." + key +
                                     ": " + name);
       }
@@ -71,16 +74,6 @@ auto NativeGates::fromJSON(const nlohmann::json& spec) -> NativeGates {
 }
 
 namespace {
-using Operations = std::span<const std::unique_ptr<qc::Operation>>;
-
-auto markTarget(const qc::Qubit target, std::vector<bool>& seen) -> bool {
-  if (target >= seen.size() || seen[target]) {
-    return false;
-  }
-  seen[target] = true;
-  return true;
-}
-
 auto makeUnsupportedGateError(const qc::Operation& op)
     -> std::invalid_argument {
   const auto& controls = op.getControls();
@@ -92,144 +85,202 @@ auto makeUnsupportedGateError(const qc::Operation& op)
       qc::toString(op.getType()) + (negative ? " with negative control" : ""));
 }
 
-/// Check that a global layer applies the same gate to every qubit once.
-auto checkGlobalLayer(Operations layer, const std::set<qc::OpType>& global,
-                      const std::size_t nQubits, std::vector<bool>& seen)
-    -> void {
-  if (layer.empty()) {
-    throw std::invalid_argument("Empty native global gate");
-  }
-  const auto& first = *layer.front();
-  if (first.isControlled()) {
-    throw makeUnsupportedGateError(first);
-  }
-  const auto type = first.getType();
-  if (!global.contains(type) || !qc::isSingleQubitGate(type)) {
-    throw std::invalid_argument("Undeclared native global gate: " +
-                                first.getName());
-  }
-  if (layer.size() != nQubits) {
-    throw std::invalid_argument("Native global gate " + first.getName() +
-                                " must target every qubit exactly once");
-  }
-  const auto& parameters = first.getParameter();
-  seen.assign(nQubits, false);
-  for (const auto& gate : layer) {
-    if (gate->isControlled()) {
-      throw makeUnsupportedGateError(*gate);
-    }
-    if (!gate->isStandardOperation() || gate->getType() != type ||
-        gate->getParameter() != parameters || gate->getNtargets() != 1 ||
-        !markTarget(gate->getTargets().front(), seen)) {
-      throw std::invalid_argument("Native global gate " + first.getName() +
-                                  " must apply the same parameters to every "
-                                  "qubit exactly once in a consecutive layer");
-    }
+auto parameterCount(const qc::OpType type) -> std::size_t {
+  switch (type) {
+  case qc::U:
+    return 3;
+  case qc::U2:
+  case qc::R:
+    return 2;
+  case qc::P:
+  case qc::RX:
+  case qc::RY:
+  case qc::RZ:
+    return 1;
+  default:
+    return 0;
   }
 }
 
-auto unwrapLocalGate(const qc::Operation& op, const std::set<qc::OpType>& local)
-    -> const qc::Operation& {
+auto checkParameters(const qc::Operation& op) -> void {
+  const auto& params = op.getParameter();
+  if (params.size() != parameterCount(op.getType()) ||
+      !std::ranges::all_of(params,
+                           [](const auto p) { return std::isfinite(p); })) {
+    throw std::invalid_argument("Invalid parameters for native gate " +
+                                op.getName());
+  }
+}
+
+/// Unwrap a single-qubit gate imported from a custom gate definition.
+auto unwrap(const qc::Operation& op) -> const qc::Operation& {
   const auto* gate = &op;
   while (gate->isCompoundOperation()) {
     const auto& wrapper = dynamic_cast<const qc::CompoundOperation&>(*gate);
-    if (wrapper.size() != 1 || wrapper.isControlled()) {
+    if (wrapper.isControlled() || wrapper.size() != 1) {
       return op;
     }
     gate = wrapper.front().get();
   }
-  if (gate != &op && gate->isStandardOperation() && gate->isSingleQubitGate() &&
-      gate->getNtargets() == 1 && local.contains(gate->getType())) {
-    return *gate;
+  if (gate != &op && (!gate->isSingleQubitGate() || gate->getNtargets() != 1)) {
+    throw makeUnsupportedGateError(*gate);
   }
-  return op;
+  return *gate;
 }
+
+auto matches(const qc::Operation& gate, const qc::Operation& first) -> bool {
+  return gate.isStandardOperation() && !gate.isControlled() &&
+         gate.getNtargets() == 1 && gate.getType() == first.getType() &&
+         gate.getParameter() == first.getParameter();
+}
+
+/// Preserve the input metadata for custom schedulers and clone only the gates
+/// that survive grouping. The MQT Core copy constructor clones every gate.
+struct SchedulingCircuit final : qc::QuantumComputation {
+  SchedulingCircuit(const qc::QuantumComputation& input,
+                    const std::vector<std::size_t>& broadcasts) {
+    nqubits = input.getNqubitsWithoutAncillae();
+    nancillae = input.getNancillae();
+    nclassics = input.getNcbits();
+    name = input.getName();
+    quantumRegisters = input.getQuantumRegisters();
+    classicalRegisters = input.getClassicalRegisters();
+    ancillaRegisters = input.getAncillaRegisters();
+    ancillary = input.getAncillary();
+    garbage = input.getGarbage();
+    globalPhase = input.getGlobalPhase();
+    occurringVariables = input.getVariables();
+    initialLayout = input.initialLayout;
+    outputPermutation = input.outputPermutation;
+
+    const auto width = getNqubits();
+    reserve(input.size() - broadcasts.size() * (width - 1));
+    auto layer = broadcasts.begin();
+    for (std::size_t i = 0; i < input.size();) {
+      auto gate = unwrap(*input.at(i)).clone();
+      if (layer != broadcasts.end() && *layer == i) {
+        auto& targets = gate->getTargets();
+        targets.resize(width);
+        std::iota(targets.begin(), targets.end(), qc::Qubit{0});
+        ++layer;
+        i += width;
+      } else {
+        ++i;
+      }
+      emplace_back(std::move(gate));
+    }
+  }
+};
 } // namespace
 
 auto NativeGates::validate(const qc::QuantumComputation& circuit) const
     -> std::optional<qc::QuantumComputation> {
-  std::optional<qc::QuantumComputation> normalized;
-  std::size_t written = 0;
-  const auto nQubits = circuit.getNqubits();
-  std::vector<bool> seen;
-  const auto coversAllQubits = [&](const qc::Targets& targets) {
-    if (targets.size() != nQubits) {
-      return false;
+  const auto width = circuit.getNqubits();
+  std::vector<std::size_t> broadcasts;
+  // One-based positions let explicit and consecutive layers share the same
+  // target check without clearing the array between gates.
+  std::vector<std::size_t> last(width);
+  bool wrapped = false;
+  const auto gateAt = [&](const std::size_t i) -> const qc::Operation& {
+    const auto& raw = *circuit.at(i);
+    if (!raw.isCompoundOperation()) {
+      return raw;
     }
-    seen.assign(nQubits, false);
-    for (const auto target : targets) {
-      if (!markTarget(target, seen)) {
-        return false;
-      }
-    }
-    return true;
+    const auto& gate = unwrap(raw);
+    wrapped = wrapped || &gate != &raw;
+    return gate;
   };
 
-  Operations remaining(circuit.begin(), circuit.end());
-  while (!remaining.empty()) {
-    const auto& op = unwrapLocalGate(*remaining.front(), local);
+  for (std::size_t i = 0; i < circuit.size();) {
+    const auto& op = gateAt(i);
     const auto type = op.getType();
-    const auto* scheduledGate = &op;
-    std::size_t count = 1;
+    const auto visit = [&](const qc::Qubit q) {
+      if (q >= width) {
+        throw makeUnsupportedGateError(op);
+      }
+      return std::exchange(last[q], i + 1);
+    };
+    if (op.isCompoundOperation()) {
+      const auto& group = dynamic_cast<const qc::CompoundOperation&>(op);
+      if (group.isControlled() || group.empty() || group.size() != width) {
+        throw makeUnsupportedGateError(op);
+      }
+      const auto& first = *group.front();
+      checkParameters(first);
+      if (!isSupportedSingleQubitGate(first.getType()) ||
+          !global.contains(first.getType())) {
+        throw makeUnsupportedGateError(first);
+      }
+      for (const auto& gate : group) {
+        if (!matches(*gate, first) || visit(gate->getTargets().front()) > i) {
+          throw std::invalid_argument("Invalid native global gate " +
+                                      first.getName());
+        }
+      }
+      ++i;
+      continue;
+    }
     if (!op.isStandardOperation()) {
-      const auto* compound = dynamic_cast<const qc::CompoundOperation*>(&op);
-      if (compound == nullptr) {
-        throw makeUnsupportedGateError(op);
-      }
-      checkGlobalLayer(compound->getOps(), global, nQubits, seen);
-      if (nQubits == 1) {
-        scheduledGate = compound->front().get();
-      }
-    } else if (const auto& controls = op.getControls(); !controls.empty()) {
-      if (!cz || type != qc::Z || op.getNtargets() != 1 ||
-          controls.size() != 1 ||
+      throw makeUnsupportedGateError(op);
+    }
+    checkParameters(op);
+    const auto& targets = op.getTargets();
+    if (const auto& controls = op.getControls(); !controls.empty()) {
+      if (!cz || type != qc::Z || targets.size() != 1 || controls.size() != 1 ||
           controls.begin()->type != qc::Control::Type::Pos ||
-          controls.begin()->qubit >= nQubits ||
-          op.getTargets().front() >= nQubits) {
+          controls.begin()->qubit >= width || targets.front() >= width ||
+          controls.begin()->qubit == targets.front()) {
         throw makeUnsupportedGateError(op);
       }
-    } else if (type == qc::Barrier) {
-      if (!coversAllQubits(op.getTargets())) {
-        throw makeUnsupportedGateError(op);
-      }
-    } else if (!qc::isSingleQubitGate(type)) {
+    } else if (type != qc::Barrier &&
+               (!isSupportedSingleQubitGate(type) || targets.empty())) {
       throw makeUnsupportedGateError(op);
-    } else if (op.getNtargets() == 1) {
-      if (op.getTargets().front() >= nQubits) {
+    } else if (type == qc::Barrier || targets.size() != 1) {
+      if (targets.size() != width ||
+          (type != qc::Barrier && !global.contains(type))) {
         throw makeUnsupportedGateError(op);
       }
-      if (!local.contains(type)) {
-        count = std::min(nQubits, remaining.size());
-        checkGlobalLayer(remaining.first(count), global, nQubits, seen);
+      for (const auto q : targets) {
+        if (visit(q) > i) {
+          throw makeUnsupportedGateError(op);
+        }
       }
-    } else if (op.getNtargets() == 0 || !global.contains(type) ||
-               !coversAllQubits(op.getTargets())) {
+    } else if (width > 1 && global.contains(type)) {
+      // A repeated target can leave a valid broadcast in the suffix of a run.
+      const bool allowLocal = local.contains(type);
+      auto start = i;
+      while (i < circuit.size()) {
+        const auto& gate = gateAt(i);
+        if (!matches(gate, op)) {
+          break;
+        }
+        const auto previous = visit(gate.getTargets().front());
+        ++i;
+        if (!allowLocal && previous > start) {
+          throw std::invalid_argument("Repeated target in native global gate " +
+                                      op.getName());
+        }
+        start = std::max(start, previous);
+        if (i - start == width) {
+          broadcasts.push_back(start);
+          start = i;
+        }
+      }
+      if (!allowLocal && start != i) {
+        throw std::invalid_argument("Incomplete native global gate " +
+                                    op.getName());
+      }
+      continue;
+    } else if (targets.front() >= width ||
+               (!local.contains(type) && !global.contains(type))) {
       throw makeUnsupportedGateError(op);
     }
-    const bool wrapped = scheduledGate != remaining.front().get();
-    if (!normalized && (wrapped || count > 1)) {
-      normalized.emplace(circuit);
-    }
-    if (normalized) {
-      const auto read = circuit.size() - remaining.size();
-      auto& gate = normalized->at(written);
-      if (wrapped) {
-        gate = scheduledGate->clone();
-      } else if (read != written) {
-        gate = std::move(normalized->at(read));
-      }
-      if (count > 1) {
-        auto& targets = gate->getTargets();
-        targets.resize(count);
-        std::iota(targets.begin(), targets.end(), qc::Qubit{0});
-      }
-    }
-    ++written;
-    remaining = remaining.subspan(count);
+    ++i;
   }
-  if (normalized) {
-    normalized->resize(written);
+
+  if (!wrapped && broadcasts.empty()) {
+    return std::nullopt;
   }
-  return normalized;
+  return SchedulingCircuit(circuit, broadcasts);
 }
 } // namespace na::zoned

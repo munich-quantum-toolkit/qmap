@@ -29,7 +29,11 @@ returns `unknown`. An interrupted search cannot certify optimality.
 
 Both zoned compilers now reject unsupported input gates before scheduling when
 the architecture declares its native gates. To enable the check for an existing
-architecture, add `native_gates` to its JSON file.
+architecture, add `native_gates` to its JSON file. Both compilers now translate
+R rotations to U3 even when the architecture omits this field.
+
+Recompile circuits containing V or V† gates. Earlier versions emitted the
+inverse rotation for each of these gates.
 
 MQT QMAP now includes the `global` rotation zone in exported `.namachine` files.
 It also names CZ zones by their zero-based index in `rydberg_range`, matching
