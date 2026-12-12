@@ -8,15 +8,237 @@
  * Licensed under the MIT License
  */
 
+#include "ir/Definitions.hpp"
 #include "ir/QuantumComputation.hpp"
+#include "ir/operations/CompoundOperation.hpp"
+#include "ir/operations/Control.hpp"
+#include "ir/operations/OpType.hpp"
+#include "ir/operations/StandardOperation.hpp"
+#include "na/zoned/Architecture.hpp"
 #include "na/zoned/Compiler.hpp"
 #include "qasm3/Importer.hpp"
 
 #include <cstddef>
+#include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
+#include <limits>
+#include <stdexcept>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace na::zoned {
+
+class NativeGateTest : public ::testing::Test {
+protected:
+  Architecture arch =
+      Architecture::fromJSONFile(TEST_NATIVE_GATES_ARCHITECTURE);
+  RoutingAgnosticCompiler compiler{arch};
+};
+
+TEST_F(NativeGateTest, ExplicitGlobalTargets) {
+  qc::QuantumComputation circuit(3);
+  circuit.emplace_back<qc::StandardOperation>(qc::Targets{2, 0, 1}, qc::H);
+  EXPECT_TRUE(compiler.compile(circuit).validate().first);
+
+  circuit.emplace_back<qc::StandardOperation>(qc::Targets{0, 1, 1}, qc::H);
+  EXPECT_THROW(std::ignore = compiler.compile(circuit), std::invalid_argument);
+
+  qc::QuantumComputation barrier(3);
+  barrier.emplace_back<qc::StandardOperation>(qc::Targets{0, 1, 3},
+                                              qc::Barrier);
+  EXPECT_THROW(std::ignore = compiler.compile(barrier), std::invalid_argument);
+}
+
+class CustomScheduler : public ASAPScheduler {
+public:
+  using ASAPScheduler::ASAPScheduler;
+  auto schedule(const qc::QuantumComputation& circuit) const
+      -> SchedulerResult override {
+    EXPECT_EQ(circuit.getName(), "broadcast");
+    EXPECT_EQ(circuit.getNancillae(), 1U);
+    EXPECT_TRUE(circuit.getQuantumRegisters().contains("data"));
+    EXPECT_DOUBLE_EQ(circuit.getGlobalPhase(), 0.125);
+    return ASAPScheduler::schedule(circuit);
+  }
+};
+
+class CustomCompiler final
+    : public Compiler<CustomCompiler, CustomScheduler, NoOpDecomposer,
+                      VertexMatchingReuseAnalyzer, RoutingAgnosticSynthesizer,
+                      CodeGenerator> {
+public:
+  explicit CustomCompiler(const Architecture& arch) : Compiler(arch) {}
+};
+
+TEST_F(NativeGateTest, ConsecutiveGlobalLayers) {
+  const std::string start =
+      R"(OPENQASM 2.0; include "qelib1.inc"; qreg q[2]; ry(0.25) q[0];)";
+  for (const auto* tail :
+       {"", "ry(0.25) q[0];", "ry(0.5) q[1];", "rz(0.5) q[0]; ry(0.25) q[1];",
+        "barrier q; ry(0.25) q[1];"}) {
+    SCOPED_TRACE(tail);
+    const auto circuit = qasm3::Importer::imports(start + tail);
+    EXPECT_THROW(std::ignore = compiler.compile(circuit),
+                 std::invalid_argument);
+  }
+  const auto circuit = qasm3::Importer::imports(
+      start + "ry(0.25) q[1]; barrier q; h q[1]; h q[0]; h q[0]; h q[1];");
+  EXPECT_TRUE(compiler.compile(circuit).validate().first);
+
+  qc::QuantumComputation broadcast;
+  broadcast.setName("broadcast");
+  broadcast.addQubitRegister(2, "data");
+  broadcast.addAncillaryRegister(1);
+  broadcast.gphase(0.125);
+  broadcast.cz(1, 2);
+  auto grouped = broadcast;
+  qc::QuantumComputation rotation(3);
+  for (const auto q : {2U, 0U, 1U}) {
+    broadcast.ry(0.25, q);
+    rotation.ry(0.25, q);
+  }
+  grouped.emplace_back(rotation.asCompoundOperation());
+  const auto output = compiler.compile(broadcast).toString();
+  EXPECT_EQ(CustomCompiler(arch).compile(broadcast).toString(), output);
+  EXPECT_EQ(output, compiler.compile(grouped).toString());
+  ASSERT_THAT(output, ::testing::HasSubstr("@+ ry 0.25000 global\n"));
+  EXPECT_LT(output.find("@+ cz "), output.find("@+ ry "));
+
+  arch.nativeGates->local.insert(qc::RY);
+  EXPECT_EQ(compiler.compile(broadcast).toString(), output);
+}
+
+TEST_F(NativeGateTest, LocalAndGlobalRotations) {
+  arch.nativeGates->local.insert(qc::RY);
+  qc::QuantumComputation circuit(4);
+  circuit.ry(0.5, 0);
+  circuit.ry(0.5, 1);
+  auto expected = circuit;
+  // The second visit to qubit 1 leaves qubit 2 in the broadcast.
+  for (const auto q : {2U, 1U, 3U, 0U}) {
+    circuit.ry(0.5, q);
+  }
+  expected.emplace_back<qc::StandardOperation>(qc::Targets{0, 1, 2, 3}, qc::RY,
+                                               std::vector{0.5});
+  for (auto* input : {&circuit, &expected}) {
+    input->ry(0.25, 0);
+    input->barrier();
+    input->ry(0.25, 1);
+    input->ry(0.25, 2);
+    input->ry(0.25, 3);
+    input->ry(0.75, 0);
+  }
+  const auto output = compiler.compile(circuit).toString();
+  EXPECT_EQ(output, compiler.compile(expected).toString());
+  EXPECT_THAT(output, ::testing::HasSubstr("@+ ry 0.50000 global\n"));
+  EXPECT_THAT(output, ::testing::Not(::testing::HasSubstr("@+ ry 0.25000")));
+}
+
+TEST_F(NativeGateTest, InvalidParameters) {
+  const auto inf = std::numeric_limits<double>::infinity();
+  qc::QuantumComputation local(2);
+  local.emplace_back<qc::StandardOperation>(0U, qc::RZ);
+  qc::QuantumComputation wrapped(2);
+  wrapped.emplace_back(local.asCompoundOperation());
+  EXPECT_THROW(std::ignore = arch.nativeGates->validate(wrapped),
+               std::invalid_argument);
+
+  for (const auto& params :
+       {std::vector{0.5}, std::vector{0.5, 0.2, 0.3},
+        std::vector{0.5, std::numeric_limits<double>::quiet_NaN()}}) {
+    qc::QuantumComputation rotation(2);
+    rotation.emplace_back<qc::StandardOperation>(0U, qc::R, params);
+    EXPECT_THROW(std::ignore = arch.nativeGates->validate(rotation),
+                 std::invalid_argument);
+  }
+
+  qc::QuantumComputation global(2);
+  global.emplace_back<qc::StandardOperation>(qc::Targets{0, 1}, qc::RY,
+                                             std::vector{inf});
+  EXPECT_THROW(std::ignore = arch.nativeGates->validate(global),
+               std::invalid_argument);
+  qc::QuantumComputation broadcast(2);
+  broadcast.ry(inf, 0);
+  broadcast.ry(inf, 1);
+  EXPECT_THROW(std::ignore = arch.nativeGates->validate(broadcast),
+               std::invalid_argument);
+  qc::QuantumComputation compound(2);
+  compound.emplace_back(broadcast.asCompoundOperation());
+  EXPECT_THROW(std::ignore = arch.nativeGates->validate(compound),
+               std::invalid_argument);
+}
+
+TEST_F(NativeGateTest, LocalRotations) {
+  for (const auto width : {1U, 3U}) {
+    qc::QuantumComputation local(width);
+    local.rz(0.5, width - 1);
+    const auto expected = compiler.compile(local).toString();
+    qc::QuantumComputation wrapped(width);
+    wrapped.emplace_back(local.asCompoundOperation());
+    EXPECT_EQ(compiler.compile(wrapped).toString(), expected);
+  }
+
+  qc::QuantumComputation local(2);
+  local.rz(0.5, 0);
+  local.rz(0.5, 1);
+  EXPECT_TRUE(compiler.compile(local).validate().first);
+
+  qc::QuantumComputation global(2);
+  global.emplace_back(local.asCompoundOperation());
+  EXPECT_THROW(std::ignore = compiler.compile(global), std::invalid_argument);
+}
+
+TEST_F(NativeGateTest, ControlledGates) {
+  qc::QuantumComputation cz(2);
+  cz.cz(0, 1);
+  EXPECT_TRUE(compiler.compile(cz).validate().first);
+
+  auto selfCZ = cz;
+  selfCZ.front()->setTargets({0});
+  EXPECT_THROW(std::ignore = arch.nativeGates->validate(selfCZ),
+               std::invalid_argument);
+
+  qc::QuantumComputation cx(2);
+  cx.cx(0, 1);
+  EXPECT_THAT([&] { return RoutingAwareCompiler(arch).compile(cx); },
+              ::testing::ThrowsMessage<std::invalid_argument>(
+                  ::testing::HasSubstr("native gate: cx")));
+
+  qc::QuantumComputation wrapped(2);
+  wrapped.emplace_back(cx.asCompoundOperation());
+  EXPECT_THAT([&] { return compiler.compile(wrapped); },
+              ::testing::ThrowsMessage<std::invalid_argument>(
+                  ::testing::HasSubstr("native gate: cx")));
+
+  qc::CompoundOperation controlled;
+  controlled.addControl(qc::Control{0});
+  controlled.emplace_back<qc::StandardOperation>(0, qc::H);
+  controlled.emplace_back<qc::StandardOperation>(1, qc::H);
+  wrapped.clear();
+  wrapped.emplace_back<qc::CompoundOperation>(std::move(controlled));
+  EXPECT_THROW(std::ignore = arch.nativeGates->validate(wrapped),
+               std::invalid_argument);
+
+  for (const auto badControl : {true, false}) {
+    qc::QuantumComputation invalid(2);
+    invalid.emplace_back<qc::StandardOperation>(
+        qc::Control{badControl ? 2U : 0U}, badControl ? 0U : 2U, qc::Z);
+    EXPECT_THROW(std::ignore = arch.nativeGates->validate(invalid),
+                 std::invalid_argument);
+  }
+
+  qc::QuantumComputation negativeCZ(2);
+  negativeCZ.emplace_back<qc::StandardOperation>(
+      qc::Control{0, qc::Control::Type::Neg}, 1, qc::Z);
+  EXPECT_THAT([&] { return compiler.compile(negativeCZ); },
+              ::testing::ThrowsMessage<std::invalid_argument>(
+                  ::testing::HasSubstr("cz with negative control")));
+
+  arch.nativeGates->cz = false;
+  EXPECT_THROW(std::ignore = RoutingAgnosticCompiler(arch).compile(cz),
+               std::invalid_argument);
+}
 
 constexpr std::string_view architectureSpecification = R"({
   "name": "compiler_architecture",

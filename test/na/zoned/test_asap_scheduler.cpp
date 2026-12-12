@@ -8,12 +8,15 @@
  * Licensed under the MIT License
  */
 
+#include "ir/operations/CompoundOperation.hpp"
+#include "ir/operations/Control.hpp"
 #include "ir/operations/StandardOperation.hpp"
 #include "na/zoned/scheduler/ASAPScheduler.hpp"
 
 #include <gmock/gmock-matchers.h>
 #include <gmock/gmock-more-matchers.h>
 #include <gtest/gtest.h>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -202,11 +205,22 @@ TEST_F(ASAPSchedulerScheduleTest, NonGlobalBarrier) {
 }
 TEST_F(ASAPSchedulerScheduleTest, NonGlobalCompound) {
   qc::QuantumComputation qc(2);
+  qc.emplace_back<qc::CompoundOperation>();
+  EXPECT_THROW(std::ignore = scheduler.schedule(qc), std::invalid_argument);
+  qc.clear();
   qc::CompoundOperation compoundOp;
   compoundOp.emplace_back<qc::StandardOperation>(0, qc::RY,
                                                  std::vector{qc::PI_2});
   qc.emplace_back<qc::CompoundOperation>(compoundOp);
   EXPECT_THROW(std::ignore = scheduler.schedule(qc), std::invalid_argument);
+}
+TEST_F(ASAPSchedulerScheduleTest, OutOfRangeQubit) {
+  qc::QuantumComputation qc(2);
+  qc.emplace_back<qc::StandardOperation>(2, qc::X);
+  EXPECT_THROW(std::ignore = scheduler.schedule(qc), std::out_of_range);
+  qc.clear();
+  qc.emplace_back<qc::StandardOperation>(qc::Control{2}, 0, qc::Z);
+  EXPECT_THROW(std::ignore = scheduler.schedule(qc), std::out_of_range);
 }
 TEST_F(ASAPSchedulerScheduleTest, UnsupportedCXGate) {
   qc::QuantumComputation qc(2);

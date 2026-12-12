@@ -58,7 +58,7 @@ auto appendLocalGate(const qc::Operation& gate,
     code.emplaceBack<NAComputationLocalRZOperation>(std::move(targets), angle);
   };
   if (type == qc::RZ || type == qc::P) {
-    rz(params.front());
+    rz(params.at(0));
   } else if (type == qc::Z) {
     rz(qc::PI);
   } else if (type == qc::S) {
@@ -80,24 +80,25 @@ auto appendLocalGate(const qc::Operation& gate,
                                                      phi, lambda);
     };
     if (type == qc::U) {
-      u3(params.front(), params.at(1), params.at(2));
+      u3(params.at(0), params.at(1), params.at(2));
     } else if (type == qc::U2) {
-      u3(qc::PI_2, params.front(), params.at(1));
+      u3(qc::PI_2, params.at(0), params.at(1));
+    } else if (type == qc::R) {
+      const auto phi = params.at(1);
+      u3(params.at(0), phi - qc::PI_2, qc::PI_2 - phi);
     } else if (type == qc::RX) {
-      u3(params.front(), -qc::PI_2, qc::PI_2);
+      u3(params.at(0), -qc::PI_2, qc::PI_2);
     } else if (type == qc::RY) {
-      u3(params.front(), 0, 0);
+      u3(params.at(0), 0, 0);
     } else if (type == qc::H) {
       u3(qc::PI_2, 0, qc::PI);
     } else if (type == qc::X) {
       u3(qc::PI, 0, qc::PI);
     } else if (type == qc::Y) {
       u3(qc::PI, qc::PI_2, qc::PI_2);
-    } else if (type == qc::Vdg) {
-      u3(-qc::PI_2, qc::PI_2, -qc::PI_2);
-    } else if (type == qc::SX) {
+    } else if (type == qc::SX || type == qc::V) {
       u3(qc::PI_2, -qc::PI_2, qc::PI_2);
-    } else if (type == qc::SXdg || type == qc::V) {
+    } else if (type == qc::SXdg || type == qc::Vdg) {
       u3(-qc::PI_2, -qc::PI_2, qc::PI_2);
     } else {
       std::ostringstream oss;
@@ -120,7 +121,7 @@ auto CodeGenerator::appendSingleQubitGates(
     }
     const auto type = gate.getType();
     if (qubits.size() == atoms.size() && (type == qc::RY || type == qc::Y)) {
-      const auto angle = type == qc::Y ? qc::PI : gate.getParameter().front();
+      const auto angle = type == qc::Y ? qc::PI : gate.getParameter().at(0);
       code.emplaceBack<NAComputationGlobalRYOperation>(globalZone, angle);
       return;
     }

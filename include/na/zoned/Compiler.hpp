@@ -11,6 +11,7 @@
 #pragma once
 
 #include "Architecture.hpp"
+#include "NativeGates.hpp"
 #include "code_generator/CodeGenerator.hpp"
 #include "decomposer/NoOpDecomposer.hpp"
 #include "ir/QuantumComputation.hpp"
@@ -28,6 +29,7 @@
 #include <functional>
 #include <memory>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <spdlog/spdlog.h>
 
 namespace na::zoned {
@@ -129,11 +131,13 @@ private:
 
 public:
   /**
-   * Compile a quantum computation into a neutral atom computation.
-   *
+   * @brief Compile a quantum computation into a neutral atom computation.
+   * @details If the architecture declares native gates, check the original
+   * input before scheduling.
    * @param qComp is the quantum computation to compile.
    * @return an NAComputation object that represents the compiled quantum
    * circuit.
+   * @throws std::invalid_argument If the input violates the gate declaration.
    */
   [[nodiscard]] auto compile(const qc::QuantumComputation& qComp)
       -> NAComputation {
@@ -164,12 +168,17 @@ public:
     }
 #endif // SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_DEBUG
 
-    // CodeQL was not very happy about the structural binding here, hence I
-    // removed it.
+    const auto compilationStart = std::chrono::system_clock::now();
+    std::optional<qc::QuantumComputation> normalized;
+    if (const auto& gates = architecture_.get().nativeGates) {
+      SPDLOG_DEBUG("Validating native gate set...");
+      normalized = gates->validate(qComp);
+    }
+
     SPDLOG_DEBUG("Scheduling...");
     const auto schedulingStart = std::chrono::system_clock::now();
     const auto& [singleQubitGateLayers, twoQubitGateLayers] =
-        SELF.schedule(qComp);
+        SELF.schedule(normalized ? *normalized : qComp);
     const auto schedulingEnd = std::chrono::system_clock::now();
     statistics_.schedulingTime =
         std::chrono::duration_cast<std::chrono::microseconds>(schedulingEnd -
@@ -250,7 +259,7 @@ public:
 
     statistics_.totalTime =
         std::chrono::duration_cast<std::chrono::microseconds>(
-            codeGenerationEnd - schedulingStart)
+            codeGenerationEnd - compilationStart)
             .count();
     SPDLOG_INFO("Total time: {}us", statistics_.totalTime);
     return code;

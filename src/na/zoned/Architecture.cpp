@@ -10,6 +10,7 @@
 
 #include "na/zoned/Architecture.hpp"
 
+#include "na/zoned/NativeGates.hpp"
 #include "spdlog/spdlog.h"
 
 #include <algorithm>
@@ -177,6 +178,9 @@ auto Architecture::fromJSON(const nlohmann::json& json) -> Architecture {
   } else {
     throw std::invalid_argument("Architecture name is missed in architecture "
                                 "spec");
+  }
+  if (json.contains("native_gates")) {
+    arch.nativeGates = NativeGates::fromJSON(json["native_gates"]);
   }
   // check if the operation's duration exists, otherwise print a warning
   // throw an error if the specification is invalid
