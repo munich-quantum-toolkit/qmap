@@ -53,13 +53,6 @@ class HeuristicPlacer : public PlacerBase {
   using CompatibilityGroup = std::array<std::map<uint8_t, uint8_t>, 2>;
 
   std::reference_wrapper<const Architecture> architecture_;
-  /**
-   * @brief If the window is used, this denotes the minimum height in terms of
-   * columns. The window is centered at the nearest site. This value is
-   * computed based on the @ref windowMinWidth_ and the @ref windowRatio_.
-   * @note Is automatically computed in the constructor.
-   */
-  size_t windowMinHeight_;
 
 public:
   /// The configuration of the heuristic placer
@@ -70,34 +63,12 @@ public:
      * @note Specified by the user in the configuration file.
      */
     bool useWindow = true;
-    /**
-     * @brief If the window is used, this denotes the minimum width in terms of
-     * rows. The window is centered at the nearest site.
-     * @note Specified by the user in the configuration file.
-     */
+    /// Initial width in columns, centered on the nearest site.
     size_t windowMinWidth = 16;
-    /**
-     * @brief If the window is used, this denotes the ratio between the height
-     * and the width of the window.
-     * @details A value greater than 1 means that the window is
-     * higher than wide (portrait). A value of exactly 1 means that the window
-     * is square. A value smaller than 1 means that the window is wider than
-     * high (landscape).
-     * @note Specified by the user in the configuration file.
-     */
+    /// Finite, positive ratio of window height to width.
     double windowRatio = 1.0;
-    /**
-     * @brief If the window is used, this denotes the share of free sites in the
-     * window in relation to the number of atoms to be moved in this step.
-     * @details The window is extended according to the ratio as long as the
-     * share of free sites is smaller than this value. A value of one ensures
-     * that there are at least as many free sites in the window of every atom as
-     * atoms that need to be moved. Hence, a value greater or equal to 1 ensures
-     * that there exists a solution. However, a smaller value might be a
-     * reasonable good guess since it is almost certain that not all atoms to be
-     * moved will end in the same window.
-     * @note Specified by the user in the configuration file.
-     */
+    /// Target number of options per job as a fraction of the job count.
+    /// The window grows until it reaches this target or covers the array.
     double windowShare = 0.8;
     /// Enum of available heuristic methods used for the search.
     enum class Method : uint8_t {
@@ -193,14 +164,9 @@ private:
     float meanLookaheadCost = 0.0F;
     /// A struct describing one potential target site
     struct Option {
-      /// The target site
+      /// Physical target and the row and column used by the search.
+      Site target;
       DiscreteSite site;
-      /**
-       * When this flag is set to true, it indicates that the atom should not
-       * move at all and remain in the entanglement zone. Then the attribute
-       * `site` is ignored.
-       */
-      bool reuse;
       /// The distance the atom must travel to reach the target site
       float distance;
       /// Additional lookahead distance to next interaction partner
@@ -225,7 +191,9 @@ private:
     float meanLookaheadCost = 0.0F;
     /// A struct describing one potential target site for each atom
     struct Option {
-      /// The target sites for the two atoms
+      /// Physical target of the first atom. The second uses its paired site.
+      Site firstTarget;
+      /// Target rows and columns used by the search.
       std::array<DiscreteSite, 2> sites;
       /// The max distance the atoms must travel to reach the target sites
       std::array<float, 2> distance;
@@ -832,40 +800,6 @@ private:
       -> std::pair<RowColumnMap<uint8_t>, RowColumnMap<uint8_t>>;
 
   /**
-   * @brief Generates the placements for the next two-qubit and single-qubit
-   * layers.
-   * @details This function takes the placement of the last single-qubit layer
-   * where some atoms may have remained in the entanglement zone due to their
-   * reuse. It then generates the placement for the next two-qubit layer by
-   * and the next single-qubit layer considering the reuse of the atoms.
-   * @param previousPlacement is a reference to the previous placement of the
-   * atoms
-   * @param previousReuseQubits is a reference to the atoms that may have
-   * remained in the entanglement zone during the previous placement, i.e., they
-   * do not need to be considered for the current placement. Since, the reuse is
-   * optional and not mandatory, not all atoms may have been reused.
-   * @param reuseQubits is a reference to the atoms that can be reused for the
-   * next layer and must be considered during the placement for the single-qubit
-   * gate layer.
-   * @param twoQubitGates is a list of all two-qubit gates that must be placed
-   * in the current layer.
-   * @param nextTwoQubitGates is a list of all two-qubit gates that must be
-   * placed in the current layer.
-   * @return a pair of two lists, the first one contains the placement for the
-   * two-qubit gates and the second one contains the placement for the
-   * single-qubit gates.
-   * @see placeGatesInEntanglementZone
-   * @see placeAtomsInStorageZone
-   */
-  [[nodiscard]] auto makeIntermediatePlacement(
-      const Placement& previousPlacement,
-      const std::unordered_set<qc::Qubit>& previousReuseQubits,
-      const std::unordered_set<qc::Qubit>& reuseQubits,
-      const TwoQubitGateLayer& twoQubitGates,
-      const TwoQubitGateLayer& nextTwoQubitGates)
-      -> std::pair<Placement, Placement>;
-
-  /**
    * @brief This function places the atoms corresponding to gates in the
    * entanglement zone.
    * @details After this placement has been performed, the activation of the
@@ -1083,31 +1017,6 @@ private:
                                     uint8_t vValue, float distance,
                                     std::vector<CompatibilityGroup>& groups,
                                     std::vector<float>& maxDistances) -> bool;
-
-  /**
-   * @brief This function creates a new GateJob for the given parameters and
-   * initializes it accordingly.
-   * @param discreteTargetRows is a map from concrete rows to their discrete
-   * indices
-   * @param discreteTargetColumns is a map from concrete columns to their
-   * discrete indices
-   * @param leftSLM is the SLM of the left atom
-   * @param leftRow is the row of the left atom
-   * @param leftCol is the column of the left atom
-   * @param rightSLM is the SLM of the right atom
-   * @param rightRow is the row of the right atom
-   * @param rightCol is the column of the right atom
-   * @param nearestSLM is the SLM of the nearest atom
-   * @param r is the row of the nearest atom
-   * @param c is the column of the nearest atom
-   * @param job is the GateJob to be initialized
-   */
-  auto addGateOption(const RowColumnMap<uint8_t>& discreteTargetRows,
-                     const RowColumnMap<uint8_t>& discreteTargetColumns,
-                     const SLM& leftSLM, size_t leftRow, size_t leftCol,
-                     const SLM& rightSLM, size_t rightRow, size_t rightCol,
-                     const SLM& nearestSLM, size_t r, size_t c,
-                     GateJob& job) const -> void;
 };
 NLOHMANN_JSON_SERIALIZE_ENUM(HeuristicPlacer::Config::Method,
                              {

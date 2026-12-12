@@ -31,8 +31,10 @@ releases may include breaking changes.
 
 ### Fixed
 
-- 🐛 Fill all storage arrays in row order during automatic initial placement and
-  report when a circuit exceeds storage capacity ([#1269]) ([**@denialhaag**])
+- 🐛 Fill storage arrays in order and return atoms to free sites after CZ gates
+  even when the nearest array is full. Reject duplicate storage sites and
+  circuits that exceed storage capacity ([#1269]) ([**@denialhaag**],
+  [**@burgholzer**])
 - 🐛 Correct the direction of $V$ and $V^\dagger$ rotations in both zoned
   compilers ([#1272]) ([**@burgholzer**])
 - 🐛 Export the global rotation zone for MQT NAViz so rotations reach atoms in
