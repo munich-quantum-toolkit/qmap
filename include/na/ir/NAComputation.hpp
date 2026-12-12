@@ -175,6 +175,7 @@ public:
   /// Validates the NAComputation and checks whether all AOD constraints are
   /// fulfilled.
   /// Specifically,
+  /// - each trap holds at most one atom initially and after each store
   /// - each atom is loaded before it is moved
   /// - the relative order of loaded atoms is preserved
   /// - each atom is loaded before it is stored

@@ -246,9 +246,23 @@ TEST_F(NAComputationValidateAODConstraints, RowPreserving4) {
       std::vector{Location{.x = 1, .y = 3}, Location{.x = 0, .y = 2}});
   EXPECT_FALSE(qc.validate().first);
 }
+TEST_F(NAComputationValidateAODConstraints, OccupiedTrap) {
+  qc.emplaceBack<NAComputationLoadOperation>(*atom0);
+  qc.emplaceBack<NAComputationMoveOperation>(*atom0, Location{.x = 1, .y = 0});
+  EXPECT_TRUE(qc.validate().first);
+  qc.emplaceBack<NAComputationStoreOperation>(*atom0);
+  EXPECT_FALSE(qc.validate().first);
+}
+
+TEST_F(NAComputationValidateAODConstraints, DuplicateInitialLocation) {
+  qc.emplaceInitialLocation(qc.emplaceBackAtom("extra"), 0, 0);
+  EXPECT_FALSE(qc.validate().first);
+}
+
 TEST_F(NAComputationValidateAODConstraints, StoreStoredAtom) {
   qc.emplaceBack<NAComputationLoadOperation>(*atom2);
   qc.emplaceBack<NAComputationStoreOperation>(*atom2);
+  EXPECT_TRUE(qc.validate().first);
   qc.emplaceBack<NAComputationStoreOperation>(*atom2);
   EXPECT_FALSE(qc.validate().first);
 }
