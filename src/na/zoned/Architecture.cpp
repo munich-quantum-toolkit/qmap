@@ -27,6 +27,7 @@
 #include <spdlog/spdlog.h>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
@@ -549,18 +550,19 @@ auto Architecture::exportNAVizMachine() const -> std::string {
   ss << "time {\n    load: 1\n    store: 1\n    ry: 1\n    rz: 1\n    cz: 1\n  "
         "  unit: \"us\"\n}\n";
   ss << "distance {\n    interaction: 10\n    unit: \"um\"\n}\n";
-  for (size_t i = 0; i < entanglementZones.size(); ++i) {
-    const auto minX = rydbergRangeMinX[i];
-    const auto minY = rydbergRangeMinY[i];
-    const auto maxX = rydbergRangeMaxX[i];
-    const auto maxY = rydbergRangeMaxY[i];
-    ss << "zone zone_cz" << *entanglementZones[i]->front().entanglementId_
-       << " {\n    from: (" << minX << ", " << minY << ")\n    to: (" << maxX
-       << ", " << maxY << ")\n}\n";
+  const auto writeZone = [&ss](std::string_view zoneName, std::size_t minX,
+                               std::size_t minY, std::size_t maxX,
+                               std::size_t maxY) {
+    ss << "zone " << zoneName << " {\n    from: (" << minX << ", " << minY
+       << ")\n    to: (" << maxX << ", " << maxY << ")\n}\n";
+  };
+  for (std::size_t i = 0; i < rydbergRangeMinX.size(); ++i) {
+    writeZone(getRydbergZoneName(i), rydbergRangeMinX.at(i),
+              rydbergRangeMinY.at(i), rydbergRangeMaxX.at(i),
+              rydbergRangeMaxY.at(i));
   }
   const auto [minX, minY, maxX, maxY] = getGlobalZone();
-  ss << "zone " << GlobalZone::name << " {\n    from: (" << minX << ", " << minY
-     << ")\n    to: (" << maxX << ", " << maxY << ")\n}\n";
+  writeZone(GlobalZone::name, minX, minY, maxX, maxY);
   // Generate traps for storage slms
   for (const auto& slm : storageZones) {
     for (std::size_t row = 0; row < slm->nRows; ++row) {

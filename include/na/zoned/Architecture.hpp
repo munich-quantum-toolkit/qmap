@@ -56,7 +56,7 @@ struct SLM {
    * SLMs in the same group.
    */
   const std::array<SLM, 2>* entanglementZone_ = nullptr;
-  /// Only used for printing.
+  /// Identifier of the entanglement zone in the architecture specification.
   std::optional<std::size_t> entanglementId_ = std::nullopt;
   /// Creates an SLM with default values.
   SLM() = default;
@@ -260,6 +260,11 @@ public:
   /// one site spacing past its last row in y.
   /// @throws std::runtime_error If the architecture has no arrays.
   [[nodiscard]] auto getGlobalZone() const -> GlobalZone;
+  /// Name the CZ target by its zero-based index in `rydberg_range`.
+  [[nodiscard]] static auto getRydbergZoneName(std::size_t index)
+      -> std::string {
+    return "zone_cz" + std::to_string(index);
+  }
   /**
    * @brief Return the MQT NAViz `.namachine` description as a string.
    * @details The description lists trap positions, the `global` zone for Y

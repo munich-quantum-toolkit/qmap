@@ -641,7 +641,7 @@ auto CodeGenerator::generate(
   rydbergZones.reserve(architecture_.get().rydbergRangeMinX.size());
   for (size_t i = 0; i < architecture_.get().rydbergRangeMinX.size(); ++i) {
     rydbergZones.emplace_back(code.emplaceBackZone(
-        "zone_cz" + std::to_string(i),
+        Architecture::getRydbergZoneName(i),
         Zone::Extent{
             static_cast<double>(architecture_.get().rydbergRangeMinX.at(i)),
             static_cast<double>(architecture_.get().rydbergRangeMinY.at(i)),

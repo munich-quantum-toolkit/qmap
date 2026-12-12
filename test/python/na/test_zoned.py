@@ -75,8 +75,8 @@ def test_global_hadamard(compiler: RoutingAwareCompiler) -> None:
         assert output.count(f"1.57080 0.00000 3.14159 atom{qubit}\n") == 1
 
 
-def test_global_rotation_zone() -> None:
-    """A global rotation between CZ gates covers storage and entanglement sites."""
+def test_exported_gate_zones() -> None:
+    """CZ and global RY targets match the export for a nonzero entanglement zone ID."""
     architecture = ZonedNeutralAtomArchitecture.from_json_file(
         str(circ_dir.parent / "architectures" / "two_storage_arrays.json")
     )
@@ -90,4 +90,6 @@ def test_global_rotation_zone() -> None:
     program = RoutingAwareCompiler(architecture).compile(load(circuit))
     gates = [line for line in program.splitlines() if line.startswith(("@+ cz ", "@+ ry "))]
     assert gates == ["@+ cz zone_cz0", "@+ ry 0.50000 global", "@+ cz zone_cz0"]
-    assert "zone global {\n    from: (2, 4)\n    to: (29, 36)\n}" in architecture.to_namachine_string()
+    machine = architecture.to_namachine_string()
+    assert "zone zone_cz0 {\n    from: (1, 24)\n    to: (21, 28)\n}" in machine
+    assert "zone global {\n    from: (2, 4)\n    to: (29, 36)\n}" in machine
