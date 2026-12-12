@@ -61,6 +61,10 @@ argument. For automatic filling, pass
 or layout synthesizer, update the override to take `Placement initialPlacement`
 and use it as the starting layout.
 
+`Architecture::nearestEntanglementSite` now returns a `Site` by value. If your
+code keeps a pointer to the result, store the returned site instead. The
+architecture must outlive the site because the site refers to its SLM.
+
 Both zoned compilers now fill storage arrays in architecture order, using the
 same row direction on every array. After a CZ gate, atoms can return to a free
 trap on another array. Earlier versions could skip traps or emit moves that
