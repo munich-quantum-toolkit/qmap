@@ -12,6 +12,8 @@ releases may include breaking changes.
 
 ### Added
 
+- ✨ Allow zoned compilers to start each qubit at a caller-supplied storage site
+  ([#1271]) ([**@denialhaag**], [**@burgholzer**])
 - ✨ Allow zoned architectures to declare global and local single-qubit gates
   and CZ. Both zoned compilers now support R rotations with or without a
   declaration ([#1272]) ([**@denialhaag**], [**@burgholzer**])
@@ -19,6 +21,12 @@ releases may include breaking changes.
 
 ### Changed
 
+- ⚡️ Compute entanglement sites on demand to avoid storing a table for all pairs
+  of storage traps. The C++ method `nearestEntanglementSite` now returns a
+  `Site` by value ([#1271]) ([**@burgholzer**])
+- ♻️ Change the C++ zoned placer and layout synthesizer interfaces to take the
+  initial placement in qubit order. Require nonnegative integer SLM IDs in
+  architecture files ([#1271]) ([**@denialhaag**], [**@burgholzer**])
 - ⬆️ Update [munich-quantum-toolkit/workflows] to `v3.0.0` ([#1244])
   ([**@denialhaag**])
 - ⚡️ Reuse exact-mapper transitions across layers and avoid rebuilding the
@@ -30,6 +38,14 @@ releases may include breaking changes.
 
 ### Fixed
 
+- 🐛 Detect duplicate initial positions and stores onto occupied traps in
+  `NAComputation::validate` ([#1271]) ([**@burgholzer**])
+- 🐛 Use free pairs in other entanglement zones when gates compete for a pair.
+  Keep distinct rows and columns on wide arrays, and limit the search for return
+  sites when the nearest storage array is full ([#1271]) ([**@denialhaag**],
+  [**@burgholzer**])
+- 🐛 Keep the architecture alive when creating a zoned compiler from JSON in
+  Python ([#1271]) ([**@denialhaag**], [**@burgholzer**])
 - 🐛 Fill storage arrays in order and return atoms to free sites after CZ gates
   even when the nearest array is full. Reject duplicate storage sites and
   circuits that exceed storage capacity ([#1269]) ([**@denialhaag**],
@@ -412,6 +428,7 @@ _📚 Refer to the [GitHub Release Notes] for previous changelogs._
 <!-- PR links (sorted by PR number in descending order) -->
 
 [#1272]: https://github.com/munich-quantum-toolkit/qmap/pull/1272
+[#1271]: https://github.com/munich-quantum-toolkit/qmap/pull/1271
 [#1269]: https://github.com/munich-quantum-toolkit/qmap/pull/1269
 [#1259]: https://github.com/munich-quantum-toolkit/qmap/pull/1259
 [#1258]: https://github.com/munich-quantum-toolkit/qmap/pull/1258

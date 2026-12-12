@@ -22,6 +22,7 @@
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
+#include <span>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -43,9 +44,14 @@ struct AOD {
   [[nodiscard]] static auto fromJSON(nlohmann::json aodSpec) -> AOD;
 };
 
+struct SLM;
+/// An element of type Site identifies a concrete site in an SLM array.
+using Site =
+    std::tuple<std::reference_wrapper<const SLM>, std::size_t, std::size_t>;
+
 /// A 2D-array of SLM traps.
 struct SLM {
-  std::size_t id = 0; ///< SLM id, used only in output
+  std::size_t id = 0; ///< SLM identifier from the architecture specification.
   /// Separation of individual sites in x and y direction.
   std::pair<std::size_t, std::size_t> siteSeparation{0, 0};
   std::size_t nRows = 0; ///< number of rows
@@ -62,7 +68,9 @@ struct SLM {
   /// Creates an SLM with default values.
   SLM() = default;
   /// Creates an SLM array from a JSON specification.
-  [[nodiscard]] static auto fromJSON(nlohmann::json slmSpec) -> SLM;
+  [[nodiscard]] static auto fromJSON(const nlohmann::json& slmSpec) -> SLM;
+  /// Return the site on this array closest to the physical coordinates.
+  [[nodiscard]] auto nearestSite(size_t x, size_t y) const -> Site;
   /// @return true if the SLM is part of an entanglement zone.
   [[nodiscard]] auto isEntanglement() const -> bool {
     return entanglementZone_ != nullptr;
@@ -75,9 +83,12 @@ struct SLM {
    */
   [[nodiscard]] auto operator==(const SLM& other) const -> bool;
 };
-/// An element of type Site identifies a concrete site in an SLM array.
-using Site =
-    std::tuple<std::reference_wrapper<const SLM>, std::size_t, std::size_t>;
+/// Address of a trap in the architecture specification.
+struct SiteAddress {
+  std::size_t slmId;
+  std::size_t row;
+  std::size_t column;
+};
 /// Storage or entanglement site for each qubit, indexed by qubit number.
 using Placement = std::vector<Site>;
 /**
@@ -199,17 +210,10 @@ struct Architecture {
   std::vector<std::size_t> rydbergRangeMaxY;
 
 private:
-  /**
-   * A map from an entanglement site to its nearest storage site. The nearest
-   * @see storageToNearestEntanglementSite
-   */
+  /// A null pointer marks an ID shared by multiple arrays.
+  std::unordered_map<size_t, const SLM*> slmsById;
+  /// Nearest storage site for each entanglement trap.
   SLMMap<std::vector<std::vector<Site>>> entanglementToNearestStorageSite;
-  /**
-   * A map from a pair of storage sites to their common nearest entanglement
-   * @see entanglementToNearestStorageSite
-   */
-  SLMMap<std::vector<std::vector<SLMMap<std::vector<std::vector<Site>>>>>>
-      storageToNearestEntanglementSite;
 
 public:
   /**
@@ -312,6 +316,18 @@ public:
   [[nodiscard]] auto makeInitialPlacement(std::size_t nQubits) const
       -> Placement;
   /**
+   * @brief Resolve storage trap addresses in qubit order.
+   * @details Each address must identify one SLM and an in-bounds storage site.
+   * Two qubits cannot occupy the same position.
+   * @param addresses The SLM ID, row, and column for each qubit.
+   * @return The corresponding sites in this architecture.
+   * @throws std::invalid_argument If an address is invalid or a site is
+   * occupied twice.
+   */
+  [[nodiscard]] auto
+  resolveStoragePlacement(std::span<const SiteAddress> addresses) const
+      -> Placement;
+  /**
    * Check if the given position is a valid SLM position, i.e., whether the
    * given row and column are within the range of the SLM.
    */
@@ -328,18 +344,14 @@ public:
   auto distance(const SLM& idx1, std::size_t r1, std::size_t c1,
                 const SLM& idx2, std::size_t r2, std::size_t c2) const
       -> double;
-  /// Return the nearest storage site for an entanglement site
-  auto nearestStorageSite(const SLM& slm, std::size_t r, std::size_t c) const
-      -> const
-      std::tuple<std::reference_wrapper<const SLM>, std::size_t, std::size_t>&;
-  /**
-   * Return the nearest entanglement site for two qubit in the storage zone
-   * based on the position of two qubits
-   */
-  auto nearestEntanglementSite(const SLM& idx1, std::size_t r1, std::size_t c1,
-                               const SLM& idx2, std::size_t r2,
-                               std::size_t c2) const -> const
-      std::tuple<std::reference_wrapper<const SLM>, std::size_t, std::size_t>&;
+  /// Return the nearest storage site for an entanglement site.
+  [[nodiscard]] auto nearestStorageSite(const SLM& slm, std::size_t r,
+                                        std::size_t c) const -> const Site&;
+  /// Choose an entanglement site for two storage sites in either order.
+  [[nodiscard]] auto nearestEntanglementSite(const SLM& idx1, std::size_t r1,
+                                             std::size_t c1, const SLM& idx2,
+                                             std::size_t r2,
+                                             std::size_t c2) const -> Site;
   /**
    * Return the maximum/sum of the distance to move two qubits to one rydberg
    * site. If the two qubits are in the same row, i.e., can be picked up
@@ -350,43 +362,14 @@ public:
                                        std::size_t c1, const SLM& slm2,
                                        std::size_t r2, std::size_t c2) const
       -> double;
-  /// Returns the other site of a pair of entanglement sites
-  auto otherEntanglementSite(const SLM& slm, std::size_t r, std::size_t c) const
-      -> std::tuple<std::reference_wrapper<const SLM>, std::size_t,
-                    std::size_t>;
+  /// Return the other site of a pair of entanglement sites.
+  [[nodiscard]] auto otherEntanglementSite(const SLM& slm, std::size_t r,
+                                           std::size_t c) const -> Site;
 
 private:
   /// Initialize the logger if it is not already initialized.
   static auto initializeLog() -> void;
-  /**
-   * Compute the site region for entanglement zone and the nearest entanglement
-   * site for each storage site.
-   */
+  /// Compute the nearest storage site for each entanglement trap.
   auto preprocessing() -> void;
-  /**
-   * In the loop, we will calculate a lower bound of the distance
-   * between the entanglement site and a storage SLM. Any site in the
-   * storage SLM will have at least this distance to the entanglement
-   * site. This distance will be the variable @c minimalDistance.
-   * Among all storage SLMs, we will find the one that has the minimum
-   * distance to the entanglement site, the @c minimumDistance.
-   * @note those functions are meant to be used in @ref preprocessing.
-   */
-  [[nodiscard]] auto findNearestStorageSLM(size_t x, size_t y) const
-      -> const SLM&;
-  /**
-   * In the loop, we will calculate a lower bound of the distance
-   * between the entanglement site and a storage SLM. Any site in
-   * the storage SLM will have at least this distance to the
-   * entanglement site. This distance will be the variable @c
-   * minimalDistance. Among all storage SLMs, we will find the one
-   * that has the minimum distance to the entanglement site, the @c
-   * minimumDistance.
-   * @note those functions are meant to be used in @ref preprocessing.
-   */
-  [[nodiscard]] auto findNearestEntanglementSLM(size_t x, size_t y,
-                                                size_t otherX,
-                                                size_t otherY) const
-      -> const SLM&;
 };
 } // namespace na::zoned

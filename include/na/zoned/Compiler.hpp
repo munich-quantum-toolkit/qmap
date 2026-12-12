@@ -30,7 +30,11 @@
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
+#include <span>
 #include <spdlog/spdlog.h>
+#include <stdexcept>
+#include <string>
+#include <utility>
 
 namespace na::zoned {
 #define SELF (*static_cast<ConcreteType*>(this))
@@ -131,16 +135,29 @@ private:
 
 public:
   /**
-   * @brief Compile a quantum computation into a neutral atom computation.
-   * @details If the architecture declares native gates, check the original
-   * input before scheduling.
-   * @param qComp is the quantum computation to compile.
-   * @return an NAComputation object that represents the compiled quantum
-   * circuit.
-   * @throws std::invalid_argument If the input violates the gate declaration.
+   * @brief Compile a circuit for a zoned neutral atom architecture.
+   * @details If the architecture declares native gates, validate the circuit
+   * before scheduling.
+   * @param qComp The quantum computation to compile.
+   * @param initialSites Storage trap addresses (SLM ID, row, column) in qubit
+   * order. Omit to fill the storage arrays automatically.
+   * @return The compiled neutral atom computation.
+   * @throws std::invalid_argument If the circuit violates the native gate set,
+   * the storage capacity is insufficient, or the supplied placement is invalid.
    */
-  [[nodiscard]] auto compile(const qc::QuantumComputation& qComp)
+  [[nodiscard]] auto compile(
+      const qc::QuantumComputation& qComp,
+      std::optional<std::span<const SiteAddress>> initialSites = std::nullopt)
       -> NAComputation {
+    if (initialSites && initialSites->size() != qComp.getNqubits()) {
+      throw std::invalid_argument(
+          "Initial placement requires " + std::to_string(qComp.getNqubits()) +
+          " sites, got " + std::to_string(initialSites->size()) + ".");
+    }
+    const auto& architecture = architecture_.get();
+    auto initialPlacement =
+        initialSites ? architecture.resolveStoragePlacement(*initialSites)
+                     : architecture.makeInitialPlacement(qComp.getNqubits());
     SPDLOG_INFO("*** MQT QMAP Zoned Neutral Atom Compiler ***");
 #if SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_DEBUG
     if (spdlog::should_log(spdlog::level::debug)) {
@@ -233,7 +250,7 @@ public:
     SPDLOG_DEBUG("Synthesizing layout...");
     const auto layoutSynthesisStart = std::chrono::system_clock::now();
     const auto& [placement, routing] = LayoutSynthesizer::synthesize(
-        qComp.getNqubits(), decomposedTwoQubitGateLayers, reuseQubits);
+        std::move(initialPlacement), decomposedTwoQubitGateLayers, reuseQubits);
     const auto layoutSynthesisEnd = std::chrono::system_clock::now();
     statistics_.layoutSynthesisTime =
         std::chrono::duration_cast<std::chrono::microseconds>(

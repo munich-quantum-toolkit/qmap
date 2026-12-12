@@ -19,7 +19,7 @@ from qiskit import QuantumCircuit
 from qiskit.circuit.library import UGate
 from qiskit.quantum_info import Operator
 
-from mqt.qmap.na.zoned import RoutingAwareCompiler, ZonedNeutralAtomArchitecture
+from mqt.qmap.na.zoned import RoutingAgnosticCompiler, RoutingAwareCompiler, ZonedNeutralAtomArchitecture
 
 # get the circuit directory of the project
 circ_dir = Path(__file__).resolve().parent.parent.parent / "na" / "zoned" / "circuits"
@@ -125,3 +125,39 @@ def test_exported_gate_zones() -> None:
     machine = architecture.to_namachine_string()
     assert "zone zone_cz0 {\n    from: (1, 24)\n    to: (21, 28)\n}" in machine
     assert "zone global {\n    from: (2, 4)\n    to: (29, 36)\n}" in machine
+
+
+@pytest.mark.parametrize("compiler_type", [RoutingAgnosticCompiler, RoutingAwareCompiler])
+def test_supplied_initial_placement(compiler_type: type[RoutingAgnosticCompiler | RoutingAwareCompiler]) -> None:
+    """Compile the same CZ from different starting sites on the same compiler."""
+    path = circ_dir.parent / "architectures" / "two_storage_arrays.json"
+    # The compiler must keep the temporary architecture alive across calls.
+    compiler = compiler_type.from_json_string(ZonedNeutralAtomArchitecture.from_json_file(str(path)), "{}")
+    circuit = QuantumCircuit(2)
+    circuit.cz(0, 1)
+    qc = load(circuit)
+
+    automatic = compiler.compile(qc)
+    sites = [(1, 1, 0), (0, 0, 3)]
+    for filling, coordinates in [
+        (sites, ["18.000, 6.000", "11.000, 8.000"]),
+        (sites[::-1], ["11.000, 8.000", "18.000, 6.000"]),
+    ]:
+        program = compiler.compile(qc, initial_placement=filling)
+        assert {line for line in program.splitlines() if line.startswith("atom ")} == {
+            f"atom ({xy}) atom{qubit}" for qubit, xy in enumerate(coordinates)
+        }
+        assert "@+ cz zone_cz0" in program.splitlines()
+    assert compiler.compile(qc).splitlines()[:2] == automatic.splitlines()[:2]
+
+
+@pytest.mark.parametrize(
+    ("sites", "message"),
+    [([], "requires 2 sites, got 0"), ([(0, -1, 0)], "three nonnegative integers")],
+)
+def test_invalid_initial_placement(
+    compiler: RoutingAwareCompiler, sites: list[tuple[int, int, int]], message: str
+) -> None:
+    """An empty sequence supplies zero sites, and trap indices must be nonnegative."""
+    with pytest.raises(ValueError, match=message):
+        compiler.compile(load(QuantumCircuit(2)), initial_placement=sites)
