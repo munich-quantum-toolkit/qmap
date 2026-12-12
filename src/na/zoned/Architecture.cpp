@@ -27,7 +27,6 @@
 #include <spdlog/spdlog.h>
 #include <sstream>
 #include <stdexcept>
-#include <string_view>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
@@ -550,7 +549,7 @@ auto Architecture::exportNAVizMachine() const -> std::string {
   ss << "time {\n    load: 1\n    store: 1\n    ry: 1\n    rz: 1\n    cz: 1\n  "
         "  unit: \"us\"\n}\n";
   ss << "distance {\n    interaction: 10\n    unit: \"um\"\n}\n";
-  const auto writeZone = [&ss](std::string_view zoneName, std::size_t minX,
+  const auto writeZone = [&ss](const auto& zoneName, std::size_t minX,
                                std::size_t minY, std::size_t maxX,
                                std::size_t maxY) {
     ss << "zone " << zoneName << " {\n    from: (" << minX << ", " << minY

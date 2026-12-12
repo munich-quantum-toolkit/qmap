@@ -27,9 +27,10 @@ releases may include breaking changes.
 
 ### Fixed
 
-- 🐛 Export the global rotation zone and match CZ zone names to the compiled
-  program so MQT NAViz targets the correct atoms ([#1258]) ([**@denialhaag**],
-  [**@burgholzer**])
+- 🐛 Export the global rotation zone for MQT NAViz so rotations reach atoms in
+  both storage and entanglement arrays. Match CZ zone names to the compiled
+  program even when entanglement zone IDs differ from Rydberg range indices
+  ([#1258]) ([**@denialhaag**], [**@burgholzer**])
 - 🐛 Restore the initial atom placement for each hybrid mapping run. Preserve
   abstract routing operations during native conversion. Use the current atom
   placement for synthesis adjacency and score buffered operations in circuit

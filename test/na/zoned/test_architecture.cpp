@@ -11,11 +11,11 @@
 #include "na/zoned/Architecture.hpp"
 
 #include <cstddef>
+#include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 #include <sstream>
 #include <stdexcept>
-#include <string>
 
 namespace na::zoned {
 constexpr std::string_view architectureJson = R"({
@@ -128,9 +128,9 @@ TEST(ArchitectureTest, ExportMultipleRangesForOneEntanglementZone) {
   auto spec = nlohmann::json::parse(architectureJson);
   spec["rydberg_range"] = {{{0, 57}, {65, 85}}, {{0, 86}, {65, 105}}};
   const auto machine = Architecture::fromJSON(spec).exportNAVizMachine();
-  EXPECT_NE(
-      machine.find("zone zone_cz1 {\n    from: (0, 86)\n    to: (65, 105)\n}"),
-      std::string::npos);
+  EXPECT_THAT(machine,
+              ::testing::HasSubstr(
+                  "zone zone_cz1 {\n    from: (0, 86)\n    to: (65, 105)\n}"));
 }
 TEST(ArchitectureTest, InvalidName) {
   nlohmann::json spec = R"({
