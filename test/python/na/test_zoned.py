@@ -130,10 +130,9 @@ def test_exported_gate_zones() -> None:
 @pytest.mark.parametrize("compiler_type", [RoutingAgnosticCompiler, RoutingAwareCompiler])
 def test_supplied_initial_placement(compiler_type: type[RoutingAgnosticCompiler | RoutingAwareCompiler]) -> None:
     """Compile the same CZ from different starting sites on the same compiler."""
-    arch = ZonedNeutralAtomArchitecture.from_json_file(
-        str(circ_dir.parent / "architectures" / "two_storage_arrays.json")
-    )
-    compiler = compiler_type(arch)
+    path = circ_dir.parent / "architectures" / "two_storage_arrays.json"
+    # The compiler must keep the temporary architecture alive across calls.
+    compiler = compiler_type.from_json_string(ZonedNeutralAtomArchitecture.from_json_file(str(path)), "{}")
     circuit = QuantumCircuit(2)
     circuit.cz(0, 1)
     qc = load(circuit)

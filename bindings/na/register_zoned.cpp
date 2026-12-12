@@ -38,7 +38,29 @@ namespace nb = nanobind;
 using namespace nb::literals;
 
 namespace {
-template <class Compiler> void bindCompile(nb::class_<Compiler>& compiler) {
+template <class Compiler> void bindCompiler(nb::class_<Compiler>& compiler) {
+  compiler.def_static(
+      "from_json_string",
+      [](const na::zoned::Architecture& arch,
+         const std::string& json) -> Compiler {
+        // The correct header <nlohmann/json.hpp> is included, but clang-tidy
+        // confuses it with the wrong forward header <nlohmann/json_fwd.hpp>
+        // NOLINTNEXTLINE(misc-include-cleaner)
+        return {arch, nlohmann::json::parse(json)};
+      },
+      nb::keep_alive<0, 1>(), "arch"_a, "json"_a,
+      R"pb(Create a compiler for the given architecture and configurations from a JSON string.
+
+Args:
+    arch: The zoned neutral atom architecture
+    json: The JSON string
+
+Returns:
+    The initialized compiler
+
+Raises:
+    ValueError: If the string is not a valid JSON string)pb");
+
   using Address = std::tuple<size_t, size_t, size_t>;
   using Addresses = nb::typed<nb::sequence, Address>;
   compiler.def(
@@ -77,6 +99,20 @@ Returns:
 Raises:
     ValueError: If the number of sites differs from the number of qubits,
         a site is invalid, or two qubits occupy the same position.)pb");
+
+  compiler.def(
+      "stats",
+      [](const Compiler& self) {
+        const auto json = nb::module_::import_("json");
+        const auto loads = json.attr("loads");
+        const nlohmann::json stats = self.getStatistics();
+        const auto dict = loads(stats.dump());
+        return nb::cast<nb::typed<nb::dict, nb::str, nb::float_>>(dict);
+      },
+      R"pb(Get the statistics of the last compilation.
+
+Returns:
+    The statistics as a dictionary)pb");
 }
 } // namespace
 
@@ -223,43 +259,7 @@ Args:
     warn_unsupported_gates: Whether to warn about unsupported gates in the code generator)pb");
   }
 
-  routingAgnosticCompiler.def_static(
-      "from_json_string",
-      [](const na::zoned::Architecture& arch,
-         const std::string& json) -> na::zoned::RoutingAgnosticCompiler {
-        // The correct header <nlohmann/json.hpp> is included, but clang-tidy
-        // confuses it with the wrong forward header <nlohmann/json_fwd.hpp>
-        // NOLINTNEXTLINE(misc-include-cleaner)
-        return {arch, nlohmann::json::parse(json)};
-      },
-      "arch"_a, "json"_a,
-      R"pb(Create a compiler for the given architecture and with configurations from a JSON string.
-
-Args:
-    arch: The zoned neutral atom architecture
-    json: The JSON string
-
-Returns:
-    The initialized compiler
-
-Raises:
-    ValueError: If the string is not a valid JSON string)pb");
-
-  bindCompile(routingAgnosticCompiler);
-
-  routingAgnosticCompiler.def(
-      "stats",
-      [](const na::zoned::RoutingAgnosticCompiler& self) {
-        const auto json = nb::module_::import_("json");
-        const auto loads = json.attr("loads");
-        const nlohmann::json stats = self.getStatistics();
-        const auto dict = loads(stats.dump());
-        return nb::cast<nb::typed<nb::dict, nb::str, nb::float_>>(dict);
-      },
-      R"pb(Get the statistics of the last compilation as a JSON-style dictionary.
-
-Returns:
-    The statistics as a JSON-style dictionary)pb");
+  bindCompiler(routingAgnosticCompiler);
 
   //===--------------------------------------------------------------------===//
   // Routing-aware Compiler
@@ -363,41 +363,5 @@ Args:
     warn_unsupported_gates: Whether to warn about unsupported gates in the code generator)pb");
   }
 
-  routingAwareCompiler.def_static(
-      "from_json_string",
-      [](const na::zoned::Architecture& arch,
-         const std::string& json) -> na::zoned::RoutingAwareCompiler {
-        // The correct header <nlohmann/json.hpp> is included, but clang-tidy
-        // confuses it with the wrong forward header <nlohmann/json_fwd.hpp>
-        // NOLINTNEXTLINE(misc-include-cleaner)
-        return {arch, nlohmann::json::parse(json)};
-      },
-      "arch"_a, "json"_a,
-      R"pb(Create a compiler for the given architecture and configurations from a JSON string.
-
-Args:
-    arch: The zoned neutral atom architecture
-    json: The JSON string
-
-Returns:
-    The initialized compiler
-
-Raises:
-    ValueError: If the string is not a valid JSON string)pb");
-
-  bindCompile(routingAwareCompiler);
-
-  routingAwareCompiler.def(
-      "stats",
-      [](const na::zoned::RoutingAwareCompiler& self) {
-        const auto json = nb::module_::import_("json");
-        const auto loads = json.attr("loads");
-        const nlohmann::json stats = self.getStatistics();
-        const auto dict = loads(stats.dump());
-        return nb::cast<nb::typed<nb::dict, nb::str, nb::float_>>(dict);
-      },
-      R"pb(Get the statistics of the last compilation.
-
-Returns:
-    The statistics as a dictionary)pb");
+  bindCompiler(routingAwareCompiler);
 }

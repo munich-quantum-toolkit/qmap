@@ -154,6 +154,10 @@ public:
           "Initial placement requires " + std::to_string(qComp.getNqubits()) +
           " sites, got " + std::to_string(initialSites->size()) + ".");
     }
+    const auto& architecture = architecture_.get();
+    auto initialPlacement =
+        initialSites ? architecture.resolveStoragePlacement(*initialSites)
+                     : architecture.makeInitialPlacement(qComp.getNqubits());
     SPDLOG_INFO("*** MQT QMAP Zoned Neutral Atom Compiler ***");
 #if SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_DEBUG
     if (spdlog::should_log(spdlog::level::debug)) {
@@ -245,10 +249,6 @@ public:
 
     SPDLOG_DEBUG("Synthesizing layout...");
     const auto layoutSynthesisStart = std::chrono::system_clock::now();
-    const auto& architecture = architecture_.get();
-    auto initialPlacement =
-        initialSites ? architecture.resolveStoragePlacement(*initialSites)
-                     : architecture.makeInitialPlacement(qComp.getNqubits());
     const auto& [placement, routing] = LayoutSynthesizer::synthesize(
         std::move(initialPlacement), decomposedTwoQubitGateLayers, reuseQubits);
     const auto layoutSynthesisEnd = std::chrono::system_clock::now();
