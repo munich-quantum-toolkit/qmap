@@ -35,6 +35,8 @@ releases may include breaking changes.
 
 ### Fixed
 
+- 🐛 Detect duplicate initial positions and stores onto occupied traps in
+  `NAComputation::validate` ([#1271]) ([**@burgholzer**])
 - 🐛 Use free pairs in other entanglement zones when gates compete for a pair.
   Keep distinct rows and columns on wide arrays, and limit the search for return
   sites when the nearest storage array is full ([#1271]) ([**@denialhaag**],
