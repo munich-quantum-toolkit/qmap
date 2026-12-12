@@ -105,10 +105,11 @@ public:
              const std::vector<std::unordered_set<qc::Qubit>>& reuseQubits)
       -> Layout override {
     const auto& placementStart = std::chrono::system_clock::now();
-    const auto& placement = SELF.place(std::move(initialPlacement),
-                                       twoQubitGateLayers, reuseQubits);
+    Layout layout;
+    layout.placement = SELF.place(std::move(initialPlacement),
+                                  twoQubitGateLayers, reuseQubits);
     const auto& placementEnd = std::chrono::system_clock::now();
-    const auto& routing = SELF.route(placement);
+    layout.routing = SELF.route(layout.placement);
     const auto& routingEnd = std::chrono::system_clock::now();
 
     statistics_.placementTime =
@@ -127,7 +128,7 @@ public:
             .count();
     SPDLOG_INFO("Total time: {}us", statistics_.totalTime);
 
-    return {placement, routing};
+    return layout;
   }
   /// @returns the statistics collected during the synthesis process.
   [[nodiscard]] auto getLayoutSynthesisStatistics() const -> const Statistics& {

@@ -18,12 +18,14 @@
 #include "na/zoned/Compiler.hpp"
 #include "qasm3/Importer.hpp"
 
+#include <cstddef>
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 #include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace na::zoned {
 

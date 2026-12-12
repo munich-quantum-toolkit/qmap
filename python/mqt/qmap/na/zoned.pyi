@@ -109,7 +109,7 @@ class RoutingAgnosticCompiler:
 
     @staticmethod
     def from_json_string(arch: ZonedNeutralAtomArchitecture, json: str) -> RoutingAgnosticCompiler:
-        """Create a compiler for the given architecture and with configurations from a JSON string.
+        """Create a compiler for the given architecture and configurations from a JSON string.
 
         Args:
             arch: The zoned neutral atom architecture
@@ -142,10 +142,10 @@ class RoutingAgnosticCompiler:
         """
 
     def stats(self) -> dict[str, float]:
-        """Get the statistics of the last compilation as a JSON-style dictionary.
+        """Get the statistics of the last compilation.
 
         Returns:
-            The statistics as a JSON-style dictionary
+            The statistics as a dictionary
         """
 
 class RoutingAwareCompiler:

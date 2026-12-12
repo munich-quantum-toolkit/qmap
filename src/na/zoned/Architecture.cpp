@@ -85,18 +85,13 @@ auto AOD::fromJSON(nlohmann::json aodSpec) -> AOD {
   return aod;
 }
 
-auto SLM::fromJSON(nlohmann::json slmSpec) -> SLM {
+auto SLM::fromJSON(const nlohmann::json& slmSpec) -> SLM {
   SLM slm;
-  if (slmSpec.contains("id")) {
-    if (slmSpec["id"].is_number()) {
-      slm.id = slmSpec["id"];
-    } else {
-      throw std::invalid_argument(
-          "SLM id must be a number in architecture spec");
-    }
-  } else {
-    throw std::invalid_argument("SLM id is missed in architecture spec");
+  if (!slmSpec.contains("id") || !slmSpec["id"].is_number_integer() ||
+      slmSpec["id"] < 0) {
+    throw std::invalid_argument("SLM ID must be a nonnegative integer.");
   }
+  slm.id = slmSpec["id"];
   const auto positiveInteger = [](const nlohmann::json& value) {
     return value.is_number_integer() && value > 0;
   };
@@ -344,6 +339,12 @@ auto Architecture::fromJSON(const nlohmann::json& json) -> Architecture {
     throw std::invalid_argument(
         "Storage zone configuration must be an array in architecture spec");
   }
+  const auto registerSLM = [&arch](const SLM& slm) {
+    const auto [it, inserted] = arch.slmsById.try_emplace(slm.id, &slm);
+    if (!inserted) {
+      it->second = nullptr;
+    }
+  };
   for (const auto& zone : json["storage_zones"]) {
     if (!zone.contains("slms") || !zone["slms"].is_array()) {
       throw std::invalid_argument(
@@ -352,6 +353,7 @@ auto Architecture::fromJSON(const nlohmann::json& json) -> Architecture {
     for (const auto& spec : zone["slms"]) {
       arch.storageZones.emplace_back(
           std::make_unique<SLM>(SLM::fromJSON(spec)));
+      registerSLM(*arch.storageZones.back());
     }
   }
   if (arch.storageZones.empty()) {
@@ -430,10 +432,11 @@ auto Architecture::fromJSON(const nlohmann::json& json) -> Architecture {
                 std::make_unique<std::array<SLM, 2>>(
                     std::array<SLM, 2>{SLM::fromJSON(zone["slms"].front()),
                                        SLM::fromJSON(zone["slms"].back())}));
-            slmPair.front().entanglementId_ = zone["zone_id"];
-            slmPair.front().entanglementZone_ = &slmPair;
-            slmPair.back().entanglementId_ = zone["zone_id"];
-            slmPair.back().entanglementZone_ = &slmPair;
+            for (auto& slm : slmPair) {
+              slm.entanglementId_ = zone["zone_id"];
+              slm.entanglementZone_ = &slmPair;
+              registerSLM(slm);
+            }
           } else {
             throw std::invalid_argument("Entanglement zone configuration must "
                                         "contain an array of slms");
@@ -589,28 +592,13 @@ auto Architecture::makeInitialPlacement(const size_t nQubits) const
 
 auto Architecture::resolveStoragePlacement(
     std::span<const SiteAddress> addresses) const -> Placement {
-  std::unordered_map<size_t, const SLM*> slms;
-  const auto registerSLM = [&slms](const SLM& slm) {
-    const auto [it, inserted] = slms.try_emplace(slm.id, &slm);
-    if (!inserted) {
-      it->second = nullptr; // The ID identifies more than one SLM.
-    }
-  };
-  for (const auto& slm : storageZones) {
-    registerSLM(*slm);
-  }
-  for (const auto& zone : entanglementZones) {
-    for (const auto& slm : *zone) {
-      registerSLM(slm);
-    }
-  }
-
   Placement placement;
   placement.reserve(addresses.size());
   std::unordered_set<std::pair<size_t, size_t>> occupied;
+  occupied.reserve(addresses.size());
   for (const auto& [id, row, column] : addresses) {
-    const auto it = slms.find(id);
-    if (it == slms.end()) {
+    const auto it = slmsById.find(id);
+    if (it == slmsById.end()) {
       throw std::invalid_argument("Unknown SLM ID " + std::to_string(id) + ".");
     }
     if (it->second == nullptr) {

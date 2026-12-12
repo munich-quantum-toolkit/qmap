@@ -13,7 +13,7 @@ releases may include breaking changes.
 ### Added
 
 - ✨ Allow zoned compilers to start each qubit at a caller-supplied storage site
-  ([#1271]) ([**@denialhaag**])
+  ([#1271]) ([**@denialhaag**], [**@burgholzer**])
 - ✨ Allow zoned architectures to declare global and local single-qubit gates
   and CZ. Both zoned compilers now support R rotations with or without a
   declaration ([#1272]) ([**@denialhaag**], [**@burgholzer**])
@@ -22,7 +22,8 @@ releases may include breaking changes.
 ### Changed
 
 - ♻️ Change the C++ zoned placer and layout synthesizer interfaces to take the
-  initial placement in qubit order ([#1271]) ([**@denialhaag**])
+  initial placement in qubit order. Require nonnegative integer SLM IDs in
+  architecture files ([#1271]) ([**@denialhaag**], [**@burgholzer**])
 - ⬆️ Update [munich-quantum-toolkit/workflows] to `v3.0.0` ([#1244])
   ([**@denialhaag**])
 - ⚡️ Reuse exact-mapper transitions across layers and avoid rebuilding the
@@ -34,6 +35,8 @@ releases may include breaking changes.
 
 ### Fixed
 
+- 🐛 Keep the architecture alive when creating a zoned compiler from JSON in
+  Python ([#1271]) ([**@denialhaag**], [**@burgholzer**])
 - 🐛 Fill storage arrays in order and return atoms to free sites after CZ gates
   even when the nearest array is full. Reject duplicate storage sites and
   circuits that exceed storage capacity ([#1269]) ([**@denialhaag**],

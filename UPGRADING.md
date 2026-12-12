@@ -51,6 +51,11 @@ The zoned compilers now accept a starting trap for each qubit. To compile from a
 known filling in Python, pass `initial_placement` to `compile` as a sequence of
 `(slm_id, row, column)` tuples in qubit order. Omit it for automatic placement.
 
+Use nonnegative integer SLM IDs in architecture files. The parser now rejects
+negative and fractional IDs. Each ID in a supplied placement must refer to one
+storage array. C++ callers can pass a vector of `SiteAddress` values to
+`compile` in the same order.
+
 The C++ `place` and `synthesize` methods now take a `Placement` as their first
 argument. For automatic filling, pass
 `architecture.makeInitialPlacement(nQubits)`. If you implement a custom placer

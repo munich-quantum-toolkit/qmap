@@ -63,7 +63,7 @@ struct SLM {
   /// Creates an SLM with default values.
   SLM() = default;
   /// Creates an SLM array from a JSON specification.
-  [[nodiscard]] static auto fromJSON(nlohmann::json slmSpec) -> SLM;
+  [[nodiscard]] static auto fromJSON(const nlohmann::json& slmSpec) -> SLM;
   /// @return true if the SLM is part of an entanglement zone.
   [[nodiscard]] auto isEntanglement() const -> bool {
     return entanglementZone_ != nullptr;
@@ -206,6 +206,8 @@ struct Architecture {
   std::vector<std::size_t> rydbergRangeMaxY;
 
 private:
+  /// A null pointer marks an ID shared by multiple arrays.
+  std::unordered_map<size_t, const SLM*> slmsById;
   /**
    * A map from an entanglement site to its nearest storage site. The nearest
    * @see storageToNearestEntanglementSite

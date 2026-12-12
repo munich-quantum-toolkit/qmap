@@ -378,37 +378,14 @@ TEST(ArchitectureTest, SharedStorageCoordinates) {
   EXPECT_NO_THROW(std::ignore = Architecture::fromJSON(spec));
 }
 TEST(ArchitectureTest, InvalidSLMId) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "storage_zones": [{
-    "slms": [{
-      "id": "one",
-      "site_separation": [3, 3],
-      "r": 20,
-      "c": 20,
-      "location": [0, 0]}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "rydberg_range": [[[0, 0], [2, 1]]]
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, MissingSLMId) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "storage_zones": [{
-    "slms": [{
-      "site_separation": [3, 3],
-      "r": 20,
-      "c": 20,
-      "location": [0, 0]}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "rydberg_range": [[[0, 0], [2, 1]]]
-})"_json;
+  auto spec = nlohmann::json::parse(architectureJson);
+  auto& slm = spec["storage_zones"][0]["slms"][0];
+  for (const auto& id : R"(["one", -1, 7.5])"_json) {
+    slm["id"] = id;
+    EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
+                 std::invalid_argument);
+  }
+  slm.erase("id");
   EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
                std::invalid_argument);
 }
