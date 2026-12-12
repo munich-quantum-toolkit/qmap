@@ -24,22 +24,19 @@ struct NativeGates {
   std::set<qc::OpType> local;  ///< Individually addressed single-qubit gates.
   bool cz = false;             ///< Whether the architecture supports CZ.
 
-  /**
-   * @brief Read the `native_gates` object from an architecture specification.
-   * @details Omitted fields allow no gates of that kind.
-   * @throws std::invalid_argument If a field or gate name is invalid.
-   */
+  /// Read the `native_gates` object from an architecture specification.
+  /// Omitted fields allow no gates of that kind.
+  /// @throws std::invalid_argument If a field or gate name is invalid.
   [[nodiscard]] static auto fromJSON(const nlohmann::json& spec) -> NativeGates;
 
-  /**
-   * @brief Check the input circuit before scheduling.
-   * @details A global broadcast must apply the same gate with the same
-   * parameters to every qubit exactly once in consecutive operations.
-   * @return A circuit with broadcasts grouped, or std::nullopt if the input can
-   * be used directly.
-   * @throws std::invalid_argument If the declaration does not allow an
-   * operation or a global layer is incomplete.
-   */
+  /// Check the input circuit before scheduling.
+  /// A broadcast applies the same gate with the same finite parameters to
+  /// every qubit exactly once in consecutive operations. When a gate supports
+  /// both modes, group complete broadcasts and keep the remaining gates local.
+  /// @return A circuit with broadcasts grouped and single gates unwrapped, or
+  /// std::nullopt if the scheduler can use the input directly.
+  /// @throws std::invalid_argument If the declaration does not allow an
+  /// operation or a global layer is incomplete.
   [[nodiscard]] auto validate(const qc::QuantumComputation& circuit) const
       -> std::optional<qc::QuantumComputation>;
 };
