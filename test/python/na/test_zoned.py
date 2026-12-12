@@ -10,11 +10,14 @@
 
 from __future__ import annotations
 
+from math import pi
 from pathlib import Path
 
 import pytest
 from mqt.core import load
 from qiskit import QuantumCircuit
+from qiskit.circuit.library import UGate
+from qiskit.quantum_info import Operator
 
 from mqt.qmap.na.zoned import RoutingAwareCompiler, ZonedNeutralAtomArchitecture
 
@@ -63,12 +66,21 @@ def test_na_routing_aware_compiler(compiler: RoutingAwareCompiler, circuit_filen
     assert stats["totalTime"] > 0
 
 
-@pytest.mark.parametrize(("n", "custom"), [(5, True), (5, False), (1, True)])
-def test_global_hadamard(n: int, custom: bool) -> None:
-    """Apply a Qiskit broadcast or custom Hadamard gate to every atom."""
+@pytest.fixture
+def native_compiler() -> RoutingAwareCompiler:
+    """Create a compiler with a native gate declaration."""
     architecture_path = circ_dir.parent / "architectures" / "native_gates.json"
     architecture = ZonedNeutralAtomArchitecture.from_json_file(str(architecture_path))
-    compiler = RoutingAwareCompiler(architecture)
+    return RoutingAwareCompiler(architecture)
+
+
+@pytest.mark.parametrize(
+    ("n", "custom", "declared"), [(5, True, False), (5, True, True), (5, False, True), (1, True, True)]
+)
+def test_global_hadamard(
+    n: int, custom: bool, declared: bool, compiler: RoutingAwareCompiler, native_compiler: RoutingAwareCompiler
+) -> None:
+    """Apply a Qiskit broadcast or custom Hadamard gate to every atom."""
     circuit = QuantumCircuit(n)
     circuit.h(range(n))
     if custom:
@@ -76,9 +88,23 @@ def test_global_hadamard(n: int, custom: bool) -> None:
         circuit = QuantumCircuit(n)
         circuit.append(gate, range(n))
 
-    output = compiler.compile(load(circuit))
+    output = (native_compiler if declared else compiler).compile(load(circuit))
     for qubit in range(n):
         assert output.count(f"1.57080 0.00000 3.14159 atom{qubit}\n") == 1
+
+
+@pytest.mark.parametrize("phi", [-pi / 2, pi / 2], ids=["v", "vdg"])
+def test_wrapped_rotation(phi: float, native_compiler: RoutingAwareCompiler) -> None:
+    """Check the direction of a wrapped square root of X against its input unitary."""
+    rotation = QuantumCircuit(1)
+    rotation.u(pi / 2, phi, -phi, 0)
+    circuit = QuantumCircuit(2)
+    circuit.append(rotation.to_gate(), [0])
+    output = native_compiler.compile(load(circuit))
+    _, gate, theta, angle, lam, target = output.splitlines()[-1].split()
+    assert (gate, target) == ("u", "atom0")
+    emitted = UGate(float(theta), float(angle), float(lam))
+    assert Operator(emitted).equiv(Operator(rotation), atol=1e-5)
 
 
 def test_exported_gate_zones() -> None:

@@ -357,32 +357,6 @@ TEST_F(CodeGeneratorGenerateTest, XGate) {
       "atom (0.000, 0.000) atom0\n"
       "@+ u 3.14159 0.00000 3.14159 atom0\n");
 }
-TEST_F(CodeGeneratorGenerateTest, VGate) {
-  const auto& slm = *architecture.storageZones.front();
-  EXPECT_EQ(
-      codeGenerator
-          .generate(makeSingleOpLayer<qc::StandardOperation>(0U, qc::V),
-                    std::vector<std::vector<std::tuple<
-                        std::reference_wrapper<const SLM>, size_t, size_t>>>{
-                        {{slm, 0, 0}}},
-                    std::vector<std::vector<std::vector<qc::Qubit>>>{})
-          .toString(),
-      "atom (0.000, 0.000) atom0\n"
-      "@+ u -1.57080 -1.57080 1.57080 atom0\n");
-}
-TEST_F(CodeGeneratorGenerateTest, VdgGate) {
-  const auto& slm = *architecture.storageZones.front();
-  EXPECT_EQ(
-      codeGenerator
-          .generate(makeSingleOpLayer<qc::StandardOperation>(0U, qc::Vdg),
-                    std::vector<std::vector<std::tuple<
-                        std::reference_wrapper<const SLM>, size_t, size_t>>>{
-                        {{slm, 0, 0}}},
-                    std::vector<std::vector<std::vector<qc::Qubit>>>{})
-          .toString(),
-      "atom (0.000, 0.000) atom0\n"
-      "@+ u -1.57080 1.57080 -1.57080 atom0\n");
-}
 TEST_F(CodeGeneratorGenerateTest, SXGate) {
   const auto& slm = *architecture.storageZones.front();
   EXPECT_EQ(
