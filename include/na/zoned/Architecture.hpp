@@ -44,6 +44,11 @@ struct AOD {
   [[nodiscard]] static auto fromJSON(nlohmann::json aodSpec) -> AOD;
 };
 
+struct SLM;
+/// An element of type Site identifies a concrete site in an SLM array.
+using Site =
+    std::tuple<std::reference_wrapper<const SLM>, std::size_t, std::size_t>;
+
 /// A 2D-array of SLM traps.
 struct SLM {
   std::size_t id = 0; ///< SLM identifier from the architecture specification.
@@ -64,6 +69,8 @@ struct SLM {
   SLM() = default;
   /// Creates an SLM array from a JSON specification.
   [[nodiscard]] static auto fromJSON(const nlohmann::json& slmSpec) -> SLM;
+  /// Return the site on this array closest to the physical coordinates.
+  [[nodiscard]] auto nearestSite(size_t x, size_t y) const -> Site;
   /// @return true if the SLM is part of an entanglement zone.
   [[nodiscard]] auto isEntanglement() const -> bool {
     return entanglementZone_ != nullptr;
@@ -82,9 +89,6 @@ struct SiteAddress {
   std::size_t row;
   std::size_t column;
 };
-/// An element of type Site identifies a concrete site in an SLM array.
-using Site =
-    std::tuple<std::reference_wrapper<const SLM>, std::size_t, std::size_t>;
 /// Storage or entanglement site for each qubit, indexed by qubit number.
 using Placement = std::vector<Site>;
 /**

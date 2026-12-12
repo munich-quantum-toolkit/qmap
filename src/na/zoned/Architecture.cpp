@@ -125,6 +125,16 @@ auto SLM::fromJSON(const nlohmann::json& slmSpec) -> SLM {
   return slm;
 }
 
+auto SLM::nearestSite(const size_t x, const size_t y) const -> Site {
+  const auto index = [](size_t position, size_t origin, size_t pitch,
+                        size_t count) {
+    const auto offset = position - std::min(position, origin);
+    return std::min(count - 1, (offset + pitch / 2) / pitch);
+  };
+  return {*this, index(y, location.second, siteSeparation.second, nRows),
+          index(x, location.first, siteSeparation.first, nCols)};
+}
+
 auto SLM::operator==(const SLM& other) const -> bool {
   if (&other == this) {
     return true;
@@ -701,13 +711,14 @@ auto Architecture::findNearestEntanglementSLM(const size_t x, const size_t y,
         minimalXDistance += 2 * (std::min(x, otherX) - maxX);
       }
       std::size_t minimalYDistance = (y > otherY ? y - otherY : otherY - y);
-      if (y < entangleSLM.location.second) {
+      if (y < entangleSLM.location.second &&
+          otherY < entangleSLM.location.second) {
         minimalYDistance +=
             2 * (entangleSLM.location.second - std::max(y, otherY));
       } else if (const auto maxY = entangleSLM.location.second +
                                    ((entangleSLM.nRows - 1) *
                                     entangleSLM.siteSeparation.second);
-                 y > maxY) {
+                 y > maxY && otherY > maxY) {
         minimalYDistance += 2 * (std::min(y, otherY) - maxY);
       }
       const auto minimalDistance =
@@ -729,49 +740,14 @@ auto Architecture::preprocessing() -> void {
   entanglementToNearestStorageSite.clear();
   for (const auto& slms : entanglementZones) {
     for (const auto& slm : *slms) {
-      entanglementToNearestStorageSite.emplace(
-          slm,
-          std::vector<std::vector<std::tuple<std::reference_wrapper<const SLM>,
-                                             std::size_t, std::size_t>>>{});
-      entanglementToNearestStorageSite.at(slm).reserve(slm.nRows);
-      for (std::size_t row = 0; row < slm.nRows; ++row) {
-        entanglementToNearestStorageSite.at(slm).emplace_back();
-        entanglementToNearestStorageSite.at(slm).back().reserve(slm.nCols);
-        for (std::size_t col = 0; col < slm.nCols; ++col) {
-          const auto& [x, y] = exactSLMLocation(slm, row, col);
-          //===------------------------------------------------------------===//
-          // In the first step, find the nearest storage SLM (not the specific
-          // site in the storage SLM yet)
-          //===------------------------------------------------------------===//
-          const auto& nearestStorageSLM = findNearestStorageSLM(x, y);
-          //===------------------------------------------------------------===//
-          // In the second step, find the specific site in the determined
-          // storage SLM
-          //===------------------------------------------------------------===//
-          std::size_t storageCol = 0;
-          if (const auto maxX = nearestStorageSLM.location.first +
-                                ((nearestStorageSLM.nCols - 1) *
-                                 nearestStorageSLM.siteSeparation.first);
-              x > maxX) {
-            storageCol = nearestStorageSLM.nCols - 1;
-          } else if (x >= nearestStorageSLM.location.first) {
-            storageCol = (x - nearestStorageSLM.location.first +
-                          (nearestStorageSLM.siteSeparation.first / 2)) /
-                         nearestStorageSLM.siteSeparation.first;
-          }
-          std::size_t storageRow = 0;
-          if (const auto maxY = nearestStorageSLM.location.second +
-                                ((nearestStorageSLM.nRows - 1) *
-                                 nearestStorageSLM.siteSeparation.second);
-              y > maxY) {
-            storageRow = nearestStorageSLM.nRows - 1;
-          } else if (y >= nearestStorageSLM.location.second) {
-            storageRow = (y - nearestStorageSLM.location.second +
-                          (nearestStorageSLM.siteSeparation.second / 2)) /
-                         nearestStorageSLM.siteSeparation.second;
-          }
-          entanglementToNearestStorageSite.at(slm).back().emplace_back(
-              nearestStorageSLM, storageRow, storageCol);
+      auto& rows = entanglementToNearestStorageSite[slm];
+      rows.reserve(slm.nRows);
+      for (size_t row = 0; row < slm.nRows; ++row) {
+        auto& sites = rows.emplace_back();
+        sites.reserve(slm.nCols);
+        for (size_t col = 0; col < slm.nCols; ++col) {
+          const auto [x, y] = exactSLMLocation(slm, row, col);
+          sites.push_back(findNearestStorageSLM(x, y).nearestSite(x, y));
         }
       }
     }
@@ -781,85 +757,34 @@ auto Architecture::preprocessing() -> void {
   //===--------------------------------------------------------------------===//
   storageToNearestEntanglementSite.clear();
   for (const auto& slm : storageZones) {
-    storageToNearestEntanglementSite.emplace(
-        *slm,
-        std::vector<std::vector<std::unordered_map<
-            std::reference_wrapper<const SLM>,
-            std::vector<std::vector<std::tuple<
-                std::reference_wrapper<const SLM>, size_t, size_t>>>>>>{});
-    storageToNearestEntanglementSite.at(*slm).reserve(slm->nRows);
-    for (std::size_t row = 0; row < slm->nRows; ++row) {
-      storageToNearestEntanglementSite.at(*slm).emplace_back();
-      storageToNearestEntanglementSite.at(*slm).back().reserve(slm->nCols);
-      for (std::size_t col = 0; col < slm->nCols; ++col) {
-        const auto& [x, y] = exactSLMLocation(*slm, row, col);
-        auto& storageToNearestEntanglementSiteForThisSite =
-            storageToNearestEntanglementSite.at(*slm).back().emplace_back();
+    auto& rows = storageToNearestEntanglementSite[*slm];
+    rows.reserve(slm->nRows);
+    for (size_t row = 0; row < slm->nRows; ++row) {
+      auto& sites = rows.emplace_back();
+      sites.reserve(slm->nCols);
+      for (size_t col = 0; col < slm->nCols; ++col) {
+        const auto [x, y] = exactSLMLocation(*slm, row, col);
+        auto& partners = sites.emplace_back();
+        // nearestEntanglementSite looks up each unordered pair in this order.
         for (const auto& otherSLM : storageZones) {
           if (otherSLM < slm) {
             continue;
           }
-          storageToNearestEntanglementSiteForThisSite.emplace(
-              *otherSLM,
-              std::vector<
-                  std::vector<std::tuple<std::reference_wrapper<const SLM>,
-                                         std::size_t, std::size_t>>>{});
-          storageToNearestEntanglementSiteForThisSite.at(*otherSLM).reserve(
-              slm == otherSLM ? otherSLM->nRows - row : otherSLM->nRows);
-          for (std::size_t otherRow = (slm == otherSLM ? row : 0);
-               otherRow < otherSLM->nRows; ++otherRow) {
-            storageToNearestEntanglementSiteForThisSite[*otherSLM]
-                .emplace_back();
-            storageToNearestEntanglementSiteForThisSite[*otherSLM]
-                .back()
-                .reserve(slm == otherSLM && row == otherRow
-                             ? otherSLM->nCols - col
-                             : otherSLM->nCols);
-            for (std::size_t otherCol =
-                     (slm == otherSLM && row == otherRow ? col : 0);
-                 otherCol < otherSLM->nCols; ++otherCol) {
-              const auto& [otherX, otherY] =
+          auto& otherRows = partners[*otherSLM];
+          const auto firstRow = slm == otherSLM ? row : 0;
+          otherRows.reserve(otherSLM->nRows - firstRow);
+          for (size_t otherRow = firstRow; otherRow < otherSLM->nRows;
+               ++otherRow) {
+            auto& otherSites = otherRows.emplace_back();
+            const auto firstCol = slm == otherSLM && row == otherRow ? col : 0;
+            otherSites.reserve(otherSLM->nCols - firstCol);
+            for (size_t otherCol = firstCol; otherCol < otherSLM->nCols;
+                 ++otherCol) {
+              const auto [otherX, otherY] =
                   exactSLMLocation(*otherSLM, otherRow, otherCol);
-              //===------------------------------------------------------------===//
-              // In the first step, find the nearest storage SLM (not the
-              // specific site in the storage SLM yet)
-              //===------------------------------------------------------------===//
-              const auto& nearestEntanglementSLM =
+              const auto& nearest =
                   findNearestEntanglementSLM(x, y, otherX, otherY);
-              //===------------------------------------------------------------===//
-              // In the second step, find the specific site in the determined
-              // storage SLM
-              //===------------------------------------------------------------===//
-              std::size_t entangleCol = 0;
-              if (const auto maxX =
-                      nearestEntanglementSLM.location.first +
-                      ((nearestEntanglementSLM.nCols - 1) *
-                       nearestEntanglementSLM.siteSeparation.first);
-                  x > maxX) {
-                entangleCol = nearestEntanglementSLM.nCols - 1;
-              } else if (x >= nearestEntanglementSLM.location.first) {
-                entangleCol =
-                    (x - nearestEntanglementSLM.location.first +
-                     (nearestEntanglementSLM.siteSeparation.first / 2)) /
-                    nearestEntanglementSLM.siteSeparation.first;
-              }
-              std::size_t entangleRow = 0;
-              if (const auto maxY =
-                      nearestEntanglementSLM.location.second +
-                      ((nearestEntanglementSLM.nRows - 1) *
-                       nearestEntanglementSLM.siteSeparation.second);
-                  y > maxY) {
-                entangleRow = nearestEntanglementSLM.nRows - 1;
-              } else if (y >= nearestEntanglementSLM.location.second) {
-                entangleRow =
-                    (y - nearestEntanglementSLM.location.second +
-                     (nearestEntanglementSLM.siteSeparation.second / 2)) /
-                    nearestEntanglementSLM.siteSeparation.second;
-              }
-              storageToNearestEntanglementSiteForThisSite.at(*otherSLM)
-                  .back()
-                  .emplace_back(nearestEntanglementSLM, entangleRow,
-                                entangleCol);
+              otherSites.push_back(nearest.nearestSite(x, y));
             }
           }
         }
