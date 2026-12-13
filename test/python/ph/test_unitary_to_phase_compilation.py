@@ -8,15 +8,28 @@
 
 """Tests for unitary_to_phase_compilation.optimize_unitary_subcircuit_parameters."""
 
+from typing import TYPE_CHECKING, cast
+
 import pytest
 
 torch = pytest.importorskip("torch")
 
+from mqt.qmap.ph.graph import construct_graph
+from mqt.qmap.ph.routing import MaskState, get_best_route, infer_input_and_output_ports, route_to_movement_mask
+from mqt.qmap.ph.routing_to_phases import (
+    apply_routing_transform,
+    initial_free_routing_phases,
+    precompute_routing_transform,
+)
+from mqt.qmap.ph.subcircuit_compilation import OptimizationConfig
 from mqt.qmap.ph.unitary_to_phase_compilation import (
     build_unitary_selected_columns_from_components,
     fidelity_loss,
     optimize_unitary_subcircuit_parameters,
 )
+
+if TYPE_CHECKING:
+    from mqt.qmap.ph.routing_to_phases import RoutingPhases
 
 
 def _reference_unitary(bs: torch.Tensor, phases: torch.Tensor, exclude_corners: bool) -> torch.Tensor:
@@ -126,3 +139,98 @@ class TestMaxIterationsContract:
         """The returned best loss is non-increasing in the step budget."""
         losses = [self._run(mi).best_loss for mi in (0, 1, 2, 3)]
         assert losses == sorted(losses, reverse=True)
+
+
+def _routed_problem(num_modes: int, target_dim: int, seed: int):
+    """Route a random target on a random non-ideal chip and return the optimizer inputs."""
+    generator = torch.Generator().manual_seed(seed)
+    bs = 0.5 + 0.08 * (torch.rand(num_modes * (num_modes - 1), generator=generator, dtype=torch.float64) - 0.5)
+    t_in = (0.7 + 0.3 * torch.rand(num_modes, generator=generator, dtype=torch.float64)).tolist()
+    t_out = (0.7 + 0.3 * torch.rand(num_modes, generator=generator, dtype=torch.float64)).tolist()
+    routing_graph = construct_graph(num_modes, target_dim, t_in, t_out, bs.tolist())
+    route, _ = get_best_route(routing_graph.graph, routing_graph.layers)
+    inputs, outputs = infer_input_and_output_ports(route, target_dim)
+    return bs, route_to_movement_mask(route, num_modes, target_dim), inputs, outputs
+
+
+@pytest.mark.parametrize(("num_modes", "target_dim", "seed"), [(6, 2, 0), (12, 4, 5), (12, 6, 1), (16, 8, 2)])
+@pytest.mark.parametrize("exclude_corners", [False, True])
+def test_zone_restricted_optimization_matches_full_chip(
+    num_modes: int, target_dim: int, seed: int, exclude_corners: bool
+) -> None:
+    """The restricted evaluation changes only the cost, not the optimized phases or loss."""
+    bs, mask, inputs, outputs = _routed_problem(num_modes, target_dim, seed)
+    target = torch.linalg.qr(torch.randn(target_dim, target_dim, dtype=torch.complex128))[0]
+    results = []
+    for restrict in (False, True):
+        torch.manual_seed(0)
+        results.append(
+            optimize_unitary_subcircuit_parameters(
+                target,
+                bs,
+                movement_mask=mask,
+                lr=0.05,
+                active_cols=inputs,
+                active_cols_target=list(range(0, target_dim, 2)),
+                output_rows=outputs,
+                max_iterations=50,
+                exclude_edge_phase_shifters=exclude_corners,
+                routing_phases="fixed",
+                restrict_to_computation_zone=restrict,
+            )
+        )
+    full, zone = results
+    assert zone.best_loss == pytest.approx(full.best_loss, abs=1e-12)
+    torch.testing.assert_close(zone.phase_shifter_params, full.phase_shifter_params, rtol=0, atol=1e-9)
+
+
+@pytest.mark.parametrize(("num_modes", "target_dim"), [(8, 4), (12, 2), (12, 6), (24, 4)])
+@pytest.mark.parametrize("seed", [0, 1])
+def test_free_routing_phases_start_on_the_route(num_modes: int, target_dim: int, seed: int) -> None:
+    """With "free", the optimization starts exactly where "common" starts, but every phase is trainable."""
+    _, mask, _, _ = _routed_problem(num_modes, target_dim, seed)
+    raw = 2 * torch.pi * torch.rand(num_modes, num_modes, dtype=torch.float64)
+    common = apply_routing_transform(raw, precompute_routing_transform(mask, "common"))
+    free_transform = precompute_routing_transform(mask, "free")
+    free = apply_routing_transform(initial_free_routing_phases(raw, mask), free_transform)
+    torch.testing.assert_close(free, common, rtol=0, atol=1e-14)
+
+    assert bool(free_transform.use_raw.all())
+    leaf = initial_free_routing_phases(raw, mask).requires_grad_(True)
+    phases = apply_routing_transform(leaf, free_transform)
+    (grad,) = torch.autograd.grad(phases[mask != MaskState.MZI].sum(), leaf)
+    assert bool((grad[mask != MaskState.MZI] == 1).all())
+
+
+def test_free_routing_phases_initial_loss_matches_common() -> None:
+    """Without a step, "free" and "common" return the same loss and phases from the same seed."""
+    bs, mask, inputs, outputs = _routed_problem(12, 4, seed=3)
+    target = torch.linalg.qr(torch.randn(4, 4, dtype=torch.complex128))[0]
+    results = {}
+    for mode in ("common", "free"):
+        torch.manual_seed(0)
+        results[mode] = optimize_unitary_subcircuit_parameters(
+            target,
+            bs,
+            movement_mask=mask,
+            active_cols=inputs,
+            active_cols_target=[0, 2],
+            output_rows=outputs,
+            max_iterations=0,
+            routing_phases=mode,
+        )
+    assert results["free"].best_loss == pytest.approx(results["common"].best_loss, abs=1e-14)
+    torch.testing.assert_close(
+        results["free"].phase_shifter_params, results["common"].phase_shifter_params, rtol=0, atol=1e-12
+    )
+
+
+def test_unknown_routing_phases_rejected() -> None:
+    """An unknown mode fails early instead of silently fixing or freeing the routing phases."""
+    _, mask, _, _ = _routed_problem(8, 2, seed=0)
+    # Callers without type checking can pass any string, so the mode is also checked at runtime.
+    unknown = cast("RoutingPhases", "full")
+    with pytest.raises(ValueError, match="routing_phases"):
+        precompute_routing_transform(mask, unknown)
+    with pytest.raises(ValueError, match="routing_phases"):
+        OptimizationConfig(routing_phases=unknown)

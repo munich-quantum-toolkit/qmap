@@ -11,11 +11,21 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
 import torch
 
 from .mesh import mzi_top_modes
 from .routing import MaskState
+
+RoutingPhases = Literal["fixed", "common", "free"]
+"""How the phases of the MZIs outside the computation zone are treated.
+
+``"fixed"``: both phases stay at their BAR/CROSS values, as on hardware.
+``"common"``: BAR/CROSS fixes the difference of the two phases, their common phase is trainable.
+``"free"``: both phases are trainable and only start at their BAR/CROSS values.
+"""
+ROUTING_PHASES: tuple[str, ...] = ("fixed", "common", "free")
 
 
 @dataclass(frozen=True)
@@ -35,22 +45,33 @@ class RoutingTransform:
 
 def precompute_routing_transform(
     movement_mask: torch.Tensor,
-    optimize_routing_parameters: bool = False,
+    routing_phases: RoutingPhases = "fixed",
 ) -> RoutingTransform:
     """Precompute phase sources and offsets from the mesh and routing states.
 
     A bar pair has phases differing by pi; a cross pair has equal phases.
-    Routing pairs share one trainable phase when optimization is enabled.
-    Virtual phase shifters use the raw phase of their active mode. Compute
-    cells remain independent. Mixed pairs take the higher MaskState code.
+    With ``"common"``, routing pairs share one trainable phase. Virtual phase
+    shifters use the raw phase of their active mode. Compute cells remain
+    independent. Mixed pairs take the higher MaskState code.
+
+    With ``"free"``, every cell uses its own raw phase plus the BAR/CROSS
+    offset, so all phases outside the computation zone are trainable. The
+    routing states then only enter through the offsets and the initialization
+    (see :func:`initial_free_routing_phases`).
 
     Args:
         movement_mask: Integer grid of routing states, indexed by mode and layer.
-        optimize_routing_parameters: Whether routing pairs have a trainable phase.
+        routing_phases: Treatment of the phases outside the computation zone.
 
     Returns:
         Phase sources, offsets, and selectors to reuse during optimization.
+
+    Raises:
+        ValueError: If ``routing_phases`` is not one of :data:`ROUTING_PHASES`.
     """
+    if routing_phases not in ROUTING_PHASES:
+        msg = f"routing_phases must be one of {ROUTING_PHASES}, got {routing_phases!r}."
+        raise ValueError(msg)
     num_modes, num_layers = movement_mask.shape
     device = movement_mask.device
     mode_col = torch.arange(num_modes, device=device).view(num_modes, 1)
@@ -69,15 +90,22 @@ def precompute_routing_transform(
     top_only = is_pair & (pair_state == MaskState.TOP_ONLY)
     bot_only = is_pair & (pair_state == MaskState.BOT_ONLY)
 
+    offset = torch.zeros_like(movement_mask, dtype=torch.float64)
+    offset[(is_bot & (bar | top_only)) | (is_top & bot_only)] = torch.pi
+    if routing_phases == "free":
+        return RoutingTransform(
+            source_mode=mode_col.expand(num_modes, num_layers).clone(),
+            offset=offset,
+            use_raw=torch.ones_like(is_pair),
+        )
+
     derived = (is_bot & top_only) | (is_top & bot_only)
     fixed = ~is_pair & ((movement_mask == MaskState.BAR) | (movement_mask == MaskState.CROSS))
-    if optimize_routing_parameters:
+    if routing_phases == "common":
         derived |= is_bot & (bar | cross)
     else:
         fixed |= bar | cross
 
-    offset = torch.zeros_like(movement_mask, dtype=torch.float64)
-    offset[(is_bot & (bar | top_only)) | (is_top & bot_only)] = torch.pi
     return RoutingTransform(
         source_mode=torch.where(derived, partner_mode, mode_col),
         offset=offset,
@@ -98,6 +126,27 @@ def apply_routing_transform(raw_params: torch.Tensor, transform: RoutingTransfor
     """
     source = torch.gather(raw_params, 0, transform.source_mode)
     return torch.where(transform.use_raw, source, 0.0) + transform.offset.to(raw_params.dtype)
+
+
+def initial_free_routing_phases(raw_params: torch.Tensor, movement_mask: torch.Tensor) -> torch.Tensor:
+    """Initialize the raw phases of ``"free"`` such that the optimization starts on the route.
+
+    The effective phases at the start equal those of ``"common"`` for the same
+    raw phases: every routing MZI is in its BAR or CROSS state with a random
+    common phase, and the remaining phase shifters outside the computation
+    zone start at zero. Only from there on, the optimizer may also change the
+    difference of the two phases, i.e., the splitting of the MZI.
+
+    Args:
+        raw_params: Randomly initialized phase grid.
+        movement_mask: Integer grid of routing states, indexed by mode and layer.
+
+    Returns:
+        Raw phase grid for the ``"free"`` transform.
+    """
+    common = precompute_routing_transform(movement_mask, "common")
+    start = apply_routing_transform(raw_params, common)
+    return start - common.offset.to(raw_params.dtype)
 
 
 def reshape_flattened_params_to_grid(

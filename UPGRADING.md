@@ -83,6 +83,18 @@ This release removes the attribute for querying the version of the Python
 package, `mqt.qmap.__version__`. Use `importlib.metadata.version("mqt-qmap")` to
 query the installed version.
 
+### Photonic subcircuit compiler
+
+`OptimizationConfig.routing_phases` replaces the boolean
+`optimize_routing_parameters`. The new field takes `"fixed"`, `"common"`, or
+`"free"` and sets how the optimizer treats the phases of the MZIs outside the
+computation zone. The default changes from training the common phase of the
+routing MZIs to `"fixed"`, which keeps them at their BAR or CROSS values as on
+hardware. Use `routing_phases="common"` for the former default and
+`routing_phases="fixed"` for `optimize_routing_parameters=False`. With
+`"fixed"`, each optimizer step only recomputes the computation zone. The
+`CompilationResult` now also contains the `route` through the routing graph.
+
 ### Photonic subcircuit compiler evaluation
 
 This release removes the paper evaluation of the photonic subcircuit compiler

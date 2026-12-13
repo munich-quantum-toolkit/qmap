@@ -203,6 +203,7 @@ read out. The router chose these to minimize photon loss.
 | `output_ports` | the `target_dim` physical modes of the computation zone, where the output is measured                                      |
 | `loss`         | final fidelity loss of the optimization (see below)                                                                        |
 | `compute_time` | wall-clock seconds for routing + optimization                                                                              |
+| `route`        | cheapest route through the routing graph, as a list of node indices                                                        |
 
 ### Fidelity loss
 
@@ -227,17 +228,30 @@ config = OptimizationConfig(
     threshold=1e-6,                   # Stop when fidelity loss drops below this
     max_iterations=10000,             # Hard iteration cap
     exclude_edge_phase_shifters=False, # Exclude the two corner phase shifters
-    optimize_routing_parameters=True, # Allow routing MZIs one free parameter
+    routing_phases="fixed",           # Keep the routing MZIs at BAR or CROSS
 )
 ```
 
-| Parameter                     | Default | Effect                                                                           |
-| ----------------------------- | ------- | -------------------------------------------------------------------------------- |
-| `lr`                          | `0.05`  | Initial Adam learning rate; a scheduler halves it on plateau                     |
-| `threshold`                   | `1e-6`  | Early exit once fidelity loss falls below this value                             |
-| `max_iterations`              | `10000` | Maximum gradient steps; zero evaluates only the initial state                    |
-| `exclude_edge_phase_shifters` | `False` | Drop the phase shifters at the two chip corners (reduces parameter count by 2)   |
-| `optimize_routing_parameters` | `True`  | Give each routing MZI one free parameter to compensate small reflectivity errors |
+| Parameter                     | Default   | Effect                                                                         |
+| ----------------------------- | --------- | ------------------------------------------------------------------------------ |
+| `lr`                          | `0.05`    | Initial Adam learning rate; a scheduler halves it on plateau                   |
+| `threshold`                   | `1e-6`    | Early exit once fidelity loss falls below this value                           |
+| `max_iterations`              | `10000`   | Maximum gradient steps; zero evaluates only the initial state                  |
+| `exclude_edge_phase_shifters` | `False`   | Drop the phase shifters at the two chip corners (reduces parameter count by 2) |
+| `routing_phases`              | `"fixed"` | Treatment of the phases of all MZIs outside the computation zone (see below)   |
+
+`routing_phases` takes one of three values:
+
+- `"fixed"` keeps both phases of every MZI outside the computation zone at their
+  BAR or CROSS values, as on hardware. Only the phase shifters in the
+  computation zone are optimized. The fixed part of the chip is propagated once,
+  so the cost of each optimizer step does not grow with `chip_dim`.
+- `"common"` also trains the common phase of each MZI outside the computation
+  zone. The difference of its two phases stays at the BAR or CROSS value.
+- `"free"` trains both phases of every MZI outside the computation zone,
+  starting from the BAR or CROSS values of the route. The optimizer can then use
+  the whole chip to compensate beam-splitter errors along the route, but it
+  drives every phase shifter.
 
 In practice, 300–500 iterations are sufficient for `chip_dim = 8` and
 `target_dim = 4` with a good initial learning rate. For larger chips or noisier

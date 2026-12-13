@@ -16,6 +16,7 @@ torch = pytest.importorskip("torch")
 
 from mqt.qmap.ph.routing import MaskState
 from mqt.qmap.ph.routing_to_phases import (
+    RoutingPhases,
     apply_routing_transform,
     precompute_routing_transform,
     reshape_flattened_params_to_grid,
@@ -65,25 +66,35 @@ class TestReshapeFlattenedParamsToGrid:
 
 
 @pytest.mark.parametrize("state", list(MaskState))
-@pytest.mark.parametrize("optimize_routing", [False, True])
-def test_routing_constraints_and_gradients(state: MaskState, optimize_routing: bool) -> None:
+@pytest.mark.parametrize("routing_phases", ["fixed", "common", "free"])
+def test_routing_constraints_and_gradients(state: MaskState, routing_phases: RoutingPhases) -> None:
     """Routing phases and their derivatives follow the physical pair constraints."""
     mask = torch.full((4, 4), state, dtype=torch.int)
-    transform = precompute_routing_transform(mask, optimize_routing)
+    transform = precompute_routing_transform(mask, routing_phases)
+    common = routing_phases == "common"
     weights = torch.arange(16, dtype=torch.float64).reshape(4, 4)
     for values in (torch.zeros((4, 4), dtype=torch.float64), weights / 10):
         raw = values.clone().requires_grad_(True)
         expected = raw.clone()
         for layer in range(4):
+            if routing_phases == "free":
+                # Every phase is its own parameter; BAR/CROSS only set the offset of the starting point.
+                for top in range(layer % 2, 3, 2):
+                    bottom = top + 1
+                    if state in {MaskState.BAR, MaskState.TOP_ONLY}:
+                        expected[bottom, layer] = raw[bottom, layer] + math.pi
+                    elif state == MaskState.BOT_ONLY:
+                        expected[top, layer] = raw[top, layer] + math.pi
+                continue
             if layer % 2 and state in {MaskState.BAR, MaskState.CROSS}:
                 expected[0, layer] = expected[-1, layer] = 0
             for top in range(layer % 2, 3, 2):
                 bottom = top + 1
                 if state == MaskState.BAR:
-                    expected[top, layer] = raw[top, layer] if optimize_routing else 0.0
-                    expected[bottom, layer] = (raw[top, layer] if optimize_routing else 0.0) + math.pi
+                    expected[top, layer] = raw[top, layer] if common else 0.0
+                    expected[bottom, layer] = (raw[top, layer] if common else 0.0) + math.pi
                 elif state == MaskState.CROSS:
-                    expected[top, layer] = expected[bottom, layer] = raw[top, layer] if optimize_routing else 0.0
+                    expected[top, layer] = expected[bottom, layer] = raw[top, layer] if common else 0.0
                 elif state == MaskState.TOP_ONLY:
                     expected[bottom, layer] = raw[top, layer] + math.pi
                 elif state == MaskState.BOT_ONLY:

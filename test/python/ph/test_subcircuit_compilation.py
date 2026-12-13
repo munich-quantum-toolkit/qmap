@@ -9,11 +9,12 @@
 """End-to-end tests for the public compiler entry point ``compile_subcircuit``.
 
 These exercise the full routing + phase-optimization pipeline through the public
-API using only ``torch``, so they run in CI. What is checked here is the
-compiler's *logic*: that it converges on ideal hardware (the returned phases
-realize the target unitary, i.e. the fidelity loss is ~0), that its routing
-decision is correct (observable in the returned ports), and that it is
-deterministic.
+API using only ``torch`` (no Perceval / evaluation dependencies), so they run in
+CI. What is checked here is the compiler's *logic*: that it converges on ideal
+hardware (the returned phases realize the target unitary, i.e. the fidelity loss
+is ~0), that its routing decision is correct (observable in the returned ports),
+and that it is deterministic. The *physical* photon-loss / coincidence-rate
+behavior, which needs the Perceval simulator, is tested in ``eval/ph/tests``.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
+from mqt.qmap.ph.routing import infer_input_and_output_ports
 from mqt.qmap.ph.subcircuit_compilation import CompilationResult, OptimizationConfig, compile_subcircuit
 from mqt.qmap.ph.unitary_to_phase_compilation import build_unitary_selected_columns_from_components, fidelity_loss
 
@@ -244,6 +246,7 @@ def test_output_ports_follow_extreme_routing(extreme_routing_chip) -> None:
 
     assert result.input_ports == [0, 2]
     assert result.output_ports == [2, 3, 4, 5]
+    assert infer_input_and_output_ports(result.route, chip.target_dim) == (result.input_ports, result.output_ports)
 
 
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])

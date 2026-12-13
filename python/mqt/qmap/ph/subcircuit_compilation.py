@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import math
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import torch
 
@@ -22,6 +22,7 @@ from .routing import (
     infer_input_and_output_ports,
     route_to_movement_mask,
 )
+from .routing_to_phases import ROUTING_PHASES, RoutingPhases
 from .unitary_to_phase_compilation import optimize_unitary_subcircuit_parameters
 
 
@@ -36,15 +37,24 @@ class OptimizationConfig:
         max_iterations: Maximum gradient steps.
         exclude_edge_phase_shifters: If ``True``, the two edge phase
             shifters are excluded from the parameter set.
-        optimize_routing_parameters: If ``True``, routing MZI cells
-            contribute a single trainable degree of freedom.
+        routing_phases: Treatment of the phases of all MZIs outside the
+            computation zone. ``"fixed"`` (default) keeps them at their
+            BAR/CROSS values, as on hardware. ``"common"`` additionally trains
+            the common phase of each of these MZIs. ``"free"`` trains both of
+            their phases, starting from the BAR/CROSS values of the route.
     """
 
     lr: float = 0.05
     threshold: float = 1e-6
     max_iterations: int = 10000
     exclude_edge_phase_shifters: bool = False
-    optimize_routing_parameters: bool = True
+    routing_phases: RoutingPhases = "fixed"
+
+    def __post_init__(self) -> None:
+        """Validate the routing-phase mode."""
+        if self.routing_phases not in ROUTING_PHASES:
+            msg = f"routing_phases must be one of {ROUTING_PHASES}, got {self.routing_phases!r}."
+            raise ValueError(msg)
 
 
 @dataclass
@@ -67,6 +77,8 @@ class CompilationResult:
             output photons are measured, length ``target_dim``.
         loss: Fidelity loss of the returned phases.
         compute_time: Elapsed seconds for routing and phase optimization.
+        route: Cheapest route through the routing graph as returned by
+            :func:`get_best_route`.
     """
 
     phases: list[float]
@@ -74,6 +86,7 @@ class CompilationResult:
     output_ports: list[int]
     loss: float
     compute_time: float
+    route: list[int] = field(default_factory=list)
 
 
 def _validate_compile_inputs(
@@ -227,7 +240,7 @@ def compile_subcircuit(
         output_rows=output_ports,
         max_iterations=config.max_iterations,
         exclude_edge_phase_shifters=config.exclude_edge_phase_shifters,
-        optimize_routing_parameters=config.optimize_routing_parameters,
+        routing_phases=config.routing_phases,
     )
     return CompilationResult(
         phases=result.phase_shifter_params.t().flatten().tolist(),
@@ -235,4 +248,5 @@ def compile_subcircuit(
         output_ports=output_ports,
         loss=result.best_loss,
         compute_time=time.perf_counter() - start,
+        route=[int(node) for node in route],
     )

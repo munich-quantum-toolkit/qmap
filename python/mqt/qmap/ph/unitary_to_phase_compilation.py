@@ -16,7 +16,13 @@ from dataclasses import dataclass
 import torch
 
 from .mesh import mzi_top_modes
-from .routing_to_phases import apply_routing_transform, precompute_routing_transform, reshape_flattened_params_to_grid
+from .routing_to_phases import (
+    RoutingPhases,
+    apply_routing_transform,
+    initial_free_routing_phases,
+    precompute_routing_transform,
+    reshape_flattened_params_to_grid,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +89,113 @@ def build_unitary_selected_columns_from_components(
     return u
 
 
+def _propagate_window(
+    u: torch.Tensor,
+    splitters: torch.Tensor,
+    phases: torch.Tensor,
+    num_modes: int,
+    layers: range,
+    lo: int,
+    hi: int,
+) -> torch.Tensor:
+    """Propagate state vectors on the modes ``lo .. hi - 1`` through the given layers.
+
+    MZIs that straddle the window edge are cut, so the window edge modes only
+    pick up their phase. Rows close to the edge are therefore wrong after the
+    propagation, by at most one mode per layer.
+
+    Args:
+        u: State vectors of shape ``(hi - lo, num_columns)``.
+        splitters: Beam-splitter matrices of shape ``(num_mzis, 2, 2, 2)``.
+        phases: Phase factors ``exp(i phi)`` of shape ``(num_modes, num_modes)``.
+        num_modes: Number of spatial modes on the chip.
+        layers: Physical layers to apply, in order.
+        lo: First mode of the window; must be even to keep the MZI pairing.
+        hi: End of the window (exclusive).
+
+    Returns:
+        The propagated state vectors.
+    """
+    mzi_offset = sum(len(mzi_top_modes(num_modes, layer)) for layer in range(layers.start))
+    for layer in layers:
+        tops = mzi_top_modes(num_modes, layer)
+        first = max(tops.start, lo + (tops.start - lo) % 2)
+        count = max(0, (min(tops.stop, hi - 1) - first + 1) // 2)
+        start, stop = first - lo, first - lo + 2 * count
+        first_mzi = mzi_offset + (first - tops.start) // 2
+        layer_splitters = splitters[first_mzi : first_mzi + count]
+        paired = u[start:stop].reshape(count, 2, u.shape[1])
+        paired = layer_splitters[:, 0] @ paired
+        paired = phases[first : first + 2 * count, layer].reshape(-1, 2, 1) * paired
+        paired = layer_splitters[:, 1] @ paired
+        u = torch.cat((
+            phases[lo:first, layer, None] * u[:start],
+            paired.flatten(0, 1),
+            phases[first + 2 * count : hi, layer, None] * u[stop:],
+        ))
+        mzi_offset += len(tops)
+    return u
+
+
+class _ZoneRestrictedBuilder:
+    """Selected rows and columns of the chip unitary when only the computation zone is trainable.
+
+    With fixed routing phases, every phase shifter in front of the first trainable
+    layer is constant, so the routing part of the circuit is propagated once
+    (with the imperfect beam splitters) and reused. Each evaluation then only
+    propagates through the trainable layers, restricted to the trainable modes
+    plus a margin of one mode per layer, which is exactly the light cone that
+    can reach the output rows. The result equals
+    :func:`build_unitary_selected_columns_from_components` up to rounding, and
+    its cost no longer grows with the size of the chip.
+    """
+
+    def __init__(
+        self,
+        num_modes: int,
+        beam_splitter_params: torch.Tensor,
+        constant_phases: torch.Tensor,
+        trainable: torch.Tensor,
+        column_indices: list[int],
+        output_rows: list[int],
+    ) -> None:
+        reflectivities = beam_splitter_params.to(dtype=torch.float64)
+        a = torch.sqrt(reflectivities)
+        b = 1j * torch.sqrt(1 - reflectivities)
+        self.splitters = torch.stack((a, b, b, a), dim=-1).reshape(-1, 2, 2, 2)
+        self.num_modes = num_modes
+
+        trainable_layers = torch.nonzero(trainable.any(dim=0)).flatten()
+        trainable_rows = torch.nonzero(trainable.any(dim=1)).flatten()
+        self.first_layer = int(trainable_layers.min())
+        margin = num_modes - self.first_layer + 2
+        row_min = min(int(trainable_rows.min()), *output_rows)
+        row_max = max(int(trainable_rows.max()), *output_rows)
+        self.lo = max(0, row_min - margin) // 2 * 2
+        self.hi = min(num_modes, row_max + 1 + margin)
+
+        with torch.no_grad():
+            u = torch.eye(num_modes, dtype=torch.complex128)[:, column_indices]
+            prefix = _propagate_window(
+                u, self.splitters, torch.exp(1j * constant_phases), num_modes, range(self.first_layer), 0, num_modes
+            )
+        self.prefix = prefix[self.lo : self.hi]
+        self.output_rows = [row - self.lo for row in output_rows]
+
+    def __call__(self, phase_shifter_params: torch.Tensor) -> torch.Tensor:
+        """Return the output rows of the selected columns for the given phase grid."""
+        u = _propagate_window(
+            self.prefix,
+            self.splitters,
+            torch.exp(1j * phase_shifter_params),
+            self.num_modes,
+            range(self.first_layer, self.num_modes),
+            self.lo,
+            self.hi,
+        )
+        return u[self.output_rows]
+
+
 def fidelity_loss(
     effective_unitary: torch.Tensor,
     target_unitary: torch.Tensor,
@@ -137,9 +250,10 @@ def optimize_unitary_subcircuit_parameters(
     max_iterations: int = 10000,
     output_rows: list[int] | None = None,
     exclude_edge_phase_shifters: bool = False,
-    optimize_routing_parameters: bool = True,
+    routing_phases: RoutingPhases = "fixed",
     early_stop_patience: int = 50,
     min_improvement: float = 1e-4,
+    restrict_to_computation_zone: bool = True,
 ) -> OptimizationResult:
     """Optimize phase-shifter parameters to approximate a target unitary.
 
@@ -166,12 +280,18 @@ def optimize_unitary_subcircuit_parameters(
         output_rows: Output rows to compare. Defaults to all rows.
         exclude_edge_phase_shifters: If ``True``, the two corner phase
             shifters are excluded from the parameter set.
-        optimize_routing_parameters: If ``True``, routing cells contribute a
-            single trainable degree of freedom.
+        routing_phases: Treatment of the phases outside the computation zone
+            (see :data:`~mqt.qmap.ph.routing_to_phases.RoutingPhases`). By
+            default, they stay fixed to their BAR/CROSS values.
         early_stop_patience: Number of consecutive steps without improvement
             before optimization is terminated early.
         min_improvement: Minimum absolute loss decrease required to reset the
             patience counter.
+        restrict_to_computation_zone: If ``True`` and the routing phases are
+            fixed, the constant routing part is propagated once and every step
+            only recomputes the trainable layers (see
+            :class:`_ZoneRestrictedBuilder`). The loss is the same up to
+            rounding. Requires ``movement_mask`` and ``output_rows``.
 
     Returns:
         An :class:`OptimizationResult` with the best parameter grid and its loss.
@@ -194,10 +314,29 @@ def optimize_unitary_subcircuit_parameters(
     init_flat = TWO_PI * torch.rand(param_count, dtype=torch.float64)
     phase_shifter_params = reshape_flattened_params_to_grid(
         init_flat, num_modes_opt, exclude_edge_phase_shifters=exclude_edge_phase_shifters
-    ).requires_grad_(True)
-    routing_transform = (
-        None if movement_mask is None else precompute_routing_transform(movement_mask, optimize_routing_parameters)
     )
+    if movement_mask is not None and routing_phases == "free":
+        phase_shifter_params = initial_free_routing_phases(phase_shifter_params, movement_mask)
+    phase_shifter_params.requires_grad_(True)
+    routing_transform = None if movement_mask is None else precompute_routing_transform(movement_mask, routing_phases)
+
+    zone_builder = None
+    if (
+        restrict_to_computation_zone
+        and routing_transform is not None
+        and routing_phases == "fixed"
+        and output_rows is not None
+    ):
+        with torch.no_grad():
+            constant_phases = apply_routing_transform(torch.zeros_like(phase_shifter_params), routing_transform)
+        zone_builder = _ZoneRestrictedBuilder(
+            num_modes_opt,
+            beam_splitter_reflectivities,
+            constant_phases,
+            routing_transform.use_raw,
+            column_indices,
+            output_rows,
+        )
 
     optimizer = torch.optim.Adam([phase_shifter_params], lr=lr)
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
@@ -220,15 +359,22 @@ def optimize_unitary_subcircuit_parameters(
             else apply_routing_transform(phase_shifter_params, routing_transform)
         )
 
-        u_model = build_unitary_selected_columns_from_components(
-            num_modes_opt,
-            beam_splitter_reflectivities,
-            ps_for_build,
-            column_indices=column_indices,
-            exclude_edge_phase_shifters=exclude_edge_phase_shifters,
-        )
-        if output_rows is not None:
-            u_model = u_model[output_rows]
+        if zone_builder is not None:
+            ps_zone = ps_for_build
+            if exclude_edge_phase_shifters:
+                ps_zone = ps_zone.clone()
+                ps_zone[0, -1] = ps_zone[-1, -1] = 0.0
+            u_model = zone_builder(ps_zone)
+        else:
+            u_model = build_unitary_selected_columns_from_components(
+                num_modes_opt,
+                beam_splitter_reflectivities,
+                ps_for_build,
+                column_indices=column_indices,
+                exclude_edge_phase_shifters=exclude_edge_phase_shifters,
+            )
+            if output_rows is not None:
+                u_model = u_model[output_rows]
         loss = fidelity_loss(u_model, target_unitary)
 
         loop_loss = loss.item()
