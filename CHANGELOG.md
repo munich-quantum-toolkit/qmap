@@ -53,6 +53,8 @@ releases may include breaking changes.
 
 ### Removed
 
+- 🔥 Remove the photonic paper evaluation from `eval/ph` and the `evaluation`
+  dependency group ([#1279]) ([**@tobi-forster**])
 - 🔥 Remove the attribute for querying the version of the Python package
   ([#1259]) ([**@denialhaag**])
 
@@ -398,6 +400,7 @@ _📚 Refer to the [GitHub Release Notes] for previous changelogs._
 
 <!-- PR links (sorted by PR number in descending order) -->
 
+[#1279]: https://github.com/munich-quantum-toolkit/qmap/pull/1279
 [#1259]: https://github.com/munich-quantum-toolkit/qmap/pull/1259
 [#1244]: https://github.com/munich-quantum-toolkit/qmap/pull/1244
 [#1243]: https://github.com/munich-quantum-toolkit/qmap/pull/1243
