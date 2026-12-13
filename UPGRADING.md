@@ -97,10 +97,10 @@ hardware. Use `routing_phases="common"` for the former default and
 
 ### Photonic subcircuit compiler evaluation
 
-This release removes the paper evaluation of the photonic subcircuit compiler
-from `eval/ph` and the `evaluation` dependency group. The compiler in
-`mqt.qmap.ph` does not change. The evaluation of the QCE 2026 paper remains
-available on the `tforster/ph-qce26-eval` branch.
+The paper evaluation in `eval/ph` now reproduces the simulations of the journal
+article on loss-aware subcircuit compilation. It replaces the evaluation of the
+QCE 2026 paper, which remains available on the `tforster/ph-qce26-eval` branch.
+See `eval/ph/README.md` for the new workflow.
 
 ## [3.11.0]
 
