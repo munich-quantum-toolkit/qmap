@@ -172,16 +172,14 @@ public:
     return os << computation.toString();
   }
 
-  /// Validates the NAComputation and checks whether all AOD constraints are
-  /// fulfilled.
-  /// Specifically,
-  /// - each trap holds at most one atom initially and after each store
-  /// - each atom is loaded before it is moved
-  /// - the relative order of loaded atoms is preserved
-  /// - each atom is loaded before it is stored
-  /// - each atom is stored before it is loaded (again)
-  /// @returns a pair of a Boolean indicating whether the NAComputation is valid
-  /// and a string containing the error message if the NAComputation is invalid.
+  /**
+   * @brief Check atom placement and AOD movement constraints.
+   * @details Each atom starts at a distinct trap. LOAD picks up a stored atom
+   * with a known location. MOVE and STORE require a loaded atom.
+   * Loaded atoms must preserve AOD row and column order, and STORE requires
+   * a free destination trap.
+   * @return True and an empty string on success, or false and a diagnostic.
+   */
   [[nodiscard]] auto validate() const -> std::pair<bool, std::string>;
 };
 } // namespace na

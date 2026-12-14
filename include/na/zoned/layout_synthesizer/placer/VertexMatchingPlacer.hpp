@@ -109,8 +109,7 @@ private:
                                        const Placement& placementAfter) const
       -> double;
 
-  /// Keep reused atoms in their pairs and match the remaining gates to free
-  /// pairs.
+  /// Keep reused atoms in place and match the other gates to free pairs.
   [[nodiscard]] auto
   placeGatesInEntanglementZone(const Placement& previousQubitPlacement,
                                const TwoQubitGateLayer& gates) const

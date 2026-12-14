@@ -29,8 +29,12 @@ struct PlacementWindow {
   double share = 1.0;
   bool enabled = true;
 
-  /// Visit the nearest array first. If it runs out of sites, expand a
-  /// window on each additional array in order of distance.
+  /**
+   * @brief Visit free sites starting with the nearest array.
+   * @details With windowing enabled, expand the search to other arrays in
+   * order of distance until the candidate count reaches the job count or
+   * all arrays have been searched. Without windowing, visit every free site.
+   */
   void visit(const Architecture& arch, const Site& nearest,
              const SiteSet& occupied, const size_t jobs,
              const auto& add) const {

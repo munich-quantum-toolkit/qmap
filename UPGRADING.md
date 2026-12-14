@@ -46,20 +46,21 @@ rotation for Y and RY, and local RZ or U3 operations for the other gates.
 
 ### Zoned neutral-atom placement
 
-The zoned compilers now accept a starting trap for each qubit. To compile from a
-known filling in Python, pass `initial_placement` to `compile` as a sequence of
-`(slm_id, row, column)` tuples in qubit order. Omit it for automatic placement.
+Both zoned compilers accept an optional starting trap for each qubit. In Python,
+pass `compile(circuit, initial_placement=sites)`. Entry `q` is the
+`(slm_id, row, column)` for qubit `q`. Rows and columns start at zero, and each
+trap can hold one atom. C++ callers can pass a vector of `SiteAddress` values in
+the same order. Omit the placement for automatic filling.
 
-Use nonnegative integer SLM IDs in architecture files. The parser now rejects
-negative and fractional IDs. Each ID in a supplied placement must refer to one
-storage array. C++ callers can pass a vector of `SiteAddress` values to
-`compile` in the same order.
+Architecture files now require nonnegative integer SLM IDs. If a supplied
+placement references an ID, that ID must identify exactly one SLM, and the SLM
+must be in a storage zone. Rename conflicting IDs before using them in a
+placement.
 
-The C++ `place` and `synthesize` methods now take a `Placement` as their first
-argument. For automatic filling, pass
-`architecture.makeInitialPlacement(nQubits)`. If you implement a custom placer
-or layout synthesizer, update the override to take `Placement initialPlacement`
-and use it as the starting layout.
+The C++ `place` and `synthesize` methods now take the starting `Placement` as
+their first argument. Update custom overrides to accept
+`Placement initialPlacement` and use its sites in qubit order. For automatic
+filling, call these methods with `architecture.makeInitialPlacement(nQubits)`.
 
 `Architecture::nearestEntanglementSite` now returns a `Site` by value. If your
 code keeps a pointer to the result, store the returned site instead. The
