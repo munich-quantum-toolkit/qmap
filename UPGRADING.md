@@ -27,6 +27,13 @@ returns `unknown`. An interrupted search cannot certify optimality.
 
 ### Zoned neutral-atom compilation
 
+Both zoned compilers now reject unsupported input gates before scheduling when
+the architecture declares its native gates. To enable the check for an existing
+architecture, add `native_gates` to its JSON file.
+
+Both zoned compilers now emit $V$ and $V^\dagger$ in the correct direction.
+Earlier versions interchanged the two gates.
+
 MQT QMAP now includes the `global` rotation zone in exported `.namachine` files.
 It also names CZ zones by their zero-based index in `rydberg_range`, matching
 the compiled program. Earlier exports omitted `global` and used the entanglement

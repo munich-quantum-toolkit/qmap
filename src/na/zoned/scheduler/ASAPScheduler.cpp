@@ -12,8 +12,9 @@
 
 #include "ir/Definitions.hpp"
 #include "ir/QuantumComputation.hpp"
+#include "ir/operations/CompoundOperation.hpp"
 #include "ir/operations/OpType.hpp"
-#include "ir/operations/StandardOperation.hpp"
+#include "ir/operations/Operation.hpp"
 #include "na/zoned/Architecture.hpp"
 
 #include <algorithm>
@@ -21,14 +22,32 @@
 #include <cassert>
 #include <cstddef>
 #include <functional>
-#include <iostream>
 #include <memory>
+#include <ranges>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
 namespace na::zoned {
+namespace {
+auto isGlobal(const qc::Operation& op, const std::size_t width) -> bool {
+  // Grouped broadcasts already list every qubit in order. Recognize them
+  // without building a set of used qubits.
+  if (op.isStandardOperation() &&
+      std::ranges::equal(op.getTargets(),
+                         std::views::iota(std::size_t{0}, width))) {
+    return true;
+  }
+  // CompoundOperation::isGlobal reads the first gate.
+  if (const auto* group = dynamic_cast<const qc::CompoundOperation*>(&op);
+      group != nullptr && group->empty()) {
+    return false;
+  }
+  return op.isGlobal(width);
+}
+} // namespace
+
 ASAPScheduler::ASAPScheduler(const Architecture& architecture,
                              const Config& config)
     : architecture_(architecture), config_(config) {
@@ -58,8 +77,9 @@ auto ASAPScheduler::schedule(const qc::QuantumComputation& qc) const
     // early exit if there are no operations to schedule
     return SchedulerResult{};
   }
-  std::vector<SingleQubitGateRefLayer> singleQubitGateLayers(1);
-  std::vector<TwoQubitGateLayer> twoQubitGateLayers(0);
+  SchedulerResult result;
+  auto& [singleQubitGateLayers, twoQubitGateLayers] = result;
+  singleQubitGateLayers.emplace_back();
   // the following vector contains a mapping from qubits to the layer where
   // the next two-qubit gate can be scheduled for that qubit, i.e., the layer
   // after the last layer with a two-qubit gate acting on that qubit
@@ -71,51 +91,36 @@ auto ASAPScheduler::schedule(const qc::QuantumComputation& qc) const
       }
       // set the next layer for all qubits to the currently last layer
       assert(twoQubitGateLayers.size() + 1 == singleQubitGateLayers.size());
-      const auto newNextLayerForQubit = twoQubitGateLayers.size();
-      for (qc::Qubit q = 0; q < qc.getNqubits(); ++q) {
-        nextLayerForQubit[q] = newNextLayerForQubit;
+      std::ranges::fill(nextLayerForQubit, twoQubitGateLayers.size());
+    } else if (op->isStandardOperation() && op->getNtargets() == 1 &&
+               !op->isControlled()) {
+      const auto layer = nextLayerForQubit.at(op->getTargets().front());
+      singleQubitGateLayers[layer].emplace_back(*op);
+    } else if (op->getType() == qc::Z && op->isStandardOperation() &&
+               op->getNtargets() == 1 && op->getNcontrols() == 1) {
+      const auto qubit1 = op->getTargets().front();
+      const auto qubit2 = op->getControls().cbegin()->qubit;
+      auto layer =
+          std::max(nextLayerForQubit.at(qubit1), nextLayerForQubit.at(qubit2));
+      while (layer < twoQubitGateLayers.size() &&
+             twoQubitGateLayers[layer].size() >= maxTwoQubitGateNumPerLayer_) {
+        ++layer;
       }
-    } else if (op->isGlobal(qc.getNqubits()) && !op->isControlled() &&
-               qc.getNqubits() > 1) {
-      const auto maxNextLayerForQubit = *std::max_element(
-          nextLayerForQubit.cbegin(), nextLayerForQubit.cend());
-      for (qc::Qubit q = 0; q < qc.getNqubits(); ++q) {
-        nextLayerForQubit[q] = maxNextLayerForQubit;
+      assert(layer <= twoQubitGateLayers.size());
+      if (layer == twoQubitGateLayers.size()) {
+        // add a new layer
+        singleQubitGateLayers.emplace_back();
+        twoQubitGateLayers.emplace_back();
       }
-      singleQubitGateLayers[maxNextLayerForQubit].emplace_back(*op);
-    } else if (op->isStandardOperation()) {
-      const auto& stdOp = dynamic_cast<qc::StandardOperation&>(*op);
-      if (stdOp.getNtargets() == 1 && stdOp.getNcontrols() == 0) {
-        singleQubitGateLayers[nextLayerForQubit[stdOp.getTargets().front()]]
-            .emplace_back(stdOp);
-      } else if (stdOp.getType() == qc::Z && stdOp.getNtargets() == 1 &&
-                 stdOp.getNcontrols() == 1) {
-        const auto qubit1 = stdOp.getTargets().front();
-        const auto qubit2 = stdOp.getControls().cbegin()->qubit;
-        auto layer =
-            std::max(nextLayerForQubit[qubit1], nextLayerForQubit[qubit2]);
-        while (layer < twoQubitGateLayers.size() &&
-               twoQubitGateLayers[layer].size() >=
-                   maxTwoQubitGateNumPerLayer_) {
-          ++layer;
-        }
-        assert(layer <= twoQubitGateLayers.size());
-        if (layer == twoQubitGateLayers.size()) {
-          // add a new layer
-          singleQubitGateLayers.emplace_back();
-          twoQubitGateLayers.emplace_back();
-        }
-        twoQubitGateLayers[layer].emplace_back(
-            std::array{std::min(qubit1, qubit2), std::max(qubit1, qubit2)});
-        nextLayerForQubit[qubit1] = layer + 1;
-        nextLayerForQubit[qubit2] = layer + 1;
-      } else {
-        std::stringstream ss;
-        ss << "Operation type not supported: " << stdOp.getType() << " with "
-           << stdOp.getNcontrols() << " controls and " << stdOp.getNtargets()
-           << " targets";
-        throw std::invalid_argument(ss.str());
-      }
+      twoQubitGateLayers[layer].emplace_back(
+          std::array{std::min(qubit1, qubit2), std::max(qubit1, qubit2)});
+      nextLayerForQubit[qubit1] = layer + 1;
+      nextLayerForQubit[qubit2] = layer + 1;
+    } else if (qc.getNqubits() > 1 && !op->isControlled() &&
+               isGlobal(*op, qc.getNqubits())) {
+      const auto layer = std::ranges::max(nextLayerForQubit);
+      std::ranges::fill(nextLayerForQubit, layer);
+      singleQubitGateLayers[layer].emplace_back(*op);
     } else {
       std::stringstream ss;
       ss << "Operation type not supported: " << op->getType() << " with "
@@ -124,6 +129,6 @@ auto ASAPScheduler::schedule(const qc::QuantumComputation& qc) const
       throw std::invalid_argument(ss.str());
     }
   }
-  return SchedulerResult{singleQubitGateLayers, twoQubitGateLayers};
+  return result;
 }
 } // namespace na::zoned
