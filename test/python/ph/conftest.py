@@ -42,9 +42,6 @@ def ones_transmissions_chip4():
 
 # Geometry for the routing-layer-mapping regression fixtures (chip_dim=8, target_dim=4).
 # The routing region spans chip layers 0-3; the computation zone spans chip layers 4-7.
-# This chip is intentionally mirrored in eval/ph/tests/conftest.py, which drives the
-# end-to-end version of the same regression: the compiler suite must stay self-contained
-# (no eval import), so the synthetic chip is defined in each suite rather than shared.
 _EXTREME_CHIP_DIM = 8
 _EXTREME_TARGET_DIM = 4
 # Operation each MZI in a given routing chip layer performs perfectly. "bar" ->
@@ -68,8 +65,7 @@ def _build_extreme_routing_bs(seed: int) -> list[float]:
     distinct magnitudes far from 0.5, so each MZI is near-perfect at exactly one of
     bar/cross and clearly poor at the other -- the strong contrast that forces a
     unique route. Computation-zone layers 4-7 are ideal (0.5), a universal
-    interferometer that can realize any target. Ordering matches
-    :func:`generate_beam_splitter_matrix` (layer by layer, MZI by MZI, r_in/r_out).
+    interferometer that can realize any target.
     """
     rng = np.random.default_rng(seed)
     values: list[float] = []

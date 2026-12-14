@@ -9,12 +9,11 @@
 """End-to-end tests for the public compiler entry point ``compile_subcircuit``.
 
 These exercise the full routing + phase-optimization pipeline through the public
-API using only ``torch`` (no Perceval / evaluation dependencies), so they run in
-CI. What is checked here is the compiler's *logic*: that it converges on ideal
-hardware (the returned phases realize the target unitary, i.e. the fidelity loss
-is ~0), that its routing decision is correct (observable in the returned ports),
-and that it is deterministic. The *physical* photon-loss / coincidence-rate
-behavior, which needs the Perceval simulator, is tested in ``eval/ph/tests``.
+API using only ``torch``, so they run in CI. What is checked here is the
+compiler's *logic*: that it converges on ideal hardware (the returned phases
+realize the target unitary, i.e. the fidelity loss is ~0), that its routing
+decision is correct (observable in the returned ports), and that it is
+deterministic.
 """
 
 from __future__ import annotations

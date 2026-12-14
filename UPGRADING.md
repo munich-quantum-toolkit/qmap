@@ -127,6 +127,13 @@ This release removes the attribute for querying the version of the Python
 package, `mqt.qmap.__version__`. Use `importlib.metadata.version("mqt-qmap")` to
 query the installed version.
 
+### Photonic subcircuit compiler evaluation
+
+This release removes the paper evaluation of the photonic subcircuit compiler
+from `eval/ph` and the `evaluation` dependency group. The compiler in
+`mqt.qmap.ph` does not change. The evaluation of the QCE 2026 paper remains
+available on the `tforster/ph-qce26-eval` branch.
+
 ## [3.11.0]
 
 This release updates the minimum required `mqt-core` version to 3.11.0. Rebuild
