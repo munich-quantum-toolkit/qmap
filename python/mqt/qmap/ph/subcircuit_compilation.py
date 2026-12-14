@@ -43,13 +43,13 @@ class OptimizationConfig:
             modes until they need to enter. ``0.0`` routes by loss alone.
     """
 
-    lr: float = 0.05
+    lr: float = 0.01
     threshold: float = 1e-6
-    max_iterations: int = 10000
+    max_iterations: int = 1000
     exclude_edge_phase_shifters: bool = False
-    optimize_routing_parameters: bool = True
+    optimize_routing_parameters: bool = False
     routing_cross_weight: float | None = None
-    routing_lateness_weight: float = 0.0
+    routing_lateness_weight: float = 0.001
 
 
 @dataclass
