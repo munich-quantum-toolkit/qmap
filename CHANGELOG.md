@@ -13,7 +13,8 @@ releases may include breaking changes.
 ### Added
 
 - ✨ Allow zoned architectures to declare global and local single-qubit gates
-  and CZ. Both zoned compilers now support R rotations with or without a
+  and CZ ([#1272]) ([**@denialhaag**], [**@burgholzer**])
+- ✨ Support R rotations in both zoned compilers with or without a native gate
   declaration ([#1272]) ([**@denialhaag**], [**@burgholzer**])
 - 👷 Enable testing on Python 3.15 ([#1236]) ([**@denialhaag**])
 
@@ -30,8 +31,8 @@ releases may include breaking changes.
 
 ### Fixed
 
-- 🐛 Correct the direction of V and V† rotations in zoned neutral-atom
-  compilation ([#1272]) ([**@burgholzer**])
+- 🐛 Correct the direction of $V$ and $V^\dagger$ rotations in both zoned
+  compilers ([#1272]) ([**@burgholzer**])
 - 🐛 Export the global rotation zone for MQT NAViz so rotations reach atoms in
   both storage and entanglement arrays. Match CZ zone names to the compiled
   program even when entanglement zone IDs differ from Rydberg range indices
