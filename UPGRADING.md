@@ -34,12 +34,11 @@ architecture, add `native_gates` to its JSON file.
 Both zoned compilers now emit $V$ and $V^\dagger$ in the correct direction.
 Earlier versions interchanged the two gates.
 
-MQT QMAP can now compile circuits from exported `.namachine` files. New exports
-preserve compiler settings, include the `global` rotation zone and name CZ zones
-by their index in `rydberg_range`. Earlier files can lack gate restrictions and
-singleton-axis spacing, or use zone names that differ from the compiled program.
-Re-export the original JSON architecture to compile from an earlier machine file
-or update it for playback.
+MQT QMAP now reads and writes MQT NAViz machine files with `storage` and
+`array_pair` blocks. Older trap-only exports lack the array spacing, pairing and
+native gate information needed for compilation. To compile from an older export,
+re-export its original JSON architecture. For playback of a new export, use an
+MQT NAViz build that supports array blocks.
 
 Regenerate compiled circuits that apply a Hadamard or another supported
 single-qubit gate to every atom in a custom gate. MQT QMAP emits a global Y

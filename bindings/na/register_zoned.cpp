@@ -150,13 +150,14 @@ Returns:
 
 Raises:
     ValueError: If the string is not a valid JSON string)pb");
-  architecture.def_static("from_namachine_file",
-                          &na::zoned::Architecture::fromNamachineFile,
-                          "filename"_a,
-                          R"pb(Create an architecture from a .namachine file.
+
+  architecture.def_static(
+      "from_namachine_file", &na::zoned::Architecture::fromNamachineFile,
+      "filename"_a,
+      R"pb(Create an architecture from an MQT NAViz `.namachine` file.
 
 Args:
-    filename: Path to the machine file exported by MQT QMAP.
+    filename: Path to the MQT NAViz machine file.
 
 Returns:
     The zoned architecture with its declared array order and native gates.
@@ -164,19 +165,19 @@ Returns:
 Raises:
     ValueError: If the file cannot be read or the machine cannot be represented.)pb");
 
-  architecture.def_static("from_namachine_string",
-                          &na::zoned::Architecture::fromNamachineString,
-                          "machine"_a,
-                          R"pb(Create an architecture from a .namachine string.
+  architecture.def_static(
+      "from_namachine_string", &na::zoned::Architecture::fromNamachineString,
+      "machine"_a,
+      R"pb(Create an architecture from an MQT NAViz `.namachine` string.
 
 Args:
-    machine: Machine description with MQT QMAP compiler settings.
+    machine: Contents of the MQT NAViz machine file.
 
 Returns:
     The zoned architecture with its declared array order and native gates.
 
 Raises:
-    ValueError: If settings are missing or the machine cannot be represented.)pb");
+    ValueError: If the machine cannot be represented.)pb");
 
   architecture.def(
       "to_namachine_file",
@@ -191,7 +192,7 @@ Args:
   architecture.def(
       "to_namachine_string",
       [](na::zoned::Architecture& self) -> std::string {
-        return self.exportNAVizMachine();
+        return self.toNamachineString();
       },
       R"pb(Get the architecture as a .namachine string.
 

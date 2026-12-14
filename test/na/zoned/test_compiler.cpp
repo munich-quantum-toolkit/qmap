@@ -39,7 +39,8 @@ TEST(ZonedCompilerTest, CompileImportedMachine) {
   circuit.cz(0, 1);
   circuit.cz(0, 2);
   circuit.cz(0, 3);
-  const auto check = [&](const Architecture& arch, double shift) {
+  const auto check = [&](const Architecture& arch, double shift,
+                         const char* zoneName) {
     SCOPED_TRACE(shift);
     const auto program = RoutingAgnosticCompiler(arch).compile(circuit);
     const auto& atoms = program.getAtoms();
@@ -56,7 +57,7 @@ TEST(ZonedCompilerTest, CompileImportedMachine) {
       ++partner;
       const auto& zones = op->as<NAComputationGlobalCZOperation>().getZones();
       ASSERT_EQ(zones.size(), 1);
-      EXPECT_EQ(zones.front()->getName(), "zone_cz0");
+      EXPECT_EQ(zones.front()->getName(), zoneName);
       std::vector<Location> occupied;
       for (size_t q = 0; q < atoms.size(); ++q) {
         const auto site =
@@ -71,18 +72,16 @@ TEST(ZonedCompilerTest, CompileImportedMachine) {
     }
     EXPECT_EQ(partner, 3);
   };
-  check(Architecture::fromJSONFile(TEST_FOUR_ATOMS_JSON), 0);
+  check(Architecture::fromJSONFile(TEST_FOUR_ATOMS_JSON), 0, "zone_cz0");
   const auto machine = Architecture::fromNamachineFile(TEST_FOUR_ATOMS_MACHINE);
-  check(machine, 0);
-  auto shifted = machine.exportNAVizMachine();
-  for (const auto x : {16, 24, 32, 40}) {
-    const auto from = "position: (" + std::to_string(x) + ", 8)";
-    const auto pos = shifted.find(from);
-    ASSERT_NE(pos, std::string::npos);
-    shifted.replace(pos, from.size(),
-                    "position: (" + std::to_string(x + 4) + ", 8)");
-  }
-  check(Architecture::fromNamachineString(shifted), 4);
+  EXPECT_FALSE(machine.entanglementZones.at(0)->front().entanglementId_);
+  check(machine, 0, "interaction_area");
+  auto shifted = machine.toNamachineString();
+  const std::string origin = "origin: (16, 8)";
+  const auto pos = shifted.find(origin);
+  ASSERT_NE(pos, std::string::npos);
+  shifted.replace(pos, origin.size(), "origin: (20, 8)");
+  check(Architecture::fromNamachineString(shifted), 4, "interaction_area");
 }
 
 class NativeGateTest : public ::testing::Test {

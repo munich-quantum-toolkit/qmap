@@ -13,16 +13,15 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
-#include <iterator>
+#include <initializer_list>
+#include <iomanip>
 #include <limits>
-#include <map>
-#include <memory>
+#include <locale>
 #include <nlohmann/json.hpp>
-#include <nlohmann/json_fwd.hpp>
-#include <optional>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -33,151 +32,62 @@
 #include <vector>
 
 namespace na::zoned {
+
 namespace {
 using Json = nlohmann::json;
 using Position = std::pair<std::size_t, std::size_t>;
-using Traps = std::map<Position, Position>;
-constexpr std::string_view SETTINGS_PREFIX = "// mqt-qmap-v1 ";
-constexpr std::string_view PLAYBACK = R"(movement {
-    max_speed: 30
-}
-time {
-    load: 1
-    store: 1
-    ry: 1
-    rz: 1
-    cz: 1
-    unit: "us"
-}
-distance {
-    interaction: 10
-    unit: "um"
-}
-)";
-
-auto arraySettings(const SLM& slm) -> Json {
-  Json spec{{"id", slm.id}};
-  if (slm.nCols == 1) {
-    spec["column_spacing"] = slm.siteSeparation.first;
-  }
-  if (slm.nRows == 1) {
-    spec["row_spacing"] = slm.siteSeparation.second;
-  }
-  return spec;
-}
-
-auto compilerSettings(const Architecture& arch) -> Json {
-  Json storage = Json::array();
-  for (const auto& slm : arch.storageZones) {
-    storage.push_back(arraySettings(*slm));
-  }
-  Json zones = Json::array();
-  for (const auto& pair : arch.entanglementZones) {
-    zones.push_back({
-        {"zone_id", pair->front().entanglementId_},
-        {
-            "slms",
-            {arraySettings(pair->front()), arraySettings(pair->back())},
-        },
-    });
-  }
-  Json spec{
-      {"storage_zones", {{{"slms", std::move(storage)}}}},
-      {"entanglement_zones", std::move(zones)},
-      {"aods", Json::array()},
-      {"native_gates", nullptr},
-  };
-  for (const auto& aod : arch.aods) {
-    spec["aods"].push_back({
-        {"id", aod->id},
-        {"r", aod->nRows},
-        {"c", aod->nCols},
-        {"site_separation", aod->siteSeparation},
-    });
-  }
-  if (const auto& gates = arch.nativeGates) {
-    auto& policy = spec["native_gates"];
-    policy = {
-        {"cz", gates->cz},
-        {"global", Json::array()},
-        {"local", Json::array()},
-    };
-    for (const auto gate : gates->global) {
-      policy["global"].push_back(qc::toString(gate));
-    }
-    for (const auto gate : gates->local) {
-      policy["local"].push_back(qc::toString(gate));
-    }
-  }
-  if (const auto& d = arch.operationDurations) {
-    spec["operation_duration"] = {
-        {"rydberg_gate", d->timeRydbergGate},
-        {"single_qubit_gate", d->timeSingleQubitGate},
-        {"atom_transfer", d->timeAtomTransfer},
-    };
-  }
-  if (const auto& f = arch.operationFidelities) {
-    spec["operation_fidelity"] = {
-        {"rydberg_gate", f->fidelityRydbergGate},
-        {"single_qubit_gate", f->fidelitySingleQubitGate},
-        {"atom_transfer", f->fidelityAtomTransfer},
-    };
-  }
-  if (arch.qubitT1) {
-    spec["qubit_spec"] = {{"T", *arch.qubitT1}};
-  }
-  return spec;
-}
-
-// MQT NAViz accepts decimal notation for whole numbers.
-auto wholeNumber(std::string_view token) -> std::string_view {
-  const auto dot = token.find('.');
-  if (dot != std::string_view::npos && dot > 0 &&
-      token.find_first_not_of('0', dot + 1) == std::string_view::npos) {
-    token = token.substr(0, dot);
-  }
-  return token;
-}
 
 auto integer(std::string_view token) -> std::size_t {
   if (token.empty()) {
     throw std::invalid_argument("Expected a nonnegative integer.");
   }
-  std::size_t n = 0;
-  const auto* end = std::to_address(token.end());
-  const auto [ptr, ec] =
-      std::from_chars(std::to_address(token.begin()), end, n);
+  const auto point = token.find('.');
+  if (point != token.npos &&
+      token.find_first_not_of('0', point + 1) == token.npos) {
+    token = token.substr(0, point);
+  }
+  std::size_t value = 0;
+  const auto* end = token.data() + token.size();
+  const auto [ptr, ec] = std::from_chars(token.data(), end, value);
   if (ec != std::errc{} || ptr != end) {
     throw std::invalid_argument("Expected a nonnegative integer, got '" +
                                 std::string(token) + "'.");
   }
-  return n;
+  return value;
 }
 
-auto readSettings(std::string_view text) -> Json {
-  // A repeated key could replace a gate restriction with a more permissive one.
-  std::vector<std::set<std::string>> keys;
-  return Json::parse(
-      text, [&](int, Json::parse_event_t event, const Json& value) {
-        if (event == Json::parse_event_t::object_start) {
-          keys.emplace_back();
-        } else if (event == Json::parse_event_t::object_end) {
-          keys.pop_back();
-        } else if (event == Json::parse_event_t::key &&
-                   !keys.back().insert(value.get<std::string>()).second) {
-          throw std::invalid_argument("Duplicate compiler setting: " +
-                                      value.get<std::string>());
-        }
-        return true;
-      });
+auto scalar(std::string_view token) -> Json {
+  if (token == "true" || token == "false") {
+    return token == "true";
+  }
+  std::istringstream input{std::string(token)};
+  input.imbue(std::locale::classic());
+  double value = 0;
+  const auto digits = token.substr(token.starts_with('-') ? 1 : 0);
+  if (digits.empty() || digits.front() < '0' || digits.front() > '9' ||
+      token.find_first_not_of("-0123456789.") != token.npos ||
+      !(input >> value) || !input.eof() || !std::isfinite(value)) {
+    throw std::invalid_argument("Expected a decimal number, got '" +
+                                std::string(token) + "'.");
+  }
+  return value;
 }
 
-/// Read the tokens used by the MQT QMAP machine exporter.
+auto identifier(std::string_view s) -> bool {
+  constexpr std::string_view letters =
+      "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_";
+  return !s.empty() &&
+         s.find_first_not_of("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLM"
+                             "NOPQRSTUVWXYZ_") == s.npos &&
+         letters.find(s.front()) != letters.npos && !s.starts_with("true") &&
+         !s.starts_with("false");
+}
+
+/// Read the zoned subset of the MQT NAViz machine format.
 class MachineReader {
   std::string_view input;
 
 public:
-  std::optional<Json> settings;
   explicit MachineReader(std::string_view machine) : input(machine) {}
 
   auto next() -> std::string_view {
@@ -188,16 +98,6 @@ public:
           std::min(input.find_first_not_of(whitespace), input.size()));
       if (input.starts_with("//")) {
         const auto line = input.substr(0, input.find('\n'));
-        if (line.starts_with(SETTINGS_PREFIX)) {
-          if (settings) {
-            throw std::invalid_argument(
-                "Duplicate MQT QMAP compiler settings.");
-          }
-          settings = readSettings(line.substr(SETTINGS_PREFIX.size()));
-        } else if (line.starts_with("// mqt-qmap-")) {
-          throw std::invalid_argument(
-              "Unsupported MQT QMAP compiler settings version.");
-        }
         input.remove_prefix(line.size());
       } else if (input.starts_with("/*")) {
         const auto end = input.find("*/", 2);
@@ -238,179 +138,306 @@ public:
     }
   }
 
-  auto position() -> Position {
+  auto point() -> Json {
     expect("(");
-    const auto x = integer(wholeNumber(next()));
+    const auto x = integer(next());
     expect(",");
-    const auto y = integer(wholeNumber(next()));
+    const auto y = integer(next());
     expect(")");
-    return {x, y};
+    return Json::array({x, y});
+  }
+
+  auto gates() -> Json {
+    expect("{");
+    auto result = Json::array();
+    auto token = next();
+    while (token != "}") {
+      if (!identifier(token)) {
+        throw std::invalid_argument("Expected a native gate name.");
+      }
+      result.push_back(token);
+      token = next();
+      if (token != "}") {
+        if (token != ",") {
+          throw std::invalid_argument("Expected a comma between native gates.");
+        }
+        token = next();
+      }
+    }
+    return result;
+  }
+
+  auto quoted() -> std::string {
+    const auto token = next();
+    if (token.size() < 2 || !token.starts_with('"') || !token.ends_with('"')) {
+      throw std::invalid_argument("Expected a quoted string.");
+    }
+    return std::string(token.substr(1, token.size() - 2));
+  }
+
+  auto fields(std::initializer_list<std::string_view> allowed) -> Json {
+    expect("{");
+    auto result = Json::object();
+    for (auto key = next(); key != "}"; key = next()) {
+      if (std::ranges::find(allowed, key) == allowed.end()) {
+        throw std::invalid_argument("Unsupported machine property: " +
+                                    std::string(key));
+      }
+      if (result.contains(key)) {
+        throw std::invalid_argument("Duplicate machine property: " +
+                                    std::string(key));
+      }
+      expect(":");
+      auto& value = result[key];
+      if (key == "origin" || key == "from" || key == "to" || key == "spacing") {
+        value = point();
+      } else if (key == "local" || key == "global") {
+        value = gates();
+      } else if (key == "role") {
+        value = next();
+      } else if (key == "unit") {
+        value = quoted();
+      } else {
+        const auto token = next();
+        if (key == "rows" || key == "columns" || key == "site_separation") {
+          value = integer(token);
+        } else {
+          value = scalar(token);
+        }
+      }
+    }
+    return result;
   }
 };
 
-using Fields = std::map<std::string_view, std::string_view>;
-auto readFields(MachineReader& reader) -> Fields {
-  Fields fields;
-  reader.expect("{");
+auto readArrays(MachineReader& reader, std::set<std::size_t>& ids) -> Json {
+  auto arrays = Json::array();
   for (auto key = reader.next(); key != "}"; key = reader.next()) {
-    reader.expect(":");
-    if (!fields.emplace(key, wholeNumber(reader.next())).second) {
-      throw std::invalid_argument("Duplicate machine property: " +
+    if (key != "array") {
+      throw std::invalid_argument("Expected an array declaration.");
+    }
+    const auto id = integer(reader.next());
+    if (!ids.insert(id).second) {
+      throw std::invalid_argument("Duplicate array ID: " + std::to_string(id));
+    }
+    const auto fields = reader.fields({"origin", "rows", "columns", "spacing"});
+    Json array{{"id", id},
+               {"location", fields.at("origin")},
+               {"r", fields.at("rows")},
+               {"c", fields.at("columns")},
+               {"site_separation", fields.at("spacing")}};
+    const auto slm = SLM::fromJSON(array);
+    constexpr auto limit =
+        static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max());
+    const auto fits = [](std::size_t start, std::size_t count,
+                         std::size_t spacing) {
+      return start <= limit && spacing <= (limit - start) / count;
+    };
+    if (!fits(slm.location.first, slm.nCols, slm.siteSeparation.first) ||
+        !fits(slm.location.second, slm.nRows, slm.siteSeparation.second) ||
+        slm.nRows > limit / slm.nCols) {
+      throw std::invalid_argument(
+          "Array dimensions exceed the compiler coordinate range.");
+    }
+    arrays.push_back(std::move(array));
+  }
+  return arrays;
+}
+
+auto positive(const Json& fields, const char* key) -> double {
+  const auto& value = fields.at(key);
+  if (!value.is_number() || value <= 0) {
+    throw std::invalid_argument(std::string(key) +
+                                " must be a positive number.");
+  }
+  return value.get<double>();
+}
+
+auto checkPairs(const Architecture& arch) -> void {
+  if (arch.nativeGates && !arch.nativeGates->cz) {
+    return;
+  }
+  const auto covered = [&](Position site) {
+    for (std::size_t i = 0; i < arch.rydbergRangeMinX.size(); ++i) {
+      if (arch.rydbergRangeMinX[i] <= site.first &&
+          site.first <= arch.rydbergRangeMaxX[i] &&
+          arch.rydbergRangeMinY[i] <= site.second &&
+          site.second <= arch.rydbergRangeMaxY[i]) {
+        return true;
+      }
+    }
+    return false;
+  };
+  for (const auto& pair : arch.entanglementZones) {
+    const auto& first = pair->front();
+    for (std::size_t r = 0; r < first.nRows; ++r) {
+      for (std::size_t c = 0; c < first.nCols; ++c) {
+        const auto a = arch.exactSLMLocation(first, r, c);
+        const auto b = arch.exactSLMLocation(pair->back(), r, c);
+        if (!covered(a) || !covered(b)) {
+          throw std::invalid_argument(
+              "A paired site lies outside the CZ zones.");
+        }
+        if (std::hypot(
+                static_cast<double>(a.first) - static_cast<double>(b.first),
+                static_cast<double>(a.second) - static_cast<double>(b.second)) >
+            arch.playback.interaction) {
+          throw std::invalid_argument(
+              "Paired sites exceed the interaction radius.");
+        }
+      }
+    }
+  }
+}
+
+auto readMachine(MachineReader& reader) -> Architecture {
+  Json spec{{"aods", Json::array()},
+            {"entanglement_zones", Json::array()},
+            {"rydberg_range", Json::array()}};
+  std::vector<std::string> zones;
+  std::set<std::size_t> arrays, pairs, aods;
+  std::set<std::string_view> seen;
+  Architecture::Playback playback;
+  for (auto key = reader.next(); !key.empty(); key = reader.next()) {
+    if (key != "array_pair" && key != "zone" && key != "aod" &&
+        !seen.insert(key).second) {
+      throw std::invalid_argument("Duplicate machine field: " +
+                                  std::string(key));
+    }
+    if (key == "name") {
+      reader.expect(":");
+      spec[key] = reader.quoted();
+    } else if (key == "storage") {
+      reader.expect("{");
+      spec["storage_zones"] = {{{"slms", readArrays(reader, arrays)}}};
+    } else if (key == "array_pair") {
+      const auto token = reader.next();
+      Json group = Json::object();
+      if (token != "{") {
+        const auto id = integer(token);
+        if (!pairs.insert(id).second) {
+          throw std::invalid_argument("Duplicate array_pair ID: " +
+                                      std::to_string(id));
+        }
+        group["zone_id"] = id;
+        reader.expect("{");
+      }
+      auto slms = readArrays(reader, arrays);
+      if (slms.size() != 2 || slms[0]["r"] != slms[1]["r"] ||
+          slms[0]["c"] != slms[1]["c"]) {
+        throw std::invalid_argument(
+            "An array_pair requires two arrays with matching dimensions.");
+      }
+      group["slms"] = std::move(slms);
+      spec["entanglement_zones"].push_back(std::move(group));
+    } else if (key == "zone") {
+      const auto id = reader.next();
+      const auto fields = reader.fields({"role", "from", "to"});
+      const bool atomName = id.starts_with("atom") && id.size() > 4 &&
+                            id.find_first_not_of("0123456789", 4) == id.npos;
+      if (!identifier(id) || atomName || id == Architecture::GlobalZone::name ||
+          std::ranges::find(zones, id) != zones.end()) {
+        throw std::invalid_argument(
+            "Invalid, reserved or duplicate CZ zone name: " + std::string(id));
+      }
+      if (fields.value("role", "") != "cz") {
+        throw std::invalid_argument(
+            "Zoned compilation requires CZ zones with role: cz. Re-export "
+            "older trap-only machines from the original architecture.");
+      }
+      const auto a = fields.at("from").get<Position>();
+      const auto b = fields.at("to").get<Position>();
+      if (a.first > b.first || a.second > b.second) {
+        throw std::invalid_argument("Reversed CZ zone bounds: " +
+                                    std::string(id));
+      }
+      spec["rydberg_range"].push_back({a, b});
+      zones.emplace_back(id);
+    } else if (key == "native_gates") {
+      spec[key] = reader.fields({"cz", "local", "global"});
+    } else if (key == "aod") {
+      const auto id = integer(reader.next());
+      if (!aods.insert(id).second) {
+        throw std::invalid_argument("Duplicate AOD ID: " + std::to_string(id));
+      }
+      const auto fields = reader.fields({"rows", "columns", "site_separation"});
+      spec["aods"].push_back(
+          {{"id", id},
+           {"r", fields.at("rows")},
+           {"c", fields.at("columns")},
+           {"site_separation", fields.at("site_separation")}});
+    } else if (key == "operation_duration" || key == "operation_fidelity") {
+      spec[key] =
+          reader.fields({"rydberg_gate", "single_qubit_gate", "atom_transfer"});
+    } else if (key == "qubit_spec") {
+      spec[key] = reader.fields({"T"});
+    } else if (key == "movement") {
+      playback.maxSpeed = positive(reader.fields({"max_speed"}), "max_speed");
+    } else if (key == "time") {
+      const auto fields =
+          reader.fields({"load", "store", "ry", "rz", "cz", "unit"});
+      if (fields.at("unit") != "us") {
+        throw std::invalid_argument("Zoned compilation requires time in us.");
+      }
+      playback.load = positive(fields, "load");
+      playback.store = positive(fields, "store");
+      playback.ry = positive(fields, "ry");
+      playback.rz = positive(fields, "rz");
+      playback.cz = positive(fields, "cz");
+    } else if (key == "distance") {
+      const auto fields = reader.fields({"interaction", "unit"});
+      if (fields.at("unit") != "um") {
+        throw std::invalid_argument(
+            "Zoned compilation requires distances in um.");
+      }
+      playback.interaction = positive(fields, "interaction");
+    } else if (key == "trap") {
+      throw std::invalid_argument(
+          "Individual traps do not specify storage arrays, array pairs or "
+          "native gate policy. Re-export the original zoned architecture.");
+    } else {
+      throw std::invalid_argument("Unsupported machine field: " +
                                   std::string(key));
     }
   }
-  return fields;
+  for (const auto* key : {"name", "storage", "movement", "time", "distance"}) {
+    if (!seen.contains(key)) {
+      throw std::invalid_argument(std::string("Missing machine field: ") + key);
+    }
+  }
+  auto arch = Architecture::fromJSON(spec);
+  arch.rydbergZoneNames = std::move(zones);
+  arch.playback = playback;
+  checkPairs(arch);
+  return arch;
 }
 
-struct Machine {
-  std::map<std::size_t, Traps> arrays;
-  std::map<std::string_view, std::pair<Position, Position>> zones;
-  std::map<std::string_view, Fields> playbackFields;
-  std::optional<std::string_view> name;
-
-  auto readTrap(MachineReader& reader) -> void {
-    const auto nameToken = reader.next();
-    const auto first = nameToken.find('_');
-    const auto last = nameToken.rfind('_');
-    if (!nameToken.starts_with("trap") || first == std::string_view::npos ||
-        first == last) {
-      throw std::invalid_argument("Expected trap<ID>_<row>_<column>, got '" +
-                                  std::string(nameToken) + "'.");
-    }
-    const auto id = integer(nameToken.substr(4, first - 4));
-    const auto row = integer(nameToken.substr(first + 1, last - first - 1));
-    const auto col = integer(nameToken.substr(last + 1));
-    reader.expect("{");
-    reader.expect("position");
-    reader.expect(":");
-    if (!arrays[id].emplace(Position{row, col}, reader.position()).second) {
-      throw std::invalid_argument("Duplicate trap: " + std::string(nameToken));
-    }
-    reader.expect("}");
+// Write decimal notation accepted by MQT NAViz, including small calibrations.
+auto decimal(double value) -> std::string {
+  if (!std::isfinite(value)) {
+    throw std::invalid_argument("Cannot write a non-finite machine value.");
   }
-
-  auto readZone(MachineReader& reader) -> void {
-    const auto id = reader.next();
-    reader.expect("{");
-    const auto key = reader.next();
-    if (key != "from" && key != "to") {
-      throw std::invalid_argument("Expected zone bounds for " +
-                                  std::string(id));
-    }
-    reader.expect(":");
-    auto from = reader.position();
-    reader.expect(key == "from" ? "to" : "from");
-    reader.expect(":");
-    auto to = reader.position();
-    reader.expect("}");
-    if (key == "to") {
-      std::swap(from, to);
-    }
-    if (from.first > to.first || from.second > to.second ||
-        !zones.emplace(id, std::pair{from, to}).second) {
-      throw std::invalid_argument("Duplicate zone or reversed bounds: " +
-                                  std::string(id));
-    }
+  const auto number = Json(value).dump();
+  const auto exponent = number.find('e');
+  if (exponent == number.npos) {
+    return number;
   }
-
-  explicit Machine(MachineReader& reader) {
-    for (auto key = reader.next(); !key.empty(); key = reader.next()) {
-      if (key == "name") {
-        reader.expect(":");
-        const auto s = reader.next();
-        if (name || !s.starts_with('"') || !s.ends_with('"')) {
-          throw std::invalid_argument("Expected one quoted machine name.");
-        }
-        name = s.substr(1, s.size() - 2);
-      } else if (key == "trap") {
-        readTrap(reader);
-      } else if (key == "zone") {
-        readZone(reader);
-      } else if (key == "movement" || key == "time" || key == "distance") {
-        if (!playbackFields.emplace(key, readFields(reader)).second) {
-          throw std::invalid_argument("Duplicate playback block: " +
-                                      std::string(key));
-        }
-      } else {
-        throw std::invalid_argument("Unsupported machine field: " +
-                                    std::string(key));
-      }
-    }
-  }
-};
-
-auto readArray(Json& spec, std::map<std::size_t, Traps>& arrays) -> void {
-  if (!spec.at("id").is_number_unsigned()) {
-    throw std::invalid_argument("SLM ID must be a nonnegative integer.");
-  }
-  const auto id = spec.at("id").get<std::size_t>();
-  const auto node = arrays.extract(id);
-  const auto label = "SLM " + std::to_string(id);
-  if (!node || !node.mapped().contains({0, 0})) {
-    throw std::invalid_argument(label +
-                                " requires a unique trap at row 0, column 0.");
-  }
-  const auto& traps = node.mapped();
-  const auto origin = traps.begin()->second;
-  const auto cols = static_cast<std::size_t>(
-      std::distance(traps.begin(), traps.lower_bound({1, 0})));
-  const auto rows = traps.size() / cols;
-  const auto spacing = [&](const char* key, std::size_t count, Position next,
-                           std::size_t start, bool horizontal) -> std::size_t {
-    if (count == 1) {
-      if (!spec.contains(key) || !spec.at(key).is_number_unsigned() ||
-          spec.at(key) == 0) {
-        throw std::invalid_argument(label + " requires a positive " + key +
-                                    " on its singleton axis.");
-      }
-      return spec.at(key).get<std::size_t>();
-    }
-    if (!traps.contains(next) || spec.contains(key)) {
-      throw std::invalid_argument(label +
-                                  " requires a complete rectangular grid.");
-    }
-    const auto position = traps.at(next);
-    const auto end = horizontal ? position.first : position.second;
-    if (end <= start) {
-      throw std::invalid_argument(label +
-                                  " requires increasing trap coordinates.");
-    }
-    return end - start;
-  };
-  const auto dx = spacing("column_spacing", cols, {0, 1}, origin.first, true);
-  const auto dy = spacing("row_spacing", rows, {1, 0}, origin.second, false);
-  constexpr auto limit =
-      static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max());
-  if (origin.first > limit || origin.second > limit ||
-      dx > (limit - origin.first) / cols ||
-      dy > (limit - origin.second) / rows) {
-    throw std::invalid_argument(label +
-                                " exceeds the compiler coordinate range.");
-  }
-  std::size_t i = 0;
-  for (const auto& [index, pos] : traps) {
-    const auto [r, c] = index;
-    if (r != i / cols || c != i % cols || r >= rows ||
-        pos != Position{origin.first + c * dx, origin.second + r * dy}) {
-      throw std::invalid_argument(
-          label +
-          " requires a complete rectangular grid with uniform spacing.");
-    }
-    ++i;
-  }
-  spec = {
-      {"id", id},
-      {"r", rows},
-      {"c", cols},
-      {"location", origin},
-      {"site_separation", {dx, dy}},
-  };
+  const auto dot = number.find('.');
+  const auto digits = dot < exponent ? static_cast<int>(exponent - dot - 1) : 0;
+  std::ostringstream result;
+  result.imbue(std::locale::classic());
+  result << std::fixed
+         << std::setprecision(
+                std::max(0, digits - std::stoi(number.substr(exponent + 1))))
+         << value;
+  return result.str();
 }
 
 } // namespace
+
 auto Architecture::fromNamachineFile(const std::string& filename)
     -> Architecture {
-  const std::ifstream input(filename);
+  std::ifstream input(filename);
   if (!input) {
     throw std::invalid_argument("Cannot open machine file: " + filename);
   }
@@ -424,116 +451,104 @@ auto Architecture::fromNamachineFile(const std::string& filename)
 
 auto Architecture::fromNamachineString(std::string_view machine)
     -> Architecture {
+  MachineReader reader(machine);
   try {
-    MachineReader reader(machine);
-    Machine parsed(reader);
-    if (!reader.settings || !reader.settings->contains("native_gates")) {
-      throw std::invalid_argument(
-          "Missing MQT QMAP compiler settings or native gate policy. "
-          "Re-export the original zoned architecture.");
-    }
-    if (!parsed.name) {
-      throw std::invalid_argument("Missing machine name.");
-    }
-    MachineReader defaultsReader(PLAYBACK);
-    const Machine defaults(defaultsReader);
-    for (const auto& [block, fields] : defaults.playbackFields) {
-      if (parsed.playbackFields[block] != fields) {
-        throw std::invalid_argument(
-            "Unsupported " + std::string(block) +
-            " settings. Expected MQT QMAP playback values.");
-      }
-    }
-    auto& spec = *reader.settings;
-    spec["name"] = *parsed.name;
-    if (spec.at("native_gates").is_null()) {
-      spec.erase("native_gates");
-    }
-    for (const auto* key : {"storage_zones", "entanglement_zones"}) {
-      for (auto& zone : spec.at(key)) {
-        auto& slms = zone.at("slms");
-        for (auto& slm : slms) {
-          readArray(slm, parsed.arrays);
-        }
-        if (slms.size() == 2 && std::string_view(key) == "entanglement_zones" &&
-            (slms[0]["r"] != slms[1]["r"] || slms[0]["c"] != slms[1]["c"])) {
-          throw std::invalid_argument(
-              "Paired entanglement arrays must have matching dimensions.");
-        }
-      }
-    }
-    if (!parsed.arrays.empty()) {
-      throw std::invalid_argument("Traps reference undeclared SLM " +
-                                  std::to_string(parsed.arrays.begin()->first) +
-                                  ".");
-    }
-    const auto global = parsed.zones.extract(GlobalZone::name);
-    if (!global) {
-      throw std::invalid_argument("Missing global rotation zone.");
-    }
-    auto& ranges = spec["rydberg_range"] = Json::array();
-    while (!parsed.zones.empty()) {
-      const auto name = getRydbergZoneName(ranges.size());
-      const auto zone = parsed.zones.extract(name);
-      if (!zone) {
-        throw std::invalid_argument("Expected CZ zone '" + name + "', found '" +
-                                    std::string(parsed.zones.begin()->first) +
-                                    "'.");
-      }
-      ranges.push_back(zone.mapped());
-    }
-    auto arch = fromJSON(spec);
-    const auto [x1, y1, x2, y2] = arch.getGlobalZone();
-    if (global.mapped() != std::pair{Position{x1, y1}, Position{x2, y2}}) {
-      throw std::invalid_argument(
-          "The global rotation zone must match the bounds of all arrays.");
-    }
-    return arch;
+    return readMachine(reader);
   } catch (const Json::exception& e) {
-    throw std::invalid_argument("Invalid MQT QMAP compiler settings: " +
+    throw std::invalid_argument("Invalid machine field: " +
                                 std::string(e.what()));
   }
 }
 
-auto Architecture::exportNAVizMachine() const -> std::string {
+auto Architecture::toNamachineString() const -> std::string {
   if (name.find('"') != std::string::npos) {
-    throw std::invalid_argument(
-        "MQT NAViz machine names cannot contain a double quote.");
+    throw std::invalid_argument("Machine names cannot contain a double quote.");
   }
-  std::stringstream ss;
-  ss << "name: \"" << name << "\"\n";
-  ss << PLAYBACK;
-  ss << SETTINGS_PREFIX << compilerSettings(*this).dump() << '\n';
-  const auto writeZone = [&ss](const auto& zoneName, std::size_t minX,
-                               std::size_t minY, std::size_t maxX,
-                               std::size_t maxY) {
-    ss << "zone " << zoneName << " {\n    from: (" << minX << ", " << minY
-       << ")\n    to: (" << maxX << ", " << maxY << ")\n}\n";
-  };
-  for (std::size_t i = 0; i < rydbergRangeMinX.size(); ++i) {
-    writeZone(getRydbergZoneName(i), rydbergRangeMinX.at(i),
-              rydbergRangeMinY.at(i), rydbergRangeMaxX.at(i),
-              rydbergRangeMaxY.at(i));
+  if (storageZones.empty() || entanglementZones.empty()) {
+    throw std::runtime_error(
+        "Cannot export a machine without storage and paired arrays.");
   }
-  const auto [minX, minY, maxX, maxY] = getGlobalZone();
-  writeZone(GlobalZone::name, minX, minY, maxX, maxY);
-  const auto writeTraps = [&](const SLM& slm) {
-    for (std::size_t row = 0; row < slm.nRows; ++row) {
-      for (std::size_t col = 0; col < slm.nCols; ++col) {
-        const auto [x, y] = exactSLMLocation(slm, row, col);
-        ss << "trap trap" << slm.id << "_" << row << "_" << col << " {\n";
-        ss << "    position: (" << x << ", " << y << ")\n}\n";
-      }
-    }
+  std::ostringstream out;
+  out.imbue(std::locale::classic());
+  out << "name: \"" << name << "\"\n";
+  const auto writeArray = [&](const SLM& slm) {
+    out << "    array " << slm.id << " { origin: (" << slm.location.first
+        << ", " << slm.location.second << ") rows: " << slm.nRows
+        << " columns: " << slm.nCols << " spacing: ("
+        << slm.siteSeparation.first << ", " << slm.siteSeparation.second
+        << ") }\n";
   };
+  out << "storage {\n";
   for (const auto& slm : storageZones) {
-    writeTraps(*slm);
+    writeArray(*slm);
   }
-  for (const auto& zone : entanglementZones) {
-    for (const auto& slm : *zone) {
-      writeTraps(slm);
+  out << "}\n";
+  for (const auto& pair : entanglementZones) {
+    out << "array_pair";
+    if (const auto id = pair->front().entanglementId_) {
+      out << ' ' << *id;
     }
+    out << " {\n";
+    for (const auto& slm : *pair) {
+      writeArray(slm);
+    }
+    out << "}\n";
   }
-  return ss.str();
+  for (std::size_t i = 0; i < rydbergRangeMinX.size(); ++i) {
+    out << "zone " << rydbergZoneName(i) << " {\n    role: cz\n    from: ("
+        << rydbergRangeMinX.at(i) << ", " << rydbergRangeMinY.at(i)
+        << ")\n    to: (" << rydbergRangeMaxX.at(i) << ", "
+        << rydbergRangeMaxY.at(i) << ")\n}\n";
+  }
+  if (nativeGates) {
+    out << "native_gates {\n";
+    const auto writeGates = [&](std::string_view mode, const auto& gates) {
+      if (!gates.empty()) {
+        out << "    " << mode << ": {";
+        bool comma = false;
+        for (const auto gate : gates) {
+          out << (comma ? ", " : "") << qc::toString(gate);
+          comma = true;
+        }
+        out << "}\n";
+      }
+    };
+    writeGates("global", nativeGates->global);
+    writeGates("local", nativeGates->local);
+    out << "    cz: " << std::boolalpha << nativeGates->cz << "\n}\n";
+  }
+  for (const auto& aod : aods) {
+    out << "aod " << aod->id << " { rows: " << aod->nRows
+        << " columns: " << aod->nCols
+        << " site_separation: " << aod->siteSeparation << " }\n";
+  }
+  const auto calibration = [&](const char* key, double rydberg, double single,
+                               double transfer) {
+    out << key << " {\n    rydberg_gate: " << decimal(rydberg)
+        << "\n    single_qubit_gate: " << decimal(single)
+        << "\n    atom_transfer: " << decimal(transfer) << "\n}\n";
+  };
+  if (operationDurations) {
+    calibration("operation_duration", operationDurations->timeRydbergGate,
+                operationDurations->timeSingleQubitGate,
+                operationDurations->timeAtomTransfer);
+  }
+  if (operationFidelities) {
+    calibration("operation_fidelity", operationFidelities->fidelityRydbergGate,
+                operationFidelities->fidelitySingleQubitGate,
+                operationFidelities->fidelityAtomTransfer);
+  }
+  if (qubitT1) {
+    out << "qubit_spec { T: " << decimal(*qubitT1) << " }\n";
+  }
+  out << "movement {\n    max_speed: " << decimal(playback.maxSpeed)
+      << "\n}\ntime {\n    load: " << decimal(playback.load)
+      << "\n    store: " << decimal(playback.store)
+      << "\n    ry: " << decimal(playback.ry)
+      << "\n    rz: " << decimal(playback.rz)
+      << "\n    cz: " << decimal(playback.cz)
+      << "\n    unit: \"us\"\n}\ndistance {\n    interaction: "
+      << decimal(playback.interaction) << "\n    unit: \"um\"\n}\n";
+  return out.str();
 }
 } // namespace na::zoned

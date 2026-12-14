@@ -161,14 +161,15 @@ TEST(ArchitectureTest, ExportMultipleRangesForOneEntanglementZone) {
   spec["rydberg_range"] = {{{0, 58}, {65, 85}}, {{0, 86}, {65, 105}}};
   const auto machine = Architecture::fromJSON(spec).exportNAVizMachine();
   EXPECT_THAT(machine,
-              ::testing::HasSubstr(
-                  "zone zone_cz1 {\n    from: (0, 86)\n    to: (65, 105)\n}"));
+              ::testing::HasSubstr("zone zone_cz1 {\n    role: cz\n    from: "
+                                   "(0, 86)\n    to: (65, 105)\n}"));
 }
 TEST_F(TwoZoneArchitectureTest, ImportCompilerSettings) {
+  arch.operationDurations->timeRydbergGate = 1e-8;
   const auto imported =
       Architecture::fromNamachineString(arch.exportNAVizMachine());
   ASSERT_TRUE(imported.operationDurations);
-  EXPECT_EQ(imported.operationDurations->timeRydbergGate, 0.36);
+  EXPECT_EQ(imported.operationDurations->timeRydbergGate, 1e-8);
   EXPECT_EQ(imported.operationDurations->timeSingleQubitGate, 52);
   EXPECT_EQ(imported.operationDurations->timeAtomTransfer, 15);
   ASSERT_TRUE(imported.operationFidelities);
@@ -181,15 +182,14 @@ TEST_F(TwoZoneArchitectureTest, ImportCompilerSettings) {
 
 TEST(ArchitectureTest, ImportOrderedArraysAndZoneIds) {
   auto original = Architecture::fromJSONFile(TEST_TWO_STORAGE_ARRAYS);
+  original.playback.maxSpeed = 17.5;
   std::swap(original.storageZones[0], original.storageZones[1]);
   const auto machine = original.exportNAVizMachine();
   EXPECT_THAT(machine,
-              ::testing::HasSubstr(
-                  "zone zone_cz0 {\n    from: (1, 24)\n    to: (21, 28)\n}"));
-  EXPECT_THAT(machine,
-              ::testing::HasSubstr(
-                  "zone global {\n    from: (2, 4)\n    to: (29, 36)\n}"));
+              ::testing::HasSubstr("zone zone_cz0 {\n    role: cz\n    from: "
+                                   "(1, 24)\n    to: (21, 28)\n}"));
   const auto imported = Architecture::fromNamachineString(machine);
+  EXPECT_EQ(imported.playback.maxSpeed, 17.5);
   ASSERT_EQ(imported.storageZones.size(), 2);
   EXPECT_EQ(imported.storageZones[0]->id, original.storageZones[0]->id);
   EXPECT_EQ(imported.storageZones[1]->id, original.storageZones[1]->id);
@@ -214,11 +214,10 @@ TEST(ArchitectureTest, RejectUnsupportedNamachine) {
                 ::testing::ThrowsMessage<std::invalid_argument>(
                     ::testing::HasSubstr(message)));
   };
-  rejects("// mqt-qmap-v1 ", "// ", "native gate policy");
-  rejects(R"("cz":true)", R"("cz":false,"cz":true)",
-          "Duplicate compiler setting: cz");
-  rejects("position: (24, 8)", "position: (25, 8)", "uniform spacing");
-  rejects("interaction: 10", "interaction: 2", "distance settings");
+  rejects("storage {", "trap legacy {", "Individual traps");
+  rejects("cz: true", "cz: false cz: true", "Duplicate machine property: cz");
+  rejects("array 2", "array 1", "Duplicate array ID");
+  rejects("interaction: 10", "interaction: 5", "interaction radius");
 }
 
 TEST(ArchitectureTest, InvalidName) {

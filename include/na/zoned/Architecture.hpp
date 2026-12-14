@@ -178,6 +178,19 @@ struct Architecture {
    * class. Outside the class, the AODs are only referenced.
    */
   std::vector<std::unique_ptr<AOD>> aods;
+  /// MQT NAViz playback settings in micrometers and microseconds.
+  struct Playback {
+    double maxSpeed = 30;
+    double load = 1;
+    double store = 1;
+    double ry = 1;
+    double rz = 1;
+    double cz = 1;
+    double interaction = 10;
+  };
+  Playback playback;
+  /// CZ target names in declaration order when imported from a machine file.
+  std::vector<std::string> rydbergZoneNames;
   /// Allowed input gates, if the architecture declares them.
   std::optional<NativeGates> nativeGates;
   /// A struct to define the operation durations.
@@ -261,10 +274,10 @@ public:
       -> Architecture;
   /**
    * @brief Load a zoned architecture from an MQT NAViz machine description.
-   * @details Reads positions from named traps and CZ bounds from numbered
-   * zones. The MQT QMAP settings specify array order, pairing, the pitch of
-   * singleton axes, and the native gate policy.
-   * @throws std::invalid_argument If settings are missing or the machine
+   * @details Uses storage arrays in declaration order and pairs sites at
+   * matching row and column indices. CZ instructions use the declared zone
+   * names.
+   * @throws std::invalid_argument If arrays are missing or the machine
    * cannot be represented by the zoned compiler.
    */
   [[nodiscard]] static auto fromNamachineString(std::string_view machine)
@@ -302,13 +315,19 @@ public:
       -> std::string {
     return "zone_cz" + std::to_string(index);
   }
+  /// Return the declared CZ target name or the default for a JSON architecture.
+  [[nodiscard]] auto rydbergZoneName(std::size_t index) const -> std::string {
+    return rydbergZoneNames.empty() ? getRydbergZoneName(index)
+                                    : rydbergZoneNames.at(index);
+  }
   /**
    * @brief Return the MQT NAViz `.namachine` description as a string.
-   * @details The description lists trap positions, the `global` zone for Y
-   * rotations, and the Rydberg zones for CZ gates. A comment preserves the
-   * compiler settings needed to import the machine.
+   * @details Preserves array order, CZ zones, native gates, and declared
+   * calibration.
    */
-  auto exportNAVizMachine() const -> std::string;
+  [[nodiscard]] auto toNamachineString() const -> std::string;
+  /// Return the MQT NAViz machine description.
+  auto exportNAVizMachine() const -> std::string { return toNamachineString(); }
   /**
    * @brief Write the MQT NAViz machine description to a stream.
    * @param os Output stream for the machine description.

@@ -405,7 +405,14 @@ auto Architecture::fromJSON(const nlohmann::json& json) -> Architecture {
                     std::array<SLM, 2>{SLM::fromJSON(zone["slms"].front()),
                                        SLM::fromJSON(zone["slms"].back())}));
             for (auto& slm : slmPair) {
-              slm.entanglementId_ = zone["zone_id"];
+              if (zone.contains("zone_id")) {
+                const auto& id = zone.at("zone_id");
+                if (!id.is_number_integer() || id < 0) {
+                  throw std::invalid_argument(
+                      "Entanglement zone ID must be a nonnegative integer.");
+                }
+                slm.entanglementId_ = id.get<std::size_t>();
+              }
               slm.entanglementZone_ = &slmPair;
             }
           } else {

@@ -12,8 +12,8 @@ releases may include breaking changes.
 
 ### Added
 
-- ✨ Compile zoned circuits from MQT NAViz `.namachine` files exported by MQT
-  QMAP ([#1283]) ([**@denialhaag**])
+- ✨ Compile zoned circuits from MQT NAViz machine files with trap arrays
+  ([#1283]) ([**@denialhaag**])
 - ✨ Allow both zoned compilers to start each qubit in a storage or entanglement
   trap ([#1271], [#1282]) ([**@denialhaag**], [**@burgholzer**])
 - ✨ Allow zoned architectures to declare global and local single-qubit gates

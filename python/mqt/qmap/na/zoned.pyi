@@ -44,10 +44,10 @@ class ZonedNeutralAtomArchitecture:
 
     @staticmethod
     def from_namachine_file(filename: str) -> ZonedNeutralAtomArchitecture:
-        """Create an architecture from a .namachine file.
+        """Create an architecture from an MQT NAViz `.namachine` file.
 
         Args:
-            filename: Path to the machine file exported by MQT QMAP.
+            filename: Path to the MQT NAViz machine file.
 
         Returns:
             The zoned architecture with its declared array order and native gates.
@@ -58,16 +58,16 @@ class ZonedNeutralAtomArchitecture:
 
     @staticmethod
     def from_namachine_string(machine: str) -> ZonedNeutralAtomArchitecture:
-        """Create an architecture from a .namachine string.
+        """Create an architecture from an MQT NAViz `.namachine` string.
 
         Args:
-            machine: Machine description with MQT QMAP compiler settings.
+            machine: Contents of the MQT NAViz machine file.
 
         Returns:
             The zoned architecture with its declared array order and native gates.
 
         Raises:
-            ValueError: If settings are missing or the machine cannot be represented.
+            ValueError: If the machine cannot be represented.
         """
 
     def to_namachine_file(self, filename: str) -> None:
