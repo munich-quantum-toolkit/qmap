@@ -31,6 +31,7 @@
 #include <stdexcept>
 #include <string>
 #include <tuple>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
@@ -347,12 +348,6 @@ auto Architecture::fromJSON(const nlohmann::json& json) -> Architecture {
     throw std::invalid_argument(
         "Storage zone configuration must be an array in architecture spec");
   }
-  const auto registerSLM = [&arch](const SLM& slm) {
-    const auto [it, inserted] = arch.slmsById.try_emplace(slm.id, &slm);
-    if (!inserted) {
-      it->second = nullptr;
-    }
-  };
   for (const auto& zone : json["storage_zones"]) {
     if (!zone.contains("slms") || !zone["slms"].is_array()) {
       throw std::invalid_argument(
@@ -361,7 +356,6 @@ auto Architecture::fromJSON(const nlohmann::json& json) -> Architecture {
     for (const auto& spec : zone["slms"]) {
       arch.storageZones.emplace_back(
           std::make_unique<SLM>(SLM::fromJSON(spec)));
-      registerSLM(*arch.storageZones.back());
     }
   }
   if (arch.storageZones.empty()) {
@@ -443,7 +437,6 @@ auto Architecture::fromJSON(const nlohmann::json& json) -> Architecture {
             for (auto& slm : slmPair) {
               slm.entanglementId_ = zone["zone_id"];
               slm.entanglementZone_ = &slmPair;
-              registerSLM(slm);
             }
           } else {
             throw std::invalid_argument("Entanglement zone configuration must "
@@ -600,13 +593,29 @@ auto Architecture::makeInitialPlacement(const size_t nQubits) const
 
 auto Architecture::resolveStoragePlacement(
     std::span<const SiteAddress> addresses) const -> Placement {
+  std::unordered_map<size_t, const SLM*> slms;
+  const auto registerSLM = [&slms](const SLM& slm) {
+    const auto [it, inserted] = slms.try_emplace(slm.id, &slm);
+    if (!inserted) {
+      it->second = nullptr; // The ID identifies more than one SLM.
+    }
+  };
+  for (const auto& slm : storageZones) {
+    registerSLM(*slm);
+  }
+  for (const auto& zone : entanglementZones) {
+    for (const auto& slm : *zone) {
+      registerSLM(slm);
+    }
+  }
+
   Placement placement;
   placement.reserve(addresses.size());
   std::unordered_set<std::pair<size_t, size_t>> occupied;
   occupied.reserve(addresses.size());
   for (const auto& [id, row, column] : addresses) {
-    const auto it = slmsById.find(id);
-    if (it == slmsById.end()) {
+    const auto it = slms.find(id);
+    if (it == slms.end()) {
       throw std::invalid_argument("Unknown SLM ID " + std::to_string(id) + ".");
     }
     if (it->second == nullptr) {

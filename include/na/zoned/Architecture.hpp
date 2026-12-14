@@ -210,8 +210,6 @@ struct Architecture {
   std::vector<std::size_t> rydbergRangeMaxY;
 
 private:
-  /// A null pointer marks an ID shared by multiple arrays.
-  std::unordered_map<size_t, const SLM*> slmsById;
   /// Nearest storage site for each entanglement trap.
   SLMMap<std::vector<std::vector<Site>>> entanglementToNearestStorageSite;
 

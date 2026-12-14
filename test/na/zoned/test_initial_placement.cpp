@@ -129,7 +129,6 @@ TYPED_TEST(InitialPlacementTest, ParallelGatesAcrossZones) {
   auto spec = nlohmann::json::parse(std::ifstream(TEST_TWO_STORAGE_ARRAYS));
   auto& storage = spec["storage_zones"][0]["slms"];
   storage.erase(1);
-  storage[0]["r"] = 1;
   storage[0]["c"] = 257;
   auto& zones = spec["entanglement_zones"];
   for (auto& slm : zones[0]["slms"]) {
@@ -137,9 +136,10 @@ TYPED_TEST(InitialPlacementTest, ParallelGatesAcrossZones) {
   }
   zones.push_back(zones.front());
   zones[1]["zone_id"] = 8;
-  zones[1]["slms"][0].update({{"id", 4}, {"location", {768, 26}}});
-  zones[1]["slms"][1].update({{"id", 5}, {"location", {770, 26}}});
-  spec["rydberg_range"].push_back({{766, 24}, {772, 28}});
+  zones[1]["slms"][0].update({{"id", 4}, {"location", {768, 28}}});
+  zones[1]["slms"][1].update({{"id", 5}, {"location", {770, 28}}});
+  spec["rydberg_range"][0] = {{2, 25}, {6, 27}};
+  spec["rydberg_range"].push_back({{766, 27}, {772, 29}});
   const auto arch = Architecture::fromJSON(spec);
   typename TypeParam::Config config;
   if constexpr (std::is_same_v<TypeParam, RoutingAwareCompiler>) {
@@ -151,7 +151,7 @@ TYPED_TEST(InitialPlacementTest, ParallelGatesAcrossZones) {
   circuit.cz(0, 1);
   circuit.cz(2, 3);
   const std::vector<SiteAddress> sites{
-      {0, 0, 0}, {0, 0, 1}, {0, 0, 2}, {0, 0, 3}};
+      {0, 0, 3}, {0, 1, 4}, {0, 1, 2}, {0, 0, 2}};
   const auto program = TypeParam(arch, config).compile(circuit, sites);
   const auto [valid, reason] = program.validate();
   ASSERT_TRUE(valid) << reason;
@@ -159,13 +159,17 @@ TYPED_TEST(InitialPlacementTest, ParallelGatesAcrossZones) {
     return op->template is<NAComputationGlobalCZOperation>();
   });
   ASSERT_NE(cz, program.end());
-  std::set<Location> targets;
-  for (const auto& atom : program.getAtoms()) {
-    targets.insert(program.getLocationOfAtomAfterOperation(*atom, **cz));
-  }
+  const auto location = [&](size_t q) {
+    return program.getLocationOfAtomAfterOperation(*program.getAtoms()[q],
+                                                   **cz);
+  };
+  EXPECT_EQ(location(0).y, location(1).y);
+  EXPECT_EQ(location(2).y, location(3).y);
+  const std::set<Location> targets{location(0), location(1), location(2),
+                                   location(3)};
   EXPECT_THAT(targets,
               ::testing::ElementsAre(Location{3, 26}, Location{5, 26},
-                                     Location{768, 26}, Location{770, 26}));
+                                     Location{768, 28}, Location{770, 28}));
 }
 
 TEST(InitialStoragePlacementTest, InvalidFillings) {
@@ -192,18 +196,24 @@ TEST(InitialStoragePlacementTest, InvalidFillings) {
 }
 
 TEST(InitialStoragePlacementTest, OnlyReferencedIDsMustBeUnique) {
-  auto spec = nlohmann::json::parse(std::ifstream(TEST_TWO_STORAGE_ARRAYS));
-  spec["entanglement_zones"][0]["slms"][0]["id"] = 1;
-  const auto arch = Architecture::fromJSON(spec);
+  auto arch = Architecture::fromJSONFile(TEST_TWO_STORAGE_ARRAYS);
   RoutingAwareCompiler compiler(arch);
+  arch.entanglementZones.front()->front().id = 1;
+  arch.storageZones.front()->id = 41;
   const qc::QuantumComputation circuit(1);
   const std::vector<SiteAddress> ambiguous{{1, 0, 0}};
   EXPECT_THAT([&] { (void)compiler.compile(circuit, ambiguous); },
               ::testing::ThrowsMessage<std::invalid_argument>(
                   ::testing::HasSubstr("Ambiguous SLM ID 1")));
   EXPECT_THAT(
-      compiler.compile(circuit, std::vector<SiteAddress>{{0, 0, 0}}).toString(),
-      ::testing::HasSubstr("atom (2.000, 8.000) atom0"));
+      [&] {
+        (void)compiler.compile(circuit, std::vector<SiteAddress>{{0, 0, 0}});
+      },
+      ::testing::ThrowsMessage<std::invalid_argument>(
+          ::testing::HasSubstr("Unknown SLM ID 0")));
+  EXPECT_THAT(compiler.compile(circuit, std::vector<SiteAddress>{{41, 0, 0}})
+                  .toString(),
+              ::testing::HasSubstr("atom (2.000, 8.000) atom0"));
   EXPECT_THAT(compiler.compile(circuit).toString(),
               ::testing::HasSubstr("atom (2.000, 11.000) atom0"));
 }

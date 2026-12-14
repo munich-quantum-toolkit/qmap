@@ -149,15 +149,6 @@ public:
       const qc::QuantumComputation& qComp,
       std::optional<std::span<const SiteAddress>> initialSites = std::nullopt)
       -> NAComputation {
-    if (initialSites && initialSites->size() != qComp.getNqubits()) {
-      throw std::invalid_argument(
-          "Initial placement requires " + std::to_string(qComp.getNqubits()) +
-          " sites, got " + std::to_string(initialSites->size()) + ".");
-    }
-    const auto& architecture = architecture_.get();
-    auto initialPlacement =
-        initialSites ? architecture.resolveStoragePlacement(*initialSites)
-                     : architecture.makeInitialPlacement(qComp.getNqubits());
     SPDLOG_INFO("*** MQT QMAP Zoned Neutral Atom Compiler ***");
 #if SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_DEBUG
     if (spdlog::should_log(spdlog::level::debug)) {
@@ -186,8 +177,17 @@ public:
 #endif // SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_DEBUG
 
     const auto compilationStart = std::chrono::system_clock::now();
+    if (initialSites && initialSites->size() != qComp.getNqubits()) {
+      throw std::invalid_argument(
+          "Initial placement requires " + std::to_string(qComp.getNqubits()) +
+          " sites, got " + std::to_string(initialSites->size()) + ".");
+    }
+    const auto& architecture = architecture_.get();
+    auto initialPlacement =
+        initialSites ? architecture.resolveStoragePlacement(*initialSites)
+                     : architecture.makeInitialPlacement(qComp.getNqubits());
     std::optional<qc::QuantumComputation> normalized;
-    if (const auto& gates = architecture_.get().nativeGates) {
+    if (const auto& gates = architecture.nativeGates) {
       SPDLOG_DEBUG("Validating native gate set...");
       normalized = gates->validate(qComp);
     }
