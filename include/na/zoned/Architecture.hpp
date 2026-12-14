@@ -309,11 +309,15 @@ public:
   auto exportNAVizMachine(const std::string& filename) const -> void {
     exportNAVizMachine(std::filesystem::path(filename));
   }
-  /// Fill storage arrays in architecture order, one row at a time.
-  /// Start at the last row of each array if the first storage array has a
-  /// smaller y-coordinate than the first entanglement array. Otherwise, start
-  /// at row zero.
-  /// @throws std::invalid_argument If the qubits exceed storage capacity.
+  /**
+   * @brief Fill storage arrays in architecture order, one row at a time.
+   * @details If the first storage array starts at a smaller y-coordinate than
+   * the first entanglement array, fill each array from its last row to its
+   * first. Otherwise, start at row zero. Columns always start at zero.
+   * @param nQubits Number of qubits to place.
+   * @return Storage sites in qubit order.
+   * @throws std::invalid_argument If the circuit exceeds storage capacity.
+   */
   [[nodiscard]] auto makeInitialPlacement(std::size_t nQubits) const
       -> Placement;
   /**
