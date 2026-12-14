@@ -290,7 +290,8 @@ public:
    * @param path Path to the output file.
    */
   auto exportNAVizMachine(const std::filesystem::path& path) const -> void {
-    exportNAVizMachine(std::ofstream(path));
+    const auto machine = exportNAVizMachine();
+    std::ofstream(path) << machine;
   }
   /**
    * @brief Write the MQT NAViz machine description to a file.
