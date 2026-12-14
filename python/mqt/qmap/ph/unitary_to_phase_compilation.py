@@ -117,11 +117,15 @@ class OptimizationResult:
             ``movement_mask`` is ``None`` or ``movement_mask.shape[0]``
             otherwise. Routing constraints are already applied. Excluded
             corner phase shifters have zero phase.
-        best_loss: Loss of ``phase_shifter_params`` (the minimum over all
-            steps), matching the returned parameters rather than the final step.
+        output_phases: Phases of the virtual output layer for the compared
+            output rows, from the same step as ``phase_shifter_params``.
+        best_loss: Loss of ``phase_shifter_params`` and ``output_phases`` (the
+            minimum over all steps), matching the returned parameters rather
+            than the final step.
     """
 
     phase_shifter_params: torch.Tensor
+    output_phases: torch.Tensor
     best_loss: float
 
 
@@ -143,7 +147,11 @@ def optimize_unitary_subcircuit_parameters(
 ) -> OptimizationResult:
     """Optimize phase-shifter parameters to approximate a target unitary.
 
-    Runs an Adam optimizer with optional learning-rate scheduling.
+    Runs an Adam optimizer with optional learning-rate scheduling. The
+    optimizer also trains one phase per compared output row. These output
+    phases complete the mesh to a universal decomposition when the computation
+    zone does not start on an even mode. They do not change any photon
+    detection probability, so the chip does not need to apply them.
 
     Args:
         target_unitary: Target unitary tensor of shape ``(target_dim, target_dim)``.
@@ -195,11 +203,13 @@ def optimize_unitary_subcircuit_parameters(
     phase_shifter_params = reshape_flattened_params_to_grid(
         init_flat, num_modes_opt, exclude_edge_phase_shifters=exclude_edge_phase_shifters
     ).requires_grad_(True)
+    num_output_rows = num_modes_opt if output_rows is None else len(output_rows)
+    output_phases = torch.zeros(num_output_rows, dtype=torch.float64, requires_grad=True)
     routing_transform = (
         None if movement_mask is None else precompute_routing_transform(movement_mask, optimize_routing_parameters)
     )
 
-    optimizer = torch.optim.Adam([phase_shifter_params], lr=lr)
+    optimizer = torch.optim.Adam([phase_shifter_params, output_phases], lr=lr)
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
         optimizer,
         mode="min",
@@ -210,6 +220,7 @@ def optimize_unitary_subcircuit_parameters(
 
     best_loss = float("inf")
     best_params = phase_shifter_params.detach().clone()
+    best_output_phases = output_phases.detach().clone()
     patience_ref_loss = float("inf")
     no_improve_steps = 0
 
@@ -229,6 +240,7 @@ def optimize_unitary_subcircuit_parameters(
         )
         if output_rows is not None:
             u_model = u_model[output_rows]
+        u_model = torch.exp(1j * output_phases).unsqueeze(1) * u_model
         loss = fidelity_loss(u_model, target_unitary)
 
         loop_loss = loss.item()
@@ -236,6 +248,7 @@ def optimize_unitary_subcircuit_parameters(
         if loop_loss < best_loss:
             best_loss = loop_loss
             best_params = ps_for_build.detach().clone()
+            best_output_phases = output_phases.detach().clone()
 
         if loop_loss < patience_ref_loss - min_improvement:
             patience_ref_loss = loop_loss
@@ -259,5 +272,6 @@ def optimize_unitary_subcircuit_parameters(
 
     return OptimizationResult(
         phase_shifter_params=torch.remainder(best_params, TWO_PI),
+        output_phases=torch.remainder(best_output_phases, TWO_PI),
         best_loss=best_loss,
     )

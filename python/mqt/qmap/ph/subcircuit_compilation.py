@@ -65,13 +65,18 @@ class CompilationResult:
             lower mode of each dual-rail pair), length ``target_dim // 2``.
         output_ports: Physical mode indices of the computation zone where the
             output photons are measured, length ``target_dim``.
-        loss: Fidelity loss of the returned phases.
+        output_phases: Phase on each output port, in the order of
+            ``output_ports``. The optimizer trains these phases with
+            ``phases``. They do not change any photon detection probability, so
+            the chip does not need to apply them.
+        loss: Fidelity loss of ``phases`` together with ``output_phases``.
         compute_time: Elapsed seconds for routing and phase optimization.
     """
 
     phases: list[float]
     input_ports: list[int]
     output_ports: list[int]
+    output_phases: list[float]
     loss: float
     compute_time: float
 
@@ -233,6 +238,7 @@ def compile_subcircuit(
         phases=result.phase_shifter_params.t().flatten().tolist(),
         input_ports=input_ports,
         output_ports=output_ports,
+        output_phases=result.output_phases.tolist(),
         loss=result.best_loss,
         compute_time=time.perf_counter() - start,
     )

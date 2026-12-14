@@ -249,7 +249,7 @@ def test_output_ports_follow_extreme_routing(extreme_routing_chip) -> None:
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
 @pytest.mark.parametrize("exclude_corners", [False, True])
 def test_returned_phases_reproduce_loss(dtype: torch.dtype, exclude_corners: bool) -> None:
-    """The programmed phases and physical ports reproduce the reported fidelity."""
+    """The programmed phases, output phases, and physical ports reproduce the reported loss."""
     target = _reproducible_unitary(2, seed=11).to(dtype)
     bs = torch.tensor([0.4, 0.6] * 6, dtype=torch.float64)
     result = compile_subcircuit(
@@ -261,7 +261,9 @@ def test_returned_phases_reproduce_loss(dtype: torch.dtype, exclude_corners: boo
     )
     grid = torch.tensor(result.phases, dtype=torch.float64).reshape(4, 4).T
     unitary = build_unitary_selected_columns_from_components(4, bs, grid, result.input_ports, exclude_corners)
-    measured_loss = fidelity_loss(unitary[result.output_ports], target[:, ::2])
+    output_phases = torch.exp(1j * torch.tensor(result.output_phases, dtype=torch.float64)).unsqueeze(1)
+    measured_loss = fidelity_loss(output_phases * unitary[result.output_ports], target[:, ::2])
+    assert len(result.output_phases) == len(result.output_ports)
     assert result.loss == pytest.approx(measured_loss.item(), abs=1e-12)
 
 
