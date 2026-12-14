@@ -114,7 +114,12 @@ auto NAComputation::validate() const -> std::pair<bool, std::string> {
                << " (atom already loaded)\n";
             return {false, ss.str()};
           }
-          occupied.erase(currentLocations.at(atom));
+          const auto it = currentLocations.find(atom);
+          if (it == currentLocations.end()) {
+            ss << "Error in op number " << counter << " (unknown atom)\n";
+            return {false, ss.str()};
+          }
+          occupied.erase(it->second);
         }
       } else {
         //===-----------------------------------------------------------------//

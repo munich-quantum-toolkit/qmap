@@ -24,6 +24,7 @@
 #include <gtest/gtest.h>
 #include <sstream>
 #include <stdexcept>
+#include <string>
 #include <tuple>
 #include <vector>
 
@@ -160,13 +161,19 @@ protected:
 
 } // namespace
 
-TEST_F(NAComputationValidateAODConstraints, AtomAlreadyLoaded) {
+TEST_F(NAComputationValidateAODConstraints, InvalidLoads) {
   qc.emplaceBack<NAComputationLoadOperation>(
       std::vector{atom0, atom2},
       std::vector{Location{.x = 0, .y = 1}, Location{.x = 1, .y = 1}});
   EXPECT_TRUE(qc.validate().first);
   qc.emplaceBack<NAComputationLoadOperation>(*atom0, Location{.x = 0, .y = 1});
   EXPECT_FALSE(qc.validate().first);
+
+  NAComputation other;
+  other.emplaceBack<NAComputationLoadOperation>(*atom0);
+  const auto [valid, reason] = other.validate();
+  EXPECT_FALSE(valid);
+  EXPECT_NE(reason.find("unknown atom"), std::string::npos);
 }
 TEST_F(NAComputationValidateAODConstraints, AtomNotLoaded) {
   qc.emplaceBack<NAComputationMoveOperation>(*atom0, Location{.x = 0, .y = 1});
