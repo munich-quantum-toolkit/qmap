@@ -255,12 +255,16 @@ public:
     std::size_t maxX;
     std::size_t maxY;
   };
-  /// Return the bounds of all storage and entanglement arrays.
-  /// @details Each array extends one site spacing past its last column in x and
-  /// one site spacing past its last row in y.
-  /// @throws std::runtime_error If the architecture has no arrays.
+  /**
+   * @brief Return the bounds of all storage and entanglement arrays.
+   * @details Each array extends one site spacing past its last column in x and
+   * one site spacing past its last row in y.
+   * @throws std::runtime_error If the architecture has no arrays.
+   */
   [[nodiscard]] auto getGlobalZone() const -> GlobalZone;
-  /// Name the CZ target by its zero-based index in `rydberg_range`.
+  /**
+   * @brief Return the CZ target name for a zero-based index in `rydberg_range`.
+   */
   [[nodiscard]] static auto getRydbergZoneName(std::size_t index)
       -> std::string {
     return "zone_cz" + std::to_string(index);
