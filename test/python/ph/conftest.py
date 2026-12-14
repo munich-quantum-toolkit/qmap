@@ -68,8 +68,7 @@ def _build_extreme_routing_bs(seed: int) -> list[float]:
     distinct magnitudes far from 0.5, so each MZI is near-perfect at exactly one of
     bar/cross and clearly poor at the other -- the strong contrast that forces a
     unique route. Computation-zone layers 4-7 are ideal (0.5), a universal
-    interferometer that can realize any target. Ordering matches
-    :func:`generate_beam_splitter_matrix` (layer by layer, MZI by MZI, r_in/r_out).
+    interferometer that can realize any target.
     """
     rng = np.random.default_rng(seed)
     values: list[float] = []
