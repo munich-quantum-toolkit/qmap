@@ -180,24 +180,27 @@ Raises:
     ValueError: If the machine cannot be represented.)pb");
 
   architecture.def(
-      "to_namachine_file",
-      [](na::zoned::Architecture& self, const std::string& filename) -> void {
-        self.exportNAVizMachine(filename);
-      },
-      "filename"_a, R"pb(Write the architecture to a .namachine file.
+      "to_namachine_file", &na::zoned::Architecture::toNamachineFile,
+      "filename"_a,
+      R"pb(Write the architecture to an MQT NAViz `.namachine` file.
 
 Args:
-    filename: The path to the .namachine file)pb");
+    filename: Path to the MQT NAViz machine file.
+
+Raises:
+    RuntimeError: If arrays are missing or the file cannot be written.
+    ValueError: If the machine name contains a double quote or a value is not finite.)pb");
 
   architecture.def(
-      "to_namachine_string",
-      [](na::zoned::Architecture& self) -> std::string {
-        return self.toNamachineString();
-      },
-      R"pb(Get the architecture as a .namachine string.
+      "to_namachine_string", &na::zoned::Architecture::toNamachineString,
+      R"pb(Return the architecture as an MQT NAViz `.namachine` string.
 
 Returns:
-    The architecture as a .namachine string)pb");
+    The machine description with its declared array order and native gates.
+
+Raises:
+    RuntimeError: If storage or paired arrays are missing.
+    ValueError: If the machine name contains a double quote or a value is not finite.)pb");
 
   //===--------------------------------------------------------------------===//
   // Placement Method Enum

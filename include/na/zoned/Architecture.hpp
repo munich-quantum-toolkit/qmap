@@ -15,7 +15,6 @@
 
 #include <array>
 #include <cstddef>
-#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <istream>
@@ -324,39 +323,18 @@ public:
    * @brief Return the MQT NAViz `.namachine` description as a string.
    * @details Preserves array order, CZ zones, native gates, and declared
    * calibration.
+   * @throws std::runtime_error If storage or paired arrays are missing.
+   * @throws std::invalid_argument If the name contains a double quote or a
+   * numeric value is not finite.
    */
   [[nodiscard]] auto toNamachineString() const -> std::string;
-  /// Return the MQT NAViz machine description.
-  auto exportNAVizMachine() const -> std::string { return toNamachineString(); }
   /**
-   * @brief Write the MQT NAViz machine description to a stream.
-   * @param os Output stream for the machine description.
+   * @brief Write the architecture to an MQT NAViz `.namachine` file.
+   * @details Builds the description with toNamachineString() before opening
+   * the file, so an invalid architecture leaves an existing file intact.
+   * @throws std::runtime_error If the file cannot be written.
    */
-  auto exportNAVizMachine(std::ostream&& os) const -> void {
-    os << exportNAVizMachine();
-  }
-  /**
-   * @brief Write the MQT NAViz machine description to a stream.
-   * @param os Output stream for the machine description.
-   */
-  auto exportNAVizMachine(std::ostream& os) const -> void {
-    exportNAVizMachine(std::move(os));
-  }
-  /**
-   * @brief Write the MQT NAViz machine description to a file.
-   * @param path Path to the output file.
-   */
-  auto exportNAVizMachine(const std::filesystem::path& path) const -> void {
-    const auto machine = exportNAVizMachine();
-    std::ofstream(path) << machine;
-  }
-  /**
-   * @brief Write the MQT NAViz machine description to a file.
-   * @param filename Path to the output file.
-   */
-  auto exportNAVizMachine(const std::string& filename) const -> void {
-    exportNAVizMachine(std::filesystem::path(filename));
-  }
+  auto toNamachineFile(const std::string& filename) const -> void;
   /// Return the total number of traps in the storage arrays.
   [[nodiscard]] auto getStorageCapacity() const -> std::size_t;
   /**

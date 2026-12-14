@@ -22,6 +22,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 namespace na::zoned {
@@ -146,20 +147,34 @@ TEST(ArchitectureTest, NearestSitesAcrossArrays) {
 }
 TEST_F(TwoZoneArchitectureTest, FailedExportPreservesMachineFile) {
   const auto path = arch.name + ".namachine";
-  ASSERT_NO_THROW(arch.exportNAVizMachine(path));
-  EXPECT_THROW(Architecture{}.exportNAVizMachine(path), std::runtime_error);
+  const auto original = arch.toNamachineString();
+  ASSERT_NO_THROW(arch.toNamachineFile(path));
+  arch.operationDurations->timeRydbergGate =
+      std::numeric_limits<double>::infinity();
+  EXPECT_THROW(arch.toNamachineFile(path), std::invalid_argument);
   std::ostringstream contents;
   contents << std::ifstream(path).rdbuf();
-  EXPECT_EQ(contents.str(), arch.exportNAVizMachine());
+  EXPECT_EQ(contents.str(), original);
   std::filesystem::remove(path);
 }
+TEST_F(TwoZoneArchitectureTest, MachineFileErrors) {
+  const auto path =
+      (std::filesystem::path(TEST_FOUR_ATOMS_MACHINE) / "missing").string();
+  EXPECT_THAT([&] { return Architecture::fromNamachineFile(path); },
+              ::testing::ThrowsMessage<std::invalid_argument>(
+                  ::testing::HasSubstr(path)));
+  EXPECT_THAT(
+      [&] { arch.toNamachineFile(path); },
+      ::testing::ThrowsMessage<std::runtime_error>(::testing::HasSubstr(path)));
+}
 TEST(ArchitectureTest, ExportEmptyArchitecture) {
-  EXPECT_THROW(Architecture{}.exportNAVizMachine(), std::runtime_error);
+  EXPECT_THROW(std::ignore = Architecture{}.toNamachineString(),
+               std::runtime_error);
 }
 TEST(ArchitectureTest, ExportMultipleRangesForOneEntanglementZone) {
   auto spec = nlohmann::json::parse(architectureJson);
   spec["rydberg_range"] = {{{0, 58}, {65, 85}}, {{0, 86}, {65, 105}}};
-  const auto machine = Architecture::fromJSON(spec).exportNAVizMachine();
+  const auto machine = Architecture::fromJSON(spec).toNamachineString();
   EXPECT_THAT(machine,
               ::testing::HasSubstr("zone zone_cz1 {\n    role: cz\n    from: "
                                    "(0, 86)\n    to: (65, 105)\n}"));
@@ -167,7 +182,7 @@ TEST(ArchitectureTest, ExportMultipleRangesForOneEntanglementZone) {
 TEST_F(TwoZoneArchitectureTest, ImportCompilerSettings) {
   arch.operationDurations->timeRydbergGate = 1e-8;
   const auto imported =
-      Architecture::fromNamachineString(arch.exportNAVizMachine());
+      Architecture::fromNamachineString(arch.toNamachineString());
   ASSERT_TRUE(imported.operationDurations);
   EXPECT_EQ(imported.operationDurations->timeRydbergGate, 1e-8);
   EXPECT_EQ(imported.operationDurations->timeSingleQubitGate, 52);
@@ -184,7 +199,7 @@ TEST(ArchitectureTest, ImportOrderedArraysAndZoneIds) {
   auto original = Architecture::fromJSONFile(TEST_TWO_STORAGE_ARRAYS);
   original.playback.maxSpeed = 17.5;
   std::swap(original.storageZones[0], original.storageZones[1]);
-  const auto machine = original.exportNAVizMachine();
+  const auto machine = original.toNamachineString();
   EXPECT_THAT(machine,
               ::testing::HasSubstr("zone zone_cz0 {\n    role: cz\n    from: "
                                    "(1, 24)\n    to: (21, 28)\n}"));
@@ -203,7 +218,7 @@ TEST(ArchitectureTest, ImportOrderedArraysAndZoneIds) {
 
 TEST(ArchitectureTest, RejectUnsupportedNamachine) {
   const auto machine =
-      Architecture::fromJSONFile(TEST_FOUR_ATOMS_JSON).exportNAVizMachine();
+      Architecture::fromJSONFile(TEST_FOUR_ATOMS_JSON).toNamachineString();
   const auto rejects = [&](std::string_view from, std::string_view to,
                            const char* message) {
     auto edited = machine;

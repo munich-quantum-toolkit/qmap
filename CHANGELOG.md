@@ -24,6 +24,8 @@ releases may include breaking changes.
 
 ### Changed
 
+- 💥 Replace the C++ `exportNAVizMachine` overloads with `toNamachineFile` and
+  `toNamachineString` ([#1283]) ([**@denialhaag**])
 - 🐛 Require distinct trap positions, matching dimensions for paired arrays, and
   valid CZ zone coverage when loading a zoned architecture ([#1282])
   ([**@denialhaag**], [**@burgholzer**])

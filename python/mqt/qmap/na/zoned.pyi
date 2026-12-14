@@ -71,17 +71,25 @@ class ZonedNeutralAtomArchitecture:
         """
 
     def to_namachine_file(self, filename: str) -> None:
-        """Write the architecture to a .namachine file.
+        """Write the architecture to an MQT NAViz `.namachine` file.
 
         Args:
-            filename: The path to the .namachine file
+            filename: Path to the MQT NAViz machine file.
+
+        Raises:
+            RuntimeError: If arrays are missing or the file cannot be written.
+            ValueError: If the machine name contains a double quote or a value is not finite.
         """
 
     def to_namachine_string(self) -> str:
-        """Get the architecture as a .namachine string.
+        """Return the architecture as an MQT NAViz `.namachine` string.
 
         Returns:
-            The architecture as a .namachine string
+            The machine description with its declared array order and native gates.
+
+        Raises:
+            RuntimeError: If storage or paired arrays are missing.
+            ValueError: If the machine name contains a double quote or a value is not finite.
         """
 
 class PlacementMethod(enum.Enum):

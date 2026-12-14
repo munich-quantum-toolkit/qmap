@@ -460,6 +460,16 @@ auto Architecture::fromNamachineString(std::string_view machine)
   }
 }
 
+auto Architecture::toNamachineFile(const std::string& filename) const -> void {
+  const auto machine = toNamachineString();
+  std::ofstream file(filename);
+  file << machine;
+  file.close();
+  if (!file) {
+    throw std::runtime_error("Cannot write machine file: " + filename);
+  }
+}
+
 auto Architecture::toNamachineString() const -> std::string {
   if (name.find('"') != std::string::npos) {
     throw std::invalid_argument("Machine names cannot contain a double quote.");

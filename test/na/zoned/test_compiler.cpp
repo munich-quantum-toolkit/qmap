@@ -297,7 +297,7 @@ TEST_F(NativeGateTest, ControlledGates) {
 
   arch.nativeGates->cz = false;
   const auto imported =
-      Architecture::fromNamachineString(arch.exportNAVizMachine());
+      Architecture::fromNamachineString(arch.toNamachineString());
   ASSERT_TRUE(imported.nativeGates);
   EXPECT_EQ(imported.nativeGates->global, arch.nativeGates->global);
   EXPECT_EQ(imported.nativeGates->local, arch.nativeGates->local);

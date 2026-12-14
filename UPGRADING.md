@@ -40,6 +40,11 @@ native gate information needed for compilation. To compile from an older export,
 re-export its original JSON architecture. For playback of a new export, use an
 MQT NAViz build that supports array blocks.
 
+The C++ zoned architecture replaces the `exportNAVizMachine` overloads with
+separate file and string methods. Use `arch.toNamachineFile(filename)` to write
+a file, `arch.toNamachineString()` to get its contents, or
+`stream << arch.toNamachineString()` to write to a stream.
+
 Regenerate compiled circuits that apply a Hadamard or another supported
 single-qubit gate to every atom in a custom gate. MQT QMAP emits a global Y
 rotation for Y and RY, and local RZ or U3 operations for the other gates.
