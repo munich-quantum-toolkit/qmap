@@ -16,12 +16,7 @@ from dataclasses import dataclass
 
 import torch
 
-from .graph import construct_graph
-from .routing import (
-    get_best_route,
-    infer_input_and_output_ports,
-    route_to_movement_mask,
-)
+from .routing import infer_input_and_output_ports, route_photons, route_to_movement_mask
 from .unitary_to_phase_compilation import optimize_unitary_subcircuit_parameters
 
 
@@ -38,6 +33,14 @@ class OptimizationConfig:
             shifters are excluded from the parameter set.
         optimize_routing_parameters: If ``True``, routing MZI cells
             contribute a single trainable degree of freedom.
+        routing_cross_weight: Expected transmission of one cross for the input
+            port selection, in ``(0, 1]``. ``None`` uses the mean cross
+            fidelity of the chip. ``1.0`` selects input ports by transmission
+            alone.
+        routing_lateness_weight: Extra routing cost of a cross per remaining
+            routing layer. A positive value moves crosses toward the
+            computation zone, which keeps photons out of the computation zone
+            modes until they need to enter. ``0.0`` routes by loss alone.
     """
 
     lr: float = 0.05
@@ -45,6 +48,8 @@ class OptimizationConfig:
     max_iterations: int = 10000
     exclude_edge_phase_shifters: bool = False
     optimize_routing_parameters: bool = True
+    routing_cross_weight: float | None = None
+    routing_lateness_weight: float = 0.0
 
 
 @dataclass
@@ -86,6 +91,7 @@ def _validate_compile_inputs(
     input_transmissions: list[float],
     output_transmissions: list[float],
     target_unitary: torch.Tensor,
+    config: OptimizationConfig,
 ) -> None:
     """Reject malformed public inputs before any routing work begins.
 
@@ -98,10 +104,12 @@ def _validate_compile_inputs(
             ``chip_dim``).
         output_transmissions: Per-mode output transmission coefficients.
         target_unitary: Target unitary tensor.
+        config: Optimization and routing settings.
 
     Raises:
         ValueError: If any input has the wrong shape, a non-finite value, or a
-            coefficient outside ``[0, 1]``.
+            coefficient outside ``[0, 1]``, or if a routing weight is outside
+            its range.
     """
     if target_unitary.ndim != 2 or target_unitary.shape[0] != target_unitary.shape[1]:
         msg = f"target_unitary must be a square 2D matrix, got shape {tuple(target_unitary.shape)}."
@@ -150,6 +158,13 @@ def _validate_compile_inputs(
             msg = f"beam_splitter_reflectivities values must be finite and in [0, 1], got {value}."
             raise ValueError(msg)
 
+    if config.routing_cross_weight is not None and not 0.0 < config.routing_cross_weight <= 1.0:
+        msg = f"routing_cross_weight must be in (0, 1], got {config.routing_cross_weight}."
+        raise ValueError(msg)
+    if not math.isfinite(config.routing_lateness_weight) or config.routing_lateness_weight < 0.0:
+        msg = f"routing_lateness_weight must be finite and nonnegative, got {config.routing_lateness_weight}."
+        raise ValueError(msg)
+
 
 def compile_subcircuit(
     beam_splitter_reflectivities: list[float],
@@ -163,10 +178,10 @@ def compile_subcircuit(
     ``chip_dim`` is derived from ``len(input_transmissions)`` and
     ``target_dim`` from ``target_unitary.shape[0]``.
 
-    The compiler searches for the optimal photon routing through the chip
-    (the path minimizing overall photon loss, independent of the target
-    operation) and then optimizes the phase-shifter parameters for that
-    placement.
+    The compiler routes each photon from its input port to the computation
+    zone without shared MZIs, independent of the target operation (see
+    :func:`routing.route_photons`). It then optimizes the phase-shifter
+    parameters for these routes.
 
     Args:
         beam_splitter_reflectivities: Flat list of measured chip beam-splitter
@@ -191,7 +206,9 @@ def compile_subcircuit(
             transmission vector does not have exactly ``chip_dim`` finite values
             in ``[0, 1]``; or if ``beam_splitter_reflectivities`` does not have
             exactly ``chip_dim * (chip_dim - 1)`` finite values in ``[0, 1]``;
-            or if no route has nonzero transmission.
+            if ``config.routing_cross_weight`` is not in ``(0, 1]`` or
+            ``config.routing_lateness_weight`` is negative or not finite; or
+            if no MZI-disjoint routes with nonzero transmission exist.
 
     Note:
         No hardware simulation is performed, so this step is suitable
@@ -205,21 +222,24 @@ def compile_subcircuit(
         input_transmissions,
         output_transmissions,
         target_unitary,
+        config,
     )
 
     chip_dim = len(input_transmissions)
     target_dim = int(target_unitary.shape[0])
 
     start = time.perf_counter()
-    routing_graph = construct_graph(
-        chip_dim, target_dim, input_transmissions, output_transmissions, beam_splitter_reflectivities
+    routing = route_photons(
+        chip_dim,
+        target_dim,
+        input_transmissions,
+        output_transmissions,
+        beam_splitter_reflectivities,
+        cross_weight=config.routing_cross_weight,
+        lateness_weight=config.routing_lateness_weight,
     )
-    route, _ = get_best_route(routing_graph.graph, routing_graph.layers)
-    if not route:
-        msg = "No route with nonzero transmission reaches an output window."
-        raise ValueError(msg)
-    movement_mask = route_to_movement_mask(route, chip_dim, target_dim)
-    input_ports, output_ports = infer_input_and_output_ports(route, target_dim)
+    movement_mask = route_to_movement_mask(routing, chip_dim, target_dim)
+    input_ports, output_ports = infer_input_and_output_ports(routing, target_dim)
 
     result = optimize_unitary_subcircuit_parameters(
         target_unitary=target_unitary,

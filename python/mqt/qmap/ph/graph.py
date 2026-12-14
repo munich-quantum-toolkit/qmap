@@ -6,7 +6,7 @@
 #
 # Licensed under the MIT License
 
-"""Routing graph construction and fidelity scoring for the photonic compiler."""
+"""Routing graphs and fidelity scoring for the photonic compiler."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 import rustworkx as rx
 
-from .mesh import mzi_top_modes
+from .mesh import mzi_top_mode, mzi_top_modes
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -73,131 +73,82 @@ def _loss_cost(fidelities: Iterable[float]) -> float:
     return sum(-math.log(min(value, 1.0)) if value > 0 else math.inf for value in fidelities)
 
 
-def get_edge_cost_for_graph_layer(
-    graph_layer: int,
-    source_node_idx: int,
-    target_node_idx: int,
-    bar_fidelities: list[float],
-    cross_fidelities: list[float],
-    chip_dim: int,
-    target_dim: int = 4,
-) -> float:
-    """Compute the cost of routing a dual-rail photon window through one layer.
-
-    Args:
-        graph_layer: Graph layer being left; physical layer is one less.
-        source_node_idx: Physical mode occupied by the first photon.
-        target_node_idx: Physical mode of that photon after the layer.
-        bar_fidelities: Bar probabilities in layer and MZI order.
-        cross_fidelities: Cross probabilities in layer and MZI order.
-        chip_dim: Number of spatial modes.
-        target_dim: Even width of the computation zone.
-
-    Returns:
-        Sum of negative log probabilities for the traversed MZIs. Uncoupled
-        edge modes contribute no loss.
-
-    Raises:
-        ValueError: If the transition does not follow the mesh pairing or the
-            target dimension is odd.
-    """
-    chip_layer = graph_layer - 1
-    tops = mzi_top_modes(chip_dim, chip_layer)
-    source_top = source_node_idx if source_node_idx in tops else source_node_idx - 1
-    if source_node_idx != target_node_idx and not (
-        source_top in tops and {source_node_idx, target_node_idx} == {source_top, source_top + 1}
-    ):
-        msg = f"Invalid edge: nodes {source_node_idx} and {target_node_idx} do not form an MZI pair."
-        raise ValueError(msg)
-    if target_dim % 2:
-        msg = f"target_dim must be even, got {target_dim}."
-        raise ValueError(msg)
-
-    offset = sum(len(mzi_top_modes(chip_dim, layer)) for layer in range(chip_layer))
-    fidelities = bar_fidelities if source_node_idx == target_node_idx else cross_fidelities
-    traversed = []
-    for mode in range(source_node_idx, source_node_idx + target_dim, 2):
-        top = mode if mode in tops else mode - 1
-        if top in tops:
-            traversed.append(fidelities[offset + tops.index(top)])
-    return _loss_cost(traversed)
-
-
 @dataclass
 class RoutingGraph:
-    """Routing DAG and its per-layer node indices."""
+    """Routing DAG of one photon and its per-layer node indices.
+
+    ``layers`` holds the source, one node per mode for each layer boundary of
+    the routing region, and the sink.
+    """
 
     graph: rx.PyDiGraph
-    layers: list[rx.NodeIndices]
+    layers: list[list[int]]
 
 
-def construct_graph(
+def _mzi_offsets(chip_dim: int) -> list[int]:
+    """Return the index of the first MZI of each layer in layer and MZI order."""
+    offsets = [0]
+    for layer in range(chip_dim - 1):
+        offsets.append(offsets[-1] + len(mzi_top_modes(chip_dim, layer)))
+    return offsets
+
+
+def construct_photon_graph(
     chip_dim: int,
     target_dim: int,
-    input_transmission: list[float],
-    output_transmission: list[float],
-    beam_splitter_reflectivities: list[float],
+    input_port: int,
+    exit_modes: list[int],
+    blocked_mzis: set[tuple[int, int]],
+    bar_fidelities: list[float],
+    cross_fidelities: list[float],
+    lateness_weight: float = 0.0,
 ) -> RoutingGraph:
-    """Construct the routing DAG for photon placement optimization.
+    """Construct the routing DAG of one photon through the routing region.
 
-    Source edges select dual-rail input modes. Each intermediate edge routes
-    those photons through one physical layer. Sink edges select the output
-    window. Weights are negative log transmission probabilities.
+    The source connects to the input port. Each MZI adds a bar edge and a cross
+    edge with weight ``-log`` of its fidelity. A step with zero fidelity has no
+    edge. An uncoupled edge mode passes without loss. Blocked MZIs have no
+    edges, so the photon cannot share an MZI with an earlier photon. The exit
+    modes connect to the sink.
 
     Args:
         chip_dim: Total number of spatial modes on the chip.
-        target_dim: Dimension of the target unitary.
-        input_transmission: Per-mode input transmission probabilities.
-        output_transmission: Per-mode output transmission probabilities.
-        beam_splitter_reflectivities: Flat in/out reflectivity pairs in layer
-            and MZI order.
+        target_dim: Width of the computation zone.
+        input_port: Spatial mode where the photon enters.
+        exit_modes: Computation-zone modes the photon may reach.
+        blocked_mzis: ``(layer, upper mode)`` of MZIs used by earlier photons.
+        bar_fidelities: Bar probabilities in layer and MZI order.
+        cross_fidelities: Cross probabilities in layer and MZI order.
+        lateness_weight: Extra cost of a cross per remaining routing layer. A
+            positive value moves crosses toward the computation zone.
 
     Returns:
         Weighted directed acyclic graph and its layer indices.
-
-    Raises:
-        ValueError: If the target is not positive and even, the chip is no
-            larger than the target, or the chip dimension is odd.
     """
-    if target_dim <= 0:
-        msg = f"target_dim must be positive, got {target_dim}."
-        raise ValueError(msg)
-    if chip_dim <= target_dim:
-        msg = f"chip_dim ({chip_dim}) must be greater than target_dim ({target_dim})."
-        raise ValueError(msg)
-    if target_dim % 2:
-        msg = f"target_dim must be even, got {target_dim}."
-        raise ValueError(msg)
-    if (chip_dim - target_dim) % 2:
-        msg = f"chip_dim - target_dim must be even, got chip_dim={chip_dim}, target_dim={target_dim}."
-        raise ValueError(msg)
-
-    graph = rx.PyDiGraph()
     routing_layers = chip_dim - target_dim
-    num_nodes = routing_layers + 2
-    bar, cross = determine_routing_fidelities(beam_splitter_reflectivities, chip_dim)
-    layers = [graph.add_nodes_from(["source"]), graph.add_nodes_from(range(num_nodes // 2))]
-    layers.extend(graph.add_nodes_from(range(num_nodes)) for _ in range(routing_layers))
-    layers.append(graph.add_nodes_from(["sink"]))
+    offsets = _mzi_offsets(chip_dim)
+    graph = rx.PyDiGraph()
+    layers = [list(graph.add_nodes_from(["source"]))]
+    layers.extend(list(graph.add_nodes_from(range(chip_dim))) for _ in range(routing_layers + 1))
+    layers.append(list(graph.add_nodes_from(["sink"])))
 
-    for i, node in enumerate(layers[1]):
-        graph.add_edge(layers[0][0], node, _loss_cost(input_transmission[2 * i : 2 * i + target_dim : 2]))
-
-    for chip_layer in range(routing_layers):
-        graph_layer = chip_layer + 1
-        tops = mzi_top_modes(num_nodes, chip_layer)
-        for i, node in enumerate(layers[graph_layer]):
-            mode = 2 * i if chip_layer == 0 else i
-            top = mode if mode in tops else mode - 1
-            destinations = [mode]
-            if top in tops:
-                destinations.append(top + 1 if mode == top else top)
-            for destination in destinations:
-                cost = get_edge_cost_for_graph_layer(graph_layer, mode, destination, bar, cross, chip_dim, target_dim)
-                graph.add_edge(node, layers[graph_layer + 1][destination], cost)
-
-    for i, node in enumerate(layers[-2]):
-        start = i // 2 * 2
-        graph.add_edge(node, layers[-1][0], _loss_cost(output_transmission[start : start + target_dim]))
+    graph.add_edge(layers[0][0], layers[1][input_port], 0.0)
+    for layer in range(routing_layers):
+        tops = mzi_top_modes(chip_dim, layer)
+        sources, targets = layers[layer + 1], layers[layer + 2]
+        lateness = lateness_weight * (routing_layers - 1 - layer)
+        for mode in range(chip_dim):
+            top = mzi_top_mode(chip_dim, layer, mode)
+            if top is None:
+                graph.add_edge(sources[mode], targets[mode], 0.0)
+            elif (layer, top) not in blocked_mzis:
+                index = offsets[layer] + tops.index(top)
+                partner = 2 * top + 1 - mode
+                if bar_fidelities[index] > 0:
+                    graph.add_edge(sources[mode], targets[mode], _loss_cost([bar_fidelities[index]]))
+                if cross_fidelities[index] > 0:
+                    graph.add_edge(sources[mode], targets[partner], _loss_cost([cross_fidelities[index]]) + lateness)
+    for mode in exit_modes:
+        graph.add_edge(layers[-2][mode], layers[-1][0], 0.0)
 
     return RoutingGraph(graph=graph, layers=layers)

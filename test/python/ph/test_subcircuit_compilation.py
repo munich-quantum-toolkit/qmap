@@ -215,35 +215,36 @@ class TestCompileSubcircuitInputValidation:
             )
 
 
-def test_output_ports_follow_extreme_routing(extreme_routing_chip) -> None:
-    """End-to-end routing regression through ``compile_subcircuit``.
+def _loss_with_best_output_phases(unitary: torch.Tensor, target: torch.Tensor) -> float:
+    """Return the fidelity loss after the best phase on each output row.
 
-    On the extreme-routing chip the strong bar/cross contrast forces a unique
-    optimal route that lands the computation window on modes [2, 3, 4, 5]. A
-    graph-layer -> chip-layer mapping error (for example the ``+1`` sign bug in
-    ``get_edge_cost_for_graph_layer`` in ``graph.py``) would instead route to
-    window [0, 1, 2, 3]. This mirrors
-    ``test_routing.TestRoutingLayerMappingRegression`` but exercises the whole
-    public pipeline. Only a few optimizer iterations are needed because the
-    routing decision - and therefore the ports - is independent of the phase
-    optimization.
+    The best phase aligns each row overlap with the real axis, so the trace
+    overlap becomes the sum of the absolute row overlaps.
     """
-    chip = extreme_routing_chip
-    target = _reproducible_unitary(chip.target_dim, seed=10)
+    row_overlaps = (target.conj() * unitary).sum(dim=1)
+    return 1.0 - (row_overlaps.abs().sum() ** 2 / target.shape[1] ** 2).item()
 
+
+def test_odd_zone_entry_realizes_even_target_columns() -> None:
+    """Photons that enter the zone on odd modes realize the even target columns.
+
+    The routing region has lossless bars, so the photons stay on their ports 1
+    and 3 and enter the zone on its second and fourth mode. The computation
+    zone is ideal and realizes any target.
+    """
+    bs: list[float] = []
+    for layer in range(8):
+        bs += ([0.1, 0.1] if layer < 4 else [0.5, 0.5]) * (4 if layer % 2 == 0 else 3)
+    target = _reproducible_unitary(4, seed=10)
     torch.manual_seed(0)
-    result = compile_subcircuit(
-        beam_splitter_reflectivities=chip.bs,
-        input_transmissions=[1.0] * chip.chip_dim,
-        # A negligible output loss on the top modes breaks the two-fold routing
-        # degeneracy so the intended [2, 3, 4, 5] window is the unique optimum.
-        output_transmissions=chip.output_transmissions,
-        target_unitary=target,
-        config=OptimizationConfig(max_iterations=5),
-    )
+    result = compile_subcircuit(bs, [0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0], [1.0] * 4 + [0.5] * 4, target)
 
-    assert result.input_ports == [0, 2]
-    assert result.output_ports == [2, 3, 4, 5]
+    assert result.input_ports == [1, 3]
+    assert result.output_ports == [0, 1, 2, 3]
+    assert result.loss < 1e-5
+    grid = torch.tensor(result.phases, dtype=torch.float64).reshape(8, 8).T
+    unitary = build_unitary_selected_columns_from_components(8, torch.tensor(bs), grid, result.input_ports)
+    assert _loss_with_best_output_phases(unitary[result.output_ports], target[:, ::2]) < 1e-5
 
 
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
@@ -302,4 +303,30 @@ def test_fully_blocked_chip_raises(blocked_input: bool) -> None:
             [1.0 if blocked_input else 0.0] * 4,
             torch.eye(2, dtype=torch.complex128),
             OptimizationConfig(max_iterations=0),
+        )
+
+
+@pytest.mark.parametrize("weight", [0.0, -0.5, 1.5])
+def test_invalid_routing_cross_weight_raises(weight: float) -> None:
+    """A cross weight outside ``(0, 1]`` is rejected before routing."""
+    with pytest.raises(ValueError, match="routing_cross_weight must be in"):
+        compile_subcircuit(
+            [0.5] * 12,
+            [1.0] * 4,
+            [1.0] * 4,
+            torch.eye(2, dtype=torch.complex128),
+            OptimizationConfig(routing_cross_weight=weight),
+        )
+
+
+@pytest.mark.parametrize("weight", [-0.001, float("nan"), float("inf")])
+def test_invalid_routing_lateness_weight_raises(weight: float) -> None:
+    """A negative or non-finite lateness weight is rejected before routing."""
+    with pytest.raises(ValueError, match="routing_lateness_weight must be finite"):
+        compile_subcircuit(
+            [0.5] * 12,
+            [1.0] * 4,
+            [1.0] * 4,
+            torch.eye(2, dtype=torch.complex128),
+            OptimizationConfig(routing_lateness_weight=weight),
         )

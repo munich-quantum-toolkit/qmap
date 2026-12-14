@@ -6,18 +6,23 @@
 #
 # Licensed under the MIT License
 
-"""Shortest-path routing and port inference for the photonic compiler."""
+"""Port selection, photon routing, and movement masks for the photonic compiler."""
 
 from __future__ import annotations
 
+import heapq
 import itertools
 import math
+import operator
+import statistics
+from dataclasses import dataclass
 from enum import IntEnum
 
 import rustworkx as rx
 import torch
 
-from .mesh import mzi_top_modes
+from .graph import RoutingGraph, construct_photon_graph, determine_routing_fidelities
+from .mesh import mzi_top_mode, mzi_top_modes
 
 
 class MaskState(IntEnum):
@@ -42,16 +47,16 @@ def get_best_route(
     """Find the minimum-cost route through the layered photonic DAG.
 
     The routing graph carries all photonic semantics in its edge weights
-    (``-log`` fidelities set during :func:`graph.construct_graph`), so finding
-    the placement is a plain shortest-path problem. Edge weights are ``>= 0`` but
+    (``-log`` fidelities set during :func:`graph.construct_photon_graph`), so
+    finding the route is a plain shortest-path problem. Edge weights are ``>= 0`` but
     include ``-log(1.0) == -0.0``, which Dijkstra's non-negativity check rejects,
     so Bellman-Ford is used.
 
     Args:
         graph: Weighted directed acyclic graph as produced by
-            :func:`graph.construct_graph`.
+            :func:`graph.construct_photon_graph`.
         layers: Per-layer node index arrays as returned by
-            :func:`graph.construct_graph`.
+            :func:`graph.construct_photon_graph`.
 
     Returns:
         A tuple ``(relative_path_indices, final_cost)`` where
@@ -78,86 +83,351 @@ def get_best_route(
     return relative_path_indices, cost
 
 
-def infer_input_and_output_ports(route: list[int], target_dim: int) -> tuple[list[int], list[int]]:
-    """Infer the physical dual-rail input modes and output window from a route.
+def select_output_window(output_transmission: list[float], target_dim: int) -> int:
+    """Select the contiguous output window with the highest transmission product.
 
     Args:
-        route: Relative node indices from source to sink.
+        output_transmission: Per-mode output transmission probabilities.
         target_dim: Width of the computation zone.
 
     Returns:
-        Input mode indices and output window indices.
+        Upper mode of the window. Ties select the upper window.
 
     Raises:
-        ValueError: If the route lacks input or output nodes.
+        ValueError: If every window has zero transmission.
     """
-    if len(route) < 4:
-        msg = "Route must have at least 4 nodes (source, input, output, and sink)."
+    starts = range(len(output_transmission) - target_dim + 1)
+    products = [math.prod(output_transmission[start : start + target_dim]) for start in starts]
+    best = max(starts, key=products.__getitem__)
+    if products[best] == 0:
+        msg = "No route with nonzero transmission reaches an output window."
         raise ValueError(msg)
-    input_start = 2 * route[1]
-    output_start = route[-2] // 2 * 2
-    return list(range(input_start, input_start + target_dim, 2)), list(range(output_start, output_start + target_dim))
+    return best
+
+
+def input_port_score(transmission: float, mode: int, zone_start: int, target_dim: int, cross_weight: float) -> float:
+    """Score an input port by its transmission and its distance to the computation zone.
+
+    A photon needs one cross per mode between its input port and the nearest
+    zone mode. The score ``t * w**h`` multiplies the input transmission ``t``
+    by the cross transmission ``w`` once for each of these ``h`` modes.
+
+    Args:
+        transmission: Input transmission probability of the port.
+        mode: Spatial mode of the port.
+        zone_start: Upper mode of the computation zone.
+        target_dim: Width of the computation zone.
+        cross_weight: Expected transmission of one cross.
+
+    Returns:
+        Expected transmission of the port up to the computation zone.
+    """
+    distance = max(zone_start - mode, mode - (zone_start + target_dim - 1), 0)
+    return transmission * cross_weight**distance
+
+
+def select_input_ports(
+    input_transmission: list[float],
+    num_photons: int,
+    zone_start: int,
+    target_dim: int,
+    cross_weight: float,
+) -> list[int]:
+    """Select one input port per photon by :func:`input_port_score`.
+
+    Two photons in the same first-layer MZI would share that MZI. Each
+    first-layer MZI therefore offers only its higher-scoring mode, and the
+    photons use the MZIs with the highest scores.
+
+    Args:
+        input_transmission: Per-mode input transmission probabilities.
+        num_photons: Number of photons.
+        zone_start: Upper mode of the computation zone.
+        target_dim: Width of the computation zone.
+        cross_weight: Expected transmission of one cross.
+
+    Returns:
+        Input ports in ascending mode order.
+
+    Raises:
+        ValueError: If fewer than ``num_photons`` first-layer MZIs have a port
+            with nonzero transmission.
+    """
+
+    def score(mode: int) -> float:
+        return input_port_score(input_transmission[mode], mode, zone_start, target_dim, cross_weight)
+
+    candidates = [max((top, top + 1), key=score) for top in mzi_top_modes(len(input_transmission), 0)]
+    ports = heapq.nlargest(num_photons, candidates, key=score)
+    if score(ports[-1]) == 0:
+        msg = "No route with nonzero transmission reaches an output window."
+        raise ValueError(msg)
+    return sorted(ports)
+
+
+@dataclass
+class PhotonRouting:
+    """MZI-disjoint routes of all photons to the computation zone.
+
+    Attributes:
+        routes: One route per photon, ordered from the upper photon to the
+            lower photon. Each route lists the mode of the photon at every
+            layer boundary of the routing region, from the input port to the
+            zone mode where the photon enters the computation zone.
+        zone_start: Upper mode of the computation zone.
+    """
+
+    routes: list[list[int]]
+    zone_start: int
+
+
+@dataclass(frozen=True)
+class _RoutingProblem:
+    """Chip, ports, and costs shared by all routing passes of one compilation."""
+
+    chip_dim: int
+    target_dim: int
+    input_ports: list[int]
+    bar: list[float]
+    cross: list[float]
+    lateness_weight: float
+
+    def graph(self, photon: int, exit_modes: list[int], blocked: set[tuple[int, int]]) -> RoutingGraph:
+        """Return the routing DAG of one photon."""
+        return construct_photon_graph(
+            self.chip_dim,
+            self.target_dim,
+            self.input_ports[photon],
+            exit_modes,
+            blocked,
+            self.bar,
+            self.cross,
+            self.lateness_weight,
+        )
+
+    def mzis(self, route: list[int]) -> set[tuple[int, int]]:
+        """Return ``(layer, upper mode)`` of every MZI that a route passes."""
+        entries = ((layer, mzi_top_mode(self.chip_dim, layer, mode)) for layer, mode in enumerate(route[:-1]))
+        return {(layer, top) for layer, top in entries if top is not None}
+
+
+def _lowest_route(routing_graph: RoutingGraph) -> list[int]:
+    """Return the route that stays on the highest mode indices.
+
+    The route takes the highest mode at each layer boundary from which the
+    sink stays reachable.
+
+    Args:
+        routing_graph: Routing DAG of one photon.
+
+    Returns:
+        Mode of the route at every layer boundary, or ``[]`` if the sink is
+        unreachable.
+    """
+    graph, layers = routing_graph.graph, routing_graph.layers
+    node, sink = layers[0][0], layers[-1][0]
+    reaches_sink = rx.ancestors(graph, sink) | {sink}
+    if node not in reaches_sink:
+        return []
+
+    route = []
+    for layer in layers[1:-1]:
+        successors = reaches_sink.intersection(graph.successor_indices(node))
+        mode = max(mode for mode, candidate in enumerate(layer) if candidate in successors)
+        route.append(mode)
+        node = layer[mode]
+    return route
+
+
+def _route_in_order(
+    problem: _RoutingProblem,
+    first_exit_modes: list[int],
+    corridors: list[set[tuple[int, int]]] | None = None,
+) -> tuple[list[list[int]], float] | None:
+    """Route the photons on shortest paths, from the upper photon to the lower photon.
+
+    Each photon avoids the MZIs of the earlier photons. The upper photon may
+    exit on any of ``first_exit_modes``. Photon ``k`` exits ``2 * k`` modes
+    below the exit of the upper photon.
+
+    Args:
+        problem: Chip, ports, and costs.
+        first_exit_modes: Modes on which the upper photon may exit.
+        corridors: MZIs that each photon keeps free for the lower photons.
+
+    Returns:
+        The routes and their total cost, or ``None`` if a photon has no route.
+    """
+    blocked: set[tuple[int, int]] = set()
+    routes: list[list[int]] = []
+    total_cost = 0.0
+    for photon in range(len(problem.input_ports)):
+        exit_modes = first_exit_modes if photon == 0 else [routes[0][-1] + 2 * photon]
+        keep_free = corridors[photon] if corridors is not None else set()
+        routing_graph = problem.graph(photon, exit_modes, blocked | keep_free)
+        route, cost = get_best_route(routing_graph.graph, routing_graph.layers)
+        if not route:
+            return None
+        routes.append(route[1:-1])
+        total_cost += cost
+        blocked |= problem.mzis(routes[-1])
+    return routes, total_cost
+
+
+def _lower_corridors(problem: _RoutingProblem, first_exit: int) -> list[set[tuple[int, int]]] | None:
+    """Return for each photon the MZIs that the lower photons need at least.
+
+    The photons are routed from the lower photon to the upper photon, each on
+    its lowest feasible route. A photon cannot pass another photon without
+    sharing an MZI. Thus, if MZI-disjoint routes exist, these lowest routes
+    are MZI-disjoint, and every photon that avoids the lowest route of the
+    next photon leaves room for all lower photons.
+
+    Args:
+        problem: Chip, ports, and costs.
+        first_exit: Exit mode of the upper photon.
+
+    Returns:
+        For each photon, the MZIs of the lowest route of the next photon, or
+        ``None`` if no MZI-disjoint routes exist.
+    """
+    corridors: list[set[tuple[int, int]]] = [set() for _ in problem.input_ports]
+    below: set[tuple[int, int]] = set()
+    for photon in reversed(range(len(problem.input_ports))):
+        corridors[photon] = below
+        route = _lowest_route(problem.graph(photon, [first_exit + 2 * photon], below))
+        if not route:
+            return None
+        below = problem.mzis(route)
+    return corridors
+
+
+def route_photons(
+    chip_dim: int,
+    target_dim: int,
+    input_transmission: list[float],
+    output_transmission: list[float],
+    beam_splitter_reflectivities: list[float],
+    cross_weight: float | None = None,
+    lateness_weight: float = 0.0,
+) -> PhotonRouting:
+    """Route each photon to the computation zone without shared MZIs.
+
+    The output window with the highest transmission defines the computation
+    zone. :func:`select_input_ports` selects one input port per photon. The
+    photons are then routed one at a time, from the upper photon to the lower
+    photon. Each route is a shortest path through a graph that excludes the
+    MZIs of the earlier routes. The upper photon may enter the zone on its
+    first or second mode, and this choice fixes every other second zone mode
+    as the entry of the next photon.
+
+    An earlier route can block every route of a later photon. Only then, each
+    photon also keeps free the lowest feasible route of the next photon, see
+    :func:`_lower_corridors`. This second pass tries both entry modes of the
+    upper photon and keeps the routes with the lower total cost. The first
+    pass does not reserve corridors because a corridor can force a photon
+    onto a costlier route.
+
+    Args:
+        chip_dim: Total number of spatial modes on the chip.
+        target_dim: Width of the computation zone.
+        input_transmission: Per-mode input transmission probabilities.
+        output_transmission: Per-mode output transmission probabilities.
+        beam_splitter_reflectivities: Flat in/out reflectivity pairs in layer
+            and MZI order.
+        cross_weight: Expected transmission of one cross for the input port
+            selection. ``None`` uses the mean cross fidelity of the chip.
+        lateness_weight: Extra cost of a cross per remaining routing layer, see
+            :func:`graph.construct_photon_graph`.
+
+    Returns:
+        The routes and the upper mode of the computation zone.
+
+    Raises:
+        ValueError: If no MZI-disjoint routes with nonzero transmission connect
+            the input ports to the computation zone.
+    """
+    bar, cross = determine_routing_fidelities(beam_splitter_reflectivities, chip_dim)
+    if cross_weight is None:
+        cross_weight = statistics.fmean(cross)
+    zone_start = select_output_window(output_transmission, target_dim)
+    input_ports = select_input_ports(input_transmission, target_dim // 2, zone_start, target_dim, cross_weight)
+    problem = _RoutingProblem(chip_dim, target_dim, input_ports, bar, cross, lateness_weight)
+
+    result = _route_in_order(problem, [zone_start, zone_start + 1])
+    if result is None:
+        candidates = []
+        for first_exit in (zone_start, zone_start + 1):
+            corridors = _lower_corridors(problem, first_exit)
+            if corridors is not None and (candidate := _route_in_order(problem, [first_exit], corridors)):
+                candidates.append(candidate)
+        if not candidates:
+            msg = "No MZI-disjoint routes with nonzero transmission connect the input ports to the computation zone."
+            raise ValueError(msg)
+        result = min(candidates, key=operator.itemgetter(1))
+
+    return PhotonRouting(routes=result[0], zone_start=zone_start)
+
+
+def infer_input_and_output_ports(routing: PhotonRouting, target_dim: int) -> tuple[list[int], list[int]]:
+    """Infer the physical input modes and the output window from photon routes.
+
+    Args:
+        routing: Photon routes as returned by :func:`route_photons`.
+        target_dim: Width of the computation zone.
+
+    Returns:
+        Input mode of each photon and the modes of the computation zone.
+    """
+    input_ports = [route[0] for route in routing.routes]
+    return input_ports, list(range(routing.zone_start, routing.zone_start + target_dim))
 
 
 def route_to_movement_mask(
-    route: list[int],
+    routing: PhotonRouting,
     chip_dim: int,
     target_dim: int,
 ) -> torch.Tensor:
-    """Convert a routing path to a movement mask for the phase optimizer.
+    """Convert photon routes to a movement mask for the phase optimizer.
 
     The mask encodes the state of each (mode, layer) cell on the chip using
-    :class:`MaskState` values.
+    :class:`MaskState` values. An MZI that a photon crosses is ``CROSS``. Every
+    other MZI of the routing region is ``BAR``. The computation zone is
+    ``MZI``, and MZIs on its upper and lower edges act as virtual phase
+    shifters.
 
     Args:
-        route: Relative-index path as returned by :func:`get_best_route`.
+        routing: Photon routes as returned by :func:`route_photons`.
         chip_dim: Total number of spatial modes on the chip.
-        target_dim: Dimension of the target unitary.
+        target_dim: Width of the computation zone.
 
     Returns:
         Integer tensor of shape ``(chip_dim, chip_dim)`` containing
         :class:`MaskState` codes for every (mode, layer) position.
 
     Raises:
-        ValueError: If the route contains a non-adjacent transition between
-            consecutive layers (a step that is neither straight-through nor a
-            move to an immediate neighbor), which cannot correspond to a valid
-            routing-graph edge.
+        ValueError: If a route step is neither straight through nor a cross of
+            an MZI.
     """
     movement_mask = torch.ones((chip_dim, chip_dim), dtype=torch.int)
+    zone_start = routing.zone_start
 
-    if len(route) < 2:
-        return movement_mask
+    for route in routing.routes:
+        for layer in range(chip_dim - target_dim):
+            mode, next_mode = route[layer], route[layer + 1]
+            if mode == next_mode:
+                continue
+            top = mzi_top_mode(chip_dim, layer, mode)
+            if top is None or {mode, next_mode} != {top, top + 1}:
+                msg = (
+                    f"Invalid step from mode {mode} to mode {next_mode} at chip layer {layer}: a routing step "
+                    f"must be straight through (bar) or cross an MZI pair."
+                )
+                raise ValueError(msg)
+            movement_mask[top : top + 2, layer] = MaskState.CROSS
 
-    # Each transition is realized in one chip layer (chip_layer = i - 2). A single rule covers
-    # every layer: a "bar" step (mode unchanged) leaves the column as BAR, while a "cross" step
-    # (a move to an immediate neighbor) marks a target_dim-wide CROSS run.
-    for i in range(2, len(route) - 1):
-        chip_layer = i - 2
-        # The node being left. The input-layer node (i == 2) is half-indexed - node n sits on
-        # physical mode 2n - whereas every later node is already a physical mode index.
-        prev_mode = int(route[i - 1]) * 2 if i == 2 else int(route[i - 1])
-        node = int(route[i])
-
-        if prev_mode == node:
-            continue  # bar: photons pass straight through; the column stays BAR
-
-        row_start = min(prev_mode, node)
-        if abs(prev_mode - node) != 1 or row_start not in mzi_top_modes(chip_dim, chip_layer):
-            msg = (
-                f"Invalid edge from node_{route[i - 1]} to node_{node} at chip layer {chip_layer}: a routing "
-                f"transition must be straight-through (bar) or cross an MZI pair."
-            )
-            raise ValueError(msg)
-
-        movement_mask[row_start : row_start + target_dim, chip_layer] = MaskState.CROSS
-
-    output_index = route[-2]
-    mode_start = int((output_index // 2) * 2)
-    mode_end = min(mode_start + target_dim, chip_dim)
-    compute_layer_start = max(0, chip_dim - target_dim)
-
-    movement_mask[mode_start:mode_end, compute_layer_start:chip_dim] = MaskState.MZI
+    compute_layer_start = chip_dim - target_dim
+    movement_mask[zone_start : zone_start + target_dim, compute_layer_start:] = MaskState.MZI
 
     # Convert mixed compute-boundary pairs to virtual phase-shifter states.
     for chip_layer in range(compute_layer_start, chip_dim):
