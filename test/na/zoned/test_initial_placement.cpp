@@ -37,10 +37,16 @@ TYPED_TEST(InitialPlacementTest, FillsBothStorageArrays) {
   for (const bool reverseRows : {false, true}) {
     SCOPED_TRACE(::testing::Message() << "reverseRows = " << reverseRows);
     auto spec = nlohmann::json::parse(std::ifstream(TEST_TWO_STORAGE_ARRAYS));
+    // Offset the second storage grid and leave room for two parallel CZ gates.
+    spec["storage_zones"][0]["slms"][1]["location"][0] = 12;
+    for (auto& slm : spec["entanglement_zones"][0]["slms"]) {
+      slm["r"] = 2;
+    }
+    spec["rydberg_range"][0][1][1] = 38;
     if (!reverseRows) {
       // Move both storage arrays below the entanglement zone.
-      spec["storage_zones"][0]["slms"][0]["location"][1] = 40;
-      spec["storage_zones"][0]["slms"][1]["location"][1] = 36;
+      spec["storage_zones"][0]["slms"][0]["location"][1] = 50;
+      spec["storage_zones"][0]["slms"][1]["location"][1] = 46;
     }
     const auto architecture = Architecture::fromJSON(spec);
     TypeParam compiler(architecture);
@@ -54,7 +60,14 @@ TYPED_TEST(InitialPlacementTest, FillsBothStorageArrays) {
                              {b, first, 1}, {b, last, 0},  {b, last, 1}};
     for (size_t nQubits = 0; nQubits <= expected.size(); ++nQubits) {
       SCOPED_TRACE(nQubits);
-      const auto program = compiler.compile(qc::QuantumComputation(nQubits));
+      qc::QuantumComputation circuit(nQubits);
+      if (nQubits == expected.size()) {
+        circuit.cz(0, 3);
+        circuit.cz(4, 10);
+      }
+      const auto program = compiler.compile(circuit);
+      const auto [valid, reason] = program.validate();
+      ASSERT_TRUE(valid) << reason;
       ASSERT_EQ(program.getAtomsSize(), nQubits);
       for (size_t q = 0; q < nQubits; ++q) {
         const auto& [slm, row, column] = expected[q];
