@@ -80,7 +80,7 @@ TEST(ZonedCompilerTest, CompileImportedMachine) {
   const std::string origin = "origin: (16, 8)";
   const auto pos = shifted.find(origin);
   ASSERT_NE(pos, std::string::npos);
-  shifted.replace(pos, origin.size(), "origin: (20, 8)");
+  shifted.replace(pos, origin.size(), "origin: (20.0, 8.0)");
   check(Architecture::fromNamachineString(shifted), 4, "interaction_area");
 }
 

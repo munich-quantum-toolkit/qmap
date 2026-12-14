@@ -217,11 +217,12 @@ TEST(ArchitectureTest, ImportOrderedArraysAndZoneIds) {
 }
 
 TEST(ArchitectureTest, RejectUnsupportedNamachine) {
-  const auto machine =
-      Architecture::fromJSONFile(TEST_FOUR_ATOMS_JSON).toNamachineString();
+  std::ostringstream machine;
+  machine << std::ifstream(TEST_FOUR_ATOMS_MACHINE).rdbuf();
+  ASSERT_TRUE(machine);
   const auto rejects = [&](std::string_view from, std::string_view to,
                            const char* message) {
-    auto edited = machine;
+    auto edited = machine.str();
     const auto pos = edited.find(from);
     ASSERT_NE(pos, std::string::npos) << from;
     edited.replace(pos, from.size(), to);
@@ -232,7 +233,17 @@ TEST(ArchitectureTest, RejectUnsupportedNamachine) {
   rejects("storage {", "trap legacy {", "Individual traps");
   rejects("cz: true", "cz: false cz: true", "Duplicate machine property: cz");
   rejects("array 2", "array 1", "Duplicate array ID");
-  rejects("interaction: 10", "interaction: 5", "interaction radius");
+  rejects("columns: 1", "columns: 2", "matching dimensions");
+  rejects("from: (6, 36)", "", "'from'");
+  rejects("to: (18, 44)", "to: (12, 44)", "outside the CZ zones");
+  rejects("zone interaction_area", "zone atom0",
+          "reserved or duplicate CZ zone name");
+  rejects("role: cz", "role: storage", "requires CZ zones");
+  rejects("origin: (16, 8)", "origin: (16.5, 8)", "nonnegative integer");
+  rejects("unit: \"us\"", "unit: \"ns\"", "time in us");
+  rejects("unit: \"um\"", "unit: \"nm\"", "distances in um");
+  rejects("cz: true", "cnot: true", "Unsupported machine property: cnot");
+  rejects("interaction: 10.0", "interaction: 5.0", "interaction radius");
 }
 
 TEST(ArchitectureTest, InvalidName) {
