@@ -10,6 +10,7 @@
 
 #include "na/zoned/layout_synthesizer/placer/VertexMatchingPlacer.hpp"
 
+#include "GatePlacement.hpp"
 #include "PlacementWindow.hpp"
 #include "ir/Definitions.hpp"
 #include "na/zoned/Architecture.hpp"
@@ -215,26 +216,16 @@ auto VertexMatchingPlacer::placeGatesInEntanglementZone(
     const Placement& previousQubitPlacement,
     const TwoQubitGateLayer& gates) const -> Placement {
   const auto& arch = architecture_.get();
-  auto placement = previousQubitPlacement;
-  SiteSet occupied;
-  TwoQubitGateLayer moving;
-  moving.reserve(gates.size());
-  for (const auto& [a, b] : gates) {
-    const auto& [first, r1, c1] = previousQubitPlacement[a];
-    const auto& [second, r2, c2] = previousQubitPlacement[b];
-    // Reusing an atom fixes the pair. Only free pairs enter the matching.
-    if (first.get().isEntanglement()) {
-      placement[b] = arch.otherEntanglementSite(first, r1, c1);
-    } else if (second.get().isEntanglement()) {
-      placement[a] = arch.otherEntanglementSite(second, r2, c2);
-    } else {
-      const auto x1 = arch.exactSLMLocation(first, r1, c1).first;
-      const auto x2 = arch.exactSLMLocation(second, r2, c2).first;
-      moving.push_back(x1 < x2 ? QubitPair{a, b} : QubitPair{b, a});
-      continue;
+  auto [placement, occupied, moving] =
+      GatePlacement(arch, previousQubitPlacement, gates);
+  for (auto& [left, right] : moving) {
+    const auto x = [&](const auto q) {
+      const auto& [slm, row, col] = previousQubitPlacement[q];
+      return arch.exactSLMLocation(slm, row, col).first;
+    };
+    if (x(left) >= x(right)) {
+      std::swap(left, right);
     }
-    occupied.insert(placement[a]);
-    occupied.insert(placement[b]);
   }
 
   SiteMap<size_t> indices;
@@ -292,24 +283,39 @@ auto VertexMatchingPlacer::placeAtomsInStorageZone(
   const auto& arch = architecture_.get();
   SiteSet occupied;
   occupied.reserve(previousGatePlacement.size());
+  const auto keep = atomsWithoutStorage(arch, previousGatePlacement,
+                                        reuseQubits, nextTwoQubitGates);
   std::vector<qc::Qubit> returning;
   for (qc::Qubit q = 0; q < previousGatePlacement.size(); ++q) {
     const auto& site = previousGatePlacement[q];
     if (std::get<0>(site).get().isStorage()) {
       occupied.insert(site);
-    } else if (!reuseQubits.contains(q)) {
+    } else if (!reuseQubits.contains(q) && !keep.contains(q)) {
       returning.push_back(q);
     }
   }
 
-  // Every returning atom can use any vacant initial site. Together these
-  // sites guarantee a full matching even when the nearest array is full.
+  // Give every atom enough storage candidates for a full matching, even
+  // when its initial site was in an entanglement zone.
   SiteMap<size_t> indices;
   std::vector<Site> sites;
-  for (const auto& site : initialPlacement) {
-    if (!occupied.contains(site)) {
-      indices.emplace(site, sites.size());
+  const auto addVacancy = [&](const Site& site) {
+    if (!occupied.contains(site) &&
+        indices.try_emplace(site, sites.size()).second) {
       sites.push_back(site);
+    }
+  };
+  for (const auto& site : initialPlacement) {
+    if (std::get<0>(site).get().isStorage()) {
+      addVacancy(site);
+    }
+  }
+  for (const auto& slm : arch.storageZones) {
+    for (const auto site : slm->sites()) {
+      if (sites.size() >= returning.size()) {
+        break;
+      }
+      addVacancy(site);
     }
   }
   const auto nVacant = sites.size();
@@ -354,7 +360,9 @@ auto VertexMatchingPlacer::placeAtomsInStorageZone(
       box.left = std::min(box.left, col - std::min(col, radius));
       box.right = std::max(box.right, col + radius);
     };
-    include(initialPlacement[q], 0);
+    if (std::get<0>(initialPlacement[q]).get().isStorage()) {
+      include(initialPlacement[q], 0);
+    }
     const Site* partner = nullptr;
     if (const auto it = partners.find(q); it != partners.end()) {
       const auto& site = previousGatePlacement[it->second];
@@ -435,6 +443,10 @@ auto VertexMatchingPlacer::place(
   placement.push_back(placeGatesInEntanglementZone(placement.front(),
                                                    twoQubitGateLayers.front()));
 
+  SiteSet fixedSites;
+  if (!config_.dynamicPlacement) {
+    fixedSites.insert(placement.front().begin(), placement.front().end());
+  }
   const auto store = [&](const std::unordered_set<qc::Qubit>& reuse,
                          const TwoQubitGateLayer& next) {
     if (config_.dynamicPlacement) {
@@ -443,7 +455,10 @@ auto VertexMatchingPlacer::place(
     }
     auto storage = placement.front();
     for (const auto q : reuse) {
-      storage[q] = placement.back()[q];
+      const auto& site = placement.back()[q];
+      if (!fixedSites.contains(site)) {
+        storage[q] = site;
+      }
     }
     return storage;
   };

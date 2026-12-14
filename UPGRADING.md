@@ -46,16 +46,16 @@ rotation for Y and RY, and local RZ or U3 operations for the other gates.
 
 ### Zoned neutral-atom placement
 
-Both zoned compilers accept an optional starting trap for each qubit. In Python,
-pass `compile(circuit, initial_placement=sites)`. Entry `q` is the
+Both zoned compilers can start qubits in storage and entanglement traps.
+Circuits can use more atoms than storage traps if each CZ layer has room in
+storage for its idle atoms. In Python, pass
+`compile(circuit, initial_placement=sites)`. Entry `q` is the
 `(slm_id, row, column)` for qubit `q`. Rows and columns start at zero, and each
 trap can hold one atom. C++ callers can pass a vector of `SiteAddress` values in
 the same order. Omit the placement for automatic filling.
 
-Architecture files now require nonnegative integer SLM IDs. If a supplied
-placement references an ID, that ID must identify exactly one SLM, and the SLM
-must be in a storage zone. Rename conflicting IDs before using them in a
-placement.
+Architecture files now require nonnegative integer SLM IDs. If a placement
+references an ID shared by multiple arrays, give those arrays distinct IDs.
 
 The C++ `place` and `synthesize` methods now take the starting `Placement` as
 their first argument. Update custom overrides to accept

@@ -168,14 +168,13 @@ Both compilers fill the storage arrays in the order given in `storage_zones` and
 `slms`. They place qubits in index order, from left to right in each row. If the
 first storage array starts at a smaller y-coordinate than the first entanglement
 array, placement starts at the last row of each array. Otherwise, it starts at
-row zero. After a CZ gate, atoms can return to a different array if the nearest
-array is full.
+row zero.
 
-Storage sites must have distinct coordinates. If the circuit needs more sites
-than the arrays provide, compilation raises `ValueError` with both counts.
+Omit `initial_placement` to use this filling order. Storage sites must have
+distinct coordinates. If automatic placement needs more sites than storage
+provides, compilation raises `ValueError` with both counts.
 
-In the following, we will first create a compiler with default settings. Those
-can later be fine-tuned to fit the needs of the user, see further down.
+Create either compiler with the architecture.
 
 ```{code-cell} ipython3
 from mqt.qmap.na.zoned import RoutingAgnosticCompiler, RoutingAwareCompiler
@@ -185,14 +184,9 @@ compiler = RoutingAwareCompiler(arch)
 # compiler = RoutingAgnosticCompiler(arch)
 ```
 
-Now, the created compiler can be used to compile the circuit from above. The
-output is in the `.naviz` format that can be read by the `MQT NAViz` tool at
-[github.com/munich-quantum-toolkit/naviz](https://github.com/munich-quantum-toolkit/naviz).
-This tool allows visualizing the resulting quantum computation. To import the
-architecture used for the compilation into MQT NAViz, you can use the
-{py:meth}`~mqt.qmap.na.zoned.ZonedNeutralAtomArchitecture.to_namachine_file`
-method to export the architecture to the `.namachine` format accepted by MQT
-NAViz.
+Compile the circuit to a `.naviz` program. To visualize it in
+[MQT NAViz](https://github.com/munich-quantum-toolkit/naviz), export the
+matching architecture with `arch.to_namachine_file("ghz8.namachine")`.
 
 ```{code-cell} ipython3
 from mqt.core import load
@@ -202,18 +196,21 @@ code = compiler.compile(circ)
 print(code)
 ```
 
-To choose the starting traps, list them in qubit order as
-`(slm_id, row, column)` tuples. Use the storage array's nonnegative integer `id`
-from the architecture file and zero-based row and column indices. Each supplied
-ID must identify a single SLM. Each atom must occupy a distinct position.
+To supply storage or entanglement traps, pass one `(slm_id, row, column)` tuple
+per qubit in logical order. Each nonnegative integer ID must identify one array.
+Rows and columns start at zero, and each atom needs a distinct position. Here,
+qubits 0 and 4 start in paired entanglement traps for the first CZ. The other
+six start in storage.
 
 ```{code-cell} ipython3
 sites = [(0, 0, column) for column in range(8)]
+sites[0], sites[4] = (1, 0, 0), (2, 0, 0)
 code = compiler.compile(circ, initial_placement=sites)
 ```
 
-Omit `initial_placement` to let the compiler fill the storage arrays
-automatically.
+Each CZ layer needs enough storage traps for its idle atoms. Atoms can return to
+another storage array or finish in entanglement traps. To exchange atoms in a
+cycle of occupied traps, the compilers use one vacant trap on any array.
 
 ```{note}
 The A* placer checks the number of queued nodes after each expansion. By

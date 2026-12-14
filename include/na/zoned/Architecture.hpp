@@ -22,6 +22,7 @@
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <tuple>
@@ -69,6 +70,13 @@ struct SLM {
   SLM() = default;
   /// Creates an SLM array from a JSON specification.
   [[nodiscard]] static auto fromJSON(const nlohmann::json& slmSpec) -> SLM;
+  /// Visit the traps on this array in row-major order.
+  [[nodiscard]] auto sites() const {
+    return std::views::iota(std::size_t{0}, nRows * nCols) |
+           std::views::transform([this](std::size_t i) -> Site {
+             return {*this, i / nCols, i % nCols};
+           });
+  }
   /// Return the site on this array closest to the physical coordinates.
   [[nodiscard]] auto nearestSite(size_t x, size_t y) const -> Site;
   /// @return true if the SLM is part of an entanglement zone.
@@ -311,6 +319,8 @@ public:
   auto exportNAVizMachine(const std::string& filename) const -> void {
     exportNAVizMachine(std::filesystem::path(filename));
   }
+  /// Return the total number of traps in the storage arrays.
+  [[nodiscard]] auto storageCapacity() const -> std::size_t;
   /**
    * @brief Fill storage arrays in architecture order, one row at a time.
    * @details If the first storage array starts at a smaller y-coordinate than
@@ -323,14 +333,18 @@ public:
   [[nodiscard]] auto makeInitialPlacement(std::size_t nQubits) const
       -> Placement;
   /**
-   * @brief Resolve storage trap addresses in qubit order.
-   * @details Each address must identify one SLM and an in-bounds storage site.
-   * Two qubits cannot occupy the same position.
+   * @brief Resolve static trap addresses in logical-qubit order.
+   * @details Each address must identify one SLM and an in-bounds storage or
+   * entanglement site. Two qubits cannot occupy the same position.
    * @param addresses The SLM ID, row, and column for each qubit.
    * @return The corresponding sites in this architecture.
    * @throws std::invalid_argument If an address is invalid or a site is
    * occupied twice.
    */
+  [[nodiscard]] auto
+  resolveInitialPlacement(std::span<const SiteAddress> addresses) const
+      -> Placement;
+  /// Resolve initial sites and reject any site outside storage.
   [[nodiscard]] auto
   resolveStoragePlacement(std::span<const SiteAddress> addresses) const
       -> Placement;
@@ -354,7 +368,7 @@ public:
   /// Return the nearest storage site for an entanglement site.
   [[nodiscard]] auto nearestStorageSite(const SLM& slm, std::size_t r,
                                         std::size_t c) const -> const Site&;
-  /// Choose an entanglement site for two storage sites in either order.
+  /// Choose an entanglement site for two sites in either order.
   [[nodiscard]] auto nearestEntanglementSite(const SLM& idx1, std::size_t r1,
                                              std::size_t c1, const SLM& idx2,
                                              std::size_t r2,

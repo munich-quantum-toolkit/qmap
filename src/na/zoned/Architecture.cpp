@@ -559,15 +559,20 @@ auto Architecture::exportNAVizMachine() const -> std::string {
   return ss.str();
 }
 
+auto Architecture::storageCapacity() const -> size_t {
+  size_t capacity = 0;
+  for (const auto& slm : storageZones) {
+    capacity += slm->nRows * slm->nCols;
+  }
+  return capacity;
+}
+
 auto Architecture::makeInitialPlacement(const size_t nQubits) const
     -> Placement {
   if (nQubits == 0) {
     return {};
   }
-  size_t capacity = 0;
-  for (const auto& slm : storageZones) {
-    capacity += slm->nRows * slm->nCols;
-  }
+  const auto capacity = storageCapacity();
   if (nQubits > capacity) {
     throw std::invalid_argument("Cannot place " + std::to_string(nQubits) +
                                 " qubits on " + std::to_string(capacity) +
@@ -591,7 +596,7 @@ auto Architecture::makeInitialPlacement(const size_t nQubits) const
   return placement;
 }
 
-auto Architecture::resolveStoragePlacement(
+auto Architecture::resolveInitialPlacement(
     std::span<const SiteAddress> addresses) const -> Placement {
   std::unordered_map<size_t, const SLM*> slms;
   const auto registerSLM = [&slms](const SLM& slm) {
@@ -623,11 +628,6 @@ auto Architecture::resolveStoragePlacement(
                                   ".");
     }
     const auto& slm = *it->second;
-    if (!slm.isStorage()) {
-      throw std::invalid_argument(
-          "Initial placement requires storage sites. SLM " +
-          std::to_string(id) + " is in an entanglement zone.");
-    }
     if (!isValidSLMPosition(slm, row, column)) {
       throw std::invalid_argument("Site (" + std::to_string(row) + ", " +
                                   std::to_string(column) + ") is outside SLM " +
@@ -635,11 +635,24 @@ auto Architecture::resolveStoragePlacement(
     }
     const auto position = exactSLMLocation(slm, row, column);
     if (!occupied.insert(position).second) {
-      throw std::invalid_argument("Multiple qubits occupy storage position (" +
+      throw std::invalid_argument("Multiple qubits occupy position (" +
                                   std::to_string(position.first) + ", " +
                                   std::to_string(position.second) + ").");
     }
     placement.emplace_back(slm, row, column);
+  }
+  return placement;
+}
+
+auto Architecture::resolveStoragePlacement(
+    std::span<const SiteAddress> addresses) const -> Placement {
+  auto placement = resolveInitialPlacement(addresses);
+  for (const auto& [slm, row, col] : placement) {
+    if (slm.get().isEntanglement()) {
+      throw std::invalid_argument(
+          "Initial placement requires storage sites. SLM " +
+          std::to_string(slm.get().id) + " is in an entanglement zone.");
+    }
   }
   return placement;
 }
@@ -704,7 +717,6 @@ auto Architecture::nearestStorageSite(const SLM& slm, const std::size_t r,
 auto Architecture::nearestEntanglementSite(
     const SLM& idx1, const std::size_t r1, const std::size_t c1,
     const SLM& idx2, const std::size_t r2, const std::size_t c2) const -> Site {
-  assert(idx1.isStorage() && idx2.isStorage());
   auto [x1, y1] = exactSLMLocation(idx1, r1, c1);
   auto [x2, y2] = exactSLMLocation(idx2, r2, c2);
   // Anchor the window at the first atom in physical row order. This also

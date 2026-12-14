@@ -12,9 +12,9 @@ releases may include breaking changes.
 
 ### Added
 
-- ✨ Allow callers to choose the starting storage trap for each qubit in both
-  zoned compilers. In Python, pass `(slm_id, row, column)` tuples in qubit order
-  with `initial_placement` ([#1271]) ([**@denialhaag**], [**@burgholzer**])
+- ✨ Allow both zoned compilers to start each qubit in a storage or entanglement
+  trap. In Python, pass `(slm_id, row, column)` tuples in qubit order with
+  `initial_placement` ([#1271], [#1282]) ([**@denialhaag**], [**@burgholzer**])
 - ✨ Allow zoned architectures to declare global and local single-qubit gates
   and CZ ([#1272]) ([**@denialhaag**], [**@burgholzer**])
 - ✨ Support R rotations in both zoned compilers with or without a native gate
@@ -419,6 +419,7 @@ _📚 Refer to the [GitHub Release Notes] for previous changelogs._
 
 <!-- PR links (sorted by PR number in descending order) -->
 
+[#1282]: https://github.com/munich-quantum-toolkit/qmap/pull/1282
 [#1279]: https://github.com/munich-quantum-toolkit/qmap/pull/1279
 [#1272]: https://github.com/munich-quantum-toolkit/qmap/pull/1272
 [#1271]: https://github.com/munich-quantum-toolkit/qmap/pull/1271
