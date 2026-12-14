@@ -29,7 +29,7 @@ releases may include breaking changes.
 - 💥 Route each photon of the photonic subcircuit compiler on its own path to
   the computation zone without shared MZIs, select input ports by transmission
   and distance to the zone, and return the trained phases on the output modes
-  ([#PR]) ([**@tobi-forster**])
+  ([#1284]) ([**@tobi-forster**])
 - ⬆️ Update [munich-quantum-toolkit/workflows] to `v3.0.0` ([#1244])
   ([**@denialhaag**])
 - ⚡️ Reuse exact-mapper transitions across layers and avoid rebuilding the
@@ -423,7 +423,7 @@ _📚 Refer to the [GitHub Release Notes] for previous changelogs._
 
 <!-- PR links (sorted by PR number in descending order) -->
 
-[#PR]: https://github.com/munich-quantum-toolkit/qmap/pull/PR
+[#1284]: https://github.com/munich-quantum-toolkit/qmap/pull/1284
 [#1279]: https://github.com/munich-quantum-toolkit/qmap/pull/1279
 [#1272]: https://github.com/munich-quantum-toolkit/qmap/pull/1272
 [#1271]: https://github.com/munich-quantum-toolkit/qmap/pull/1271
