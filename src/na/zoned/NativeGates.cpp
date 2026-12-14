@@ -134,8 +134,11 @@ auto matches(const qc::Operation& gate, const qc::Operation& first) -> bool {
          gate.getParameter() == first.getParameter();
 }
 
-/// Preserve the input metadata for custom schedulers and clone only the gates
-/// that survive grouping. The MQT Core copy constructor clones every gate.
+/**
+ * @brief Preserve the input metadata for custom schedulers.
+ * @details Clone only the gates that survive grouping. The MQT Core copy
+ * constructor clones every gate.
+ */
 struct SchedulingCircuit final : qc::QuantumComputation {
   SchedulingCircuit(const qc::QuantumComputation& input,
                     const std::vector<std::size_t>& broadcasts) {
