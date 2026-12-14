@@ -38,11 +38,6 @@ class VertexMatchingPlacer : public PlacerBase {
       VertexMatchingPlacerTest_MinimumWeightFullBipartiteMatchingEmpty_Test;
 
   std::reference_wrapper<const Architecture> architecture_;
-  /**
-   * If true, during the initial placement the atoms are placed starting in the
-   * last row instead of the first row in the first SLM
-   */
-  bool reverseInitialPlacement_ = false;
 
 public:
   struct Config {
@@ -85,26 +80,14 @@ public:
    * configuration
    */
   VertexMatchingPlacer(const Architecture& architecture, const Config& config);
-  /**
-   * This function defines the interface of the placer. It places the qubits for
-   * all layers using a minimal weight matching algorithm.
-   *
-   * @param nQubits The number of qubits to be placed
-   * @param twoQubitGateLayers The qubit pairs that must be placed for each
-   * layer
-   * @param reuseQubits A set of qubits that can be reused for each layer
-   * @return a placement of the qubits for all layers
-   */
+  /// Place each gate layer using minimum-weight matching.
   [[nodiscard]] auto
-  place(size_t nQubits,
+  place(Placement initialPlacement,
         const std::vector<TwoQubitGateLayer>& twoQubitGateLayers,
         const std::vector<std::unordered_set<qc::Qubit>>& reuseQubits)
       -> std::vector<Placement> override;
 
 private:
-  /// Generate qubit initial layout
-  auto makeInitialPlacement(size_t nQubits) const -> Placement;
-
   /**
    * @note implemented following pseudocode in
    * https://www2.eecs.berkeley.edu/Pubs/TechRpts/1978/ERL-m-78-67.pdf
@@ -126,50 +109,17 @@ private:
                                        const Placement& placementAfter) const
       -> double;
 
-  /**
-   * This combines the cost of moving the atoms to the entanglement zone and
-   * back.
-   *
-   * @param placementBefore The placement before the movement
-   * @param placementBetween The placement between the movement
-   * @param placementAfter The placement after the movement
-   * @return The cost of the movement
-   */
-  [[nodiscard]] auto
-  computeLayersMovementCost(const Placement& placementBefore,
-                            const Placement& placementBetween,
-                            const Placement& placementAfter) const -> double;
-
-  /**
-   * Decides which placement to use for the next layer, i.e., with our without
-   * reuse.
-   *
-   * @param previousGatePlacement The placement before the movement
-   * @param placementsWithoutReuse The placement without reuse
-   * @param placementsWithReuse The placement with reuse
-   * @return The placement to use for the next layer
-   */
-  [[nodiscard]] auto filterMapping(
-      const Placement& previousGatePlacement,
-      const std::pair<Placement, Placement>& placementsWithoutReuse,
-      const std::pair<Placement, Placement>& placementsWithReuse) const
-      -> std::pair<Placement, Placement>;
-  /**
-   * Generate gate mapping based on minimum weight matching for the first
-   * layer of gates
-   */
+  /// Keep reused atoms in place and match the other gates to free pairs.
   [[nodiscard]] auto
   placeGatesInEntanglementZone(const Placement& previousQubitPlacement,
-                               const std::unordered_set<qc::Qubit>& reuseQubits,
-                               const TwoQubitGateLayer& twoQubitGates,
-                               const TwoQubitGateLayer& nextTwoQubitGates,
-                               bool reuse) const -> Placement;
+                               const TwoQubitGateLayer& gates) const
+      -> Placement;
 
   /// Generate qubit mapping based on minimum weight matching.
   auto placeAtomsInStorageZone(const Placement& initialPlacement,
                                const Placement& previousGatePlacement,
                                const std::unordered_set<qc::Qubit>& reuseQubits,
-                               const TwoQubitGateLayer& nextTwoQubitGates,
-                               bool reuse) const -> Placement;
+                               const TwoQubitGateLayer& nextTwoQubitGates) const
+      -> Placement;
 };
 } // namespace na::zoned

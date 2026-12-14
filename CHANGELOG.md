@@ -12,10 +12,20 @@ releases may include breaking changes.
 
 ### Added
 
+- ✨ Allow callers to choose the starting storage trap for each qubit in both
+  zoned compilers. In Python, pass `(slm_id, row, column)` tuples in qubit order
+  with `initial_placement` ([#1271]) ([**@denialhaag**], [**@burgholzer**])
+- ✨ Allow zoned architectures to declare global and local single-qubit gates
+  and CZ ([#1272]) ([**@denialhaag**], [**@burgholzer**])
+- ✨ Support R rotations in both zoned compilers with or without a native gate
+  declaration ([#1272]) ([**@denialhaag**], [**@burgholzer**])
 - 👷 Enable testing on Python 3.15 ([#1236]) ([**@denialhaag**])
 
 ### Changed
 
+- 💥 Change the first argument of the C++ `place` and `synthesize` methods from
+  a qubit count to a `Placement` ([#1271]) ([**@denialhaag**],
+  [**@burgholzer**])
 - ⬆️ Update [munich-quantum-toolkit/workflows] to `v3.0.0` ([#1244])
   ([**@denialhaag**])
 - ⚡️ Reuse exact-mapper transitions across layers and avoid rebuilding the
@@ -27,6 +37,15 @@ releases may include breaking changes.
 
 ### Fixed
 
+- 🐛 Fill storage arrays in order during automatic placement in both zoned
+  compilers. After a CZ gate, atoms can return to another array when the nearest
+  storage array is full ([#1269]) ([**@denialhaag**], [**@burgholzer**])
+- 🐛 Correct the direction of $V$ and $V^\dagger$ rotations in both zoned
+  compilers ([#1272]) ([**@burgholzer**])
+- 🐛 Export the global rotation zone for MQT NAViz so rotations reach atoms in
+  both storage and entanglement arrays. Match CZ zone names to the compiled
+  program even when entanglement zone IDs differ from Rydberg range indices
+  ([#1258]) ([**@denialhaag**], [**@burgholzer**])
 - 🐛 Restore the initial atom placement for each hybrid mapping run. Preserve
   abstract routing operations during native conversion. Use the current atom
   placement for synthesis adjacency and score buffered operations in circuit
@@ -401,7 +420,11 @@ _📚 Refer to the [GitHub Release Notes] for previous changelogs._
 <!-- PR links (sorted by PR number in descending order) -->
 
 [#1279]: https://github.com/munich-quantum-toolkit/qmap/pull/1279
+[#1272]: https://github.com/munich-quantum-toolkit/qmap/pull/1272
+[#1271]: https://github.com/munich-quantum-toolkit/qmap/pull/1271
+[#1269]: https://github.com/munich-quantum-toolkit/qmap/pull/1269
 [#1259]: https://github.com/munich-quantum-toolkit/qmap/pull/1259
+[#1258]: https://github.com/munich-quantum-toolkit/qmap/pull/1258
 [#1244]: https://github.com/munich-quantum-toolkit/qmap/pull/1244
 [#1243]: https://github.com/munich-quantum-toolkit/qmap/pull/1243
 [#1242]: https://github.com/munich-quantum-toolkit/qmap/pull/1242

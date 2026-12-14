@@ -27,11 +27,55 @@ returns `unknown`. An interrupted search cannot certify optimality.
 
 ### Zoned neutral-atom compilation
 
+Both zoned compilers now reject unsupported input gates before scheduling when
+the architecture declares its native gates. To enable the check for an existing
+architecture, add `native_gates` to its JSON file.
+
+Both zoned compilers now emit $V$ and $V^\dagger$ in the correct direction.
+Earlier versions interchanged the two gates.
+
+MQT QMAP now includes the `global` rotation zone in exported `.namachine` files.
+It also names CZ zones by their zero-based index in `rydberg_range`, matching
+the compiled program. Earlier exports omitted `global` and used the entanglement
+`zone_id` for CZ zones, so MQT NAViz could miss gate targets. Re-export the
+machine file for existing zoned `.naviz` programs.
+
 Regenerate compiled circuits that apply a Hadamard or another supported
 single-qubit gate to every atom in a custom gate. MQT QMAP emits a global Y
 rotation for Y and RY, and local RZ or U3 operations for the other gates.
 
 ### Zoned neutral-atom placement
+
+Both zoned compilers accept an optional starting trap for each qubit. In Python,
+pass `compile(circuit, initial_placement=sites)`. Entry `q` is the
+`(slm_id, row, column)` for qubit `q`. Rows and columns start at zero, and each
+trap can hold one atom. C++ callers can pass a vector of `SiteAddress` values in
+the same order. Omit the placement for automatic filling.
+
+Architecture files now require nonnegative integer SLM IDs. If a supplied
+placement references an ID, that ID must identify exactly one SLM, and the SLM
+must be in a storage zone. Rename conflicting IDs before using them in a
+placement.
+
+The C++ `place` and `synthesize` methods now take the starting `Placement` as
+their first argument. Update custom overrides to accept
+`Placement initialPlacement` and use its sites in qubit order. For automatic
+filling, call these methods with `architecture.makeInitialPlacement(nQubits)`.
+
+`Architecture::nearestEntanglementSite` now returns a `Site` by value. If your
+code keeps a pointer to the result, store the returned site instead. The
+architecture must outlive the site because the site refers to its SLM.
+
+Both zoned compilers now fill storage arrays in architecture order, using the
+same row direction on every array. After a CZ gate, atoms can return to a free
+trap on another array. Earlier versions could skip traps or emit moves that
+split or cross AOD lines. Recompile circuits that use multiple storage arrays.
+
+The architecture loader now requires distinct physical coordinates for storage
+traps and positive integer row counts, column counts, and site spacings for each
+SLM. Adjust any architecture files that violate these requirements. If you
+enable windowing in the routing-aware placer, use a finite, positive
+`window_ratio`.
 
 When a preferred storage column is full, the routing-aware placer uses the
 nearest column with a free site on the same array to estimate movement. It uses

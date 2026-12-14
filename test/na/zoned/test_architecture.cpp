@@ -9,10 +9,16 @@
  */
 
 #include "na/zoned/Architecture.hpp"
+#include "na/zoned/NativeGates.hpp"
 
 #include <cstddef>
+#include <filesystem>
+#include <fstream>
+#include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 #include <sstream>
+#include <stdexcept>
 
 namespace na::zoned {
 constexpr std::string_view architectureJson = R"({
@@ -115,8 +121,43 @@ TEST_F(TwoZoneArchitectureTest, NearestEntanglementSite) {
     }
   }
 }
-TEST_F(TwoZoneArchitectureTest, ExportNoThrow) {
-  ASSERT_NO_THROW(arch.exportNAVizMachine(arch.name + ".namachine"));
+TEST(ArchitectureTest, NearestSitesAcrossArrays) {
+  auto spec = nlohmann::json::parse(architectureJson);
+  auto& storage = spec["storage_zones"][0]["slms"];
+  storage[0].update({{"r", 1},
+                     {"c", 2},
+                     {"site_separation", {10, 3}},
+                     {"location", {0, 60}}});
+  storage.push_back(
+      R"({"id": 3, "r": 1, "c": 1, "site_separation": [3, 3], "location": [5, 59]})"_json);
+  const auto arch = Architecture::fromJSON(spec);
+  const auto& a = *arch.storageZones[0];
+  const auto& b = *arch.storageZones[1];
+  // The first array is closer to (5, 70), but the second has the closer trap.
+  const auto& gate = arch.entanglementZones[0]->front();
+  EXPECT_EQ(arch.nearestStorageSite(gate, 0, 0), (Site{b, 0, 0}));
+  EXPECT_EQ(arch.nearestEntanglementSite(a, 0, 1, b, 0, 0),
+            arch.nearestEntanglementSite(b, 0, 0, a, 0, 1));
+}
+TEST_F(TwoZoneArchitectureTest, FailedExportPreservesMachineFile) {
+  const auto path = arch.name + ".namachine";
+  ASSERT_NO_THROW(arch.exportNAVizMachine(path));
+  EXPECT_THROW(Architecture{}.exportNAVizMachine(path), std::runtime_error);
+  std::ostringstream contents;
+  contents << std::ifstream(path).rdbuf();
+  EXPECT_EQ(contents.str(), arch.exportNAVizMachine());
+  std::filesystem::remove(path);
+}
+TEST(ArchitectureTest, ExportEmptyArchitecture) {
+  EXPECT_THROW(Architecture{}.exportNAVizMachine(), std::runtime_error);
+}
+TEST(ArchitectureTest, ExportMultipleRangesForOneEntanglementZone) {
+  auto spec = nlohmann::json::parse(architectureJson);
+  spec["rydberg_range"] = {{{0, 57}, {65, 85}}, {{0, 86}, {65, 105}}};
+  const auto machine = Architecture::fromJSON(spec).exportNAVizMachine();
+  EXPECT_THAT(machine,
+              ::testing::HasSubstr(
+                  "zone zone_cz1 {\n    from: (0, 86)\n    to: (65, 105)\n}"));
 }
 TEST(ArchitectureTest, InvalidName) {
   nlohmann::json spec = R"({
@@ -130,6 +171,16 @@ TEST(ArchitectureTest, MissingName) {
 })"_json;
   EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
                std::invalid_argument);
+}
+TEST(ArchitectureTest, InvalidNativeGates) {
+  for (const auto& spec :
+       {R"([])"_json, R"({"global":false})"_json, R"({"local":[1]})"_json,
+        R"({"local":["cx"]})"_json, R"({"global":["i"]})"_json,
+        R"({"cz":1})"_json, R"({"globals":[]})"_json}) {
+    SCOPED_TRACE(spec.dump());
+    EXPECT_THROW(std::ignore = NativeGates::fromJSON(spec),
+                 std::invalid_argument);
+  }
 }
 TEST(ArchitectureTest, InvalidDurations) {
   nlohmann::json spec = R"({
@@ -311,85 +362,56 @@ TEST(ArchitectureTest, MissingRydbergRange) {
   EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
                std::invalid_argument);
 }
-TEST(ArchitectureTest, MissingStorage) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "rydberg_range": [[[0, 0], [2, 1]]]
-})"_json;
+TEST(ArchitectureTest, InvalidStorage) {
+  auto spec = nlohmann::json::parse(architectureJson);
+  auto& slms = spec["storage_zones"][0]["slms"];
+  for (const auto count : {-1, 0}) {
+    slms[0]["r"] = count;
+    EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
+                 std::invalid_argument);
+  }
+  slms[0]["r"] = 2;
+  slms[0]["site_separation"][0] = 0;
+  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
+               std::invalid_argument);
+  slms.clear();
+  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
+               std::invalid_argument);
+  spec["storage_zones"] = R"([{}])"_json;
+  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
+               std::invalid_argument);
+  spec["storage_zones"] = nlohmann::json::array();
+  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
+               std::invalid_argument);
+  spec["storage_zones"] = nlohmann::json::object();
+  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
+               std::invalid_argument);
+  spec.erase("storage_zones");
   EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
                std::invalid_argument);
 }
-TEST(ArchitectureTest, InvalidStorage1) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "storage_zones": {
-    "slms": [{
-      "id": "one",
-      "site_separation": [3, 3],
-      "r": 20,
-      "c": 20,
-      "location": [0, 0]}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  },
-  "rydberg_range": [[[0, 0], [2, 1]]]
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, InvalidStorage2) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "storage_zones": [],
-  "rydberg_range": [[[0, 0], [2, 1]]]
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, InvalidStorage3) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "storage_zones": [{
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "rydberg_range": [[[0, 0], [2, 1]]]
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
+TEST(ArchitectureTest, SharedStorageCoordinates) {
+  auto spec = nlohmann::json::parse(architectureJson);
+  auto& slms = spec["storage_zones"][0]["slms"];
+  slms.push_back(
+      R"({"id": 3, "r": 2, "c": 2, "site_separation": [4, 2], "location": [53, 55]})"_json);
+  // Only the last site of each array coincides.
+  EXPECT_THAT([&] { (void)Architecture::fromJSON(spec); },
+              ::testing::ThrowsMessage<std::invalid_argument>(
+                  ::testing::HasSubstr("share site (57, 57)")));
+  // The arrays may share columns if their sites have distinct y-coordinates.
+  slms[1]["location"][1] = 56;
+  EXPECT_NO_THROW(std::ignore = Architecture::fromJSON(spec));
 }
 TEST(ArchitectureTest, InvalidSLMId) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "storage_zones": [{
-    "slms": [{
-      "id": "one",
-      "site_separation": [3, 3],
-      "r": 20,
-      "c": 20,
-      "location": [0, 0]}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "rydberg_range": [[[0, 0], [2, 1]]]
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, MissingSLMId) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "storage_zones": [{
-    "slms": [{
-      "site_separation": [3, 3],
-      "r": 20,
-      "c": 20,
-      "location": [0, 0]}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "rydberg_range": [[[0, 0], [2, 1]]]
-})"_json;
+  auto spec = nlohmann::json::parse(architectureJson);
+  auto& slm = spec["storage_zones"][0]["slms"][0];
+  for (const auto& id : R"(["one", -1, 7.5])"_json) {
+    slm["id"] = id;
+    EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
+                 std::invalid_argument);
+  }
+  slm.erase("id");
   EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
                std::invalid_argument);
 }

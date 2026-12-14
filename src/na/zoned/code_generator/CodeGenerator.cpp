@@ -35,11 +35,11 @@
 #include <cstdlib>
 #include <functional>
 #include <iterator>
-#include <limits>
 #include <map>
 #include <nlohmann/json.hpp>
 #include <ranges>
 #include <set>
+#include <span>
 #include <spdlog/spdlog.h>
 #include <sstream>
 #include <stdexcept>
@@ -59,7 +59,7 @@ auto appendLocalGate(const qc::Operation& gate,
     code.emplaceBack<NAComputationLocalRZOperation>(std::move(targets), angle);
   };
   if (type == qc::RZ || type == qc::P) {
-    rz(params.front());
+    rz(params.at(0));
   } else if (type == qc::Z) {
     rz(qc::PI);
   } else if (type == qc::S) {
@@ -81,24 +81,25 @@ auto appendLocalGate(const qc::Operation& gate,
                                                      phi, lambda);
     };
     if (type == qc::U) {
-      u3(params.front(), params.at(1), params.at(2));
+      u3(params.at(0), params.at(1), params.at(2));
     } else if (type == qc::U2) {
-      u3(qc::PI_2, params.front(), params.at(1));
+      u3(qc::PI_2, params.at(0), params.at(1));
+    } else if (type == qc::R) {
+      const auto phi = params.at(1);
+      u3(params.at(0), phi - qc::PI_2, qc::PI_2 - phi);
     } else if (type == qc::RX) {
-      u3(params.front(), -qc::PI_2, qc::PI_2);
+      u3(params.at(0), -qc::PI_2, qc::PI_2);
     } else if (type == qc::RY) {
-      u3(params.front(), 0, 0);
+      u3(params.at(0), 0, 0);
     } else if (type == qc::H) {
       u3(qc::PI_2, 0, qc::PI);
     } else if (type == qc::X) {
       u3(qc::PI, 0, qc::PI);
     } else if (type == qc::Y) {
       u3(qc::PI, qc::PI_2, qc::PI_2);
-    } else if (type == qc::Vdg) {
-      u3(-qc::PI_2, qc::PI_2, -qc::PI_2);
-    } else if (type == qc::SX) {
+    } else if (type == qc::SX || type == qc::V) {
       u3(qc::PI_2, -qc::PI_2, qc::PI_2);
-    } else if (type == qc::SXdg || type == qc::V) {
+    } else if (type == qc::SXdg || type == qc::Vdg) {
       u3(-qc::PI_2, -qc::PI_2, qc::PI_2);
     } else {
       std::ostringstream oss;
@@ -121,7 +122,7 @@ auto CodeGenerator::appendSingleQubitGates(
     }
     const auto type = gate.getType();
     if (qubits.size() == atoms.size() && (type == qc::RY || type == qc::Y)) {
-      const auto angle = type == qc::Y ? qc::PI : gate.getParameter().front();
+      const auto angle = type == qc::Y ? qc::PI : gate.getParameter().at(0);
       code.emplaceBack<NAComputationGlobalRYOperation>(globalZone, angle);
       return;
     }
@@ -590,10 +591,7 @@ auto CodeGenerator::appendRearrangement(
     const Placement& targetPlacement,
     const std::vector<std::reference_wrapper<const Atom>>& atoms,
     NAComputation& code) const -> void {
-  for (const auto& qubits : routing) {
-    if (qubits.empty()) {
-      continue;
-    }
+  const auto transferGroup = [&](std::span<const qc::Qubit> qubits) {
     std::map<qc::Qubit, Movement> movements;
     std::map<int64_t, int64_t> horizontalMoves;
     std::map<int64_t, int64_t> verticalMoves;
@@ -631,6 +629,26 @@ auto CodeGenerator::appendRearrangement(
                        sourceSlm, sign, pairSeparation);
     generator.transfer(Transfer::Store, storeRows ? Axis::Row : Axis::Column,
                        targetSlm, -sign, pairSeparation);
+  };
+
+  // Parking AOD lines uses the pitch and origin of one grid at each end.
+  // The two SLMs of an entanglement zone form one grid of paired traps.
+  const auto grid = [](const Site& site) {
+    const auto& slm = std::get<0>(site).get();
+    return slm.isStorage() ? &slm : &slm.entanglementZone_->front();
+  };
+  const auto grids = [&](qc::Qubit q) {
+    return std::pair{grid(startPlacement.at(q)), grid(targetPlacement.at(q))};
+  };
+  for (const auto& group : routing) {
+    for (auto first = group.begin(); first != group.end();) {
+      const auto ends = grids(*first);
+      const auto last =
+          std::find_if_not(std::next(first), group.end(),
+                           [&](qc::Qubit q) { return grids(q) == ends; });
+      transferGroup({first, last});
+      first = last;
+    }
   }
 }
 auto CodeGenerator::generate(
@@ -642,27 +660,16 @@ auto CodeGenerator::generate(
   rydbergZones.reserve(architecture_.get().rydbergRangeMinX.size());
   for (size_t i = 0; i < architecture_.get().rydbergRangeMinX.size(); ++i) {
     rydbergZones.emplace_back(code.emplaceBackZone(
-        "zone_cz" + std::to_string(i),
+        Architecture::getRydbergZoneName(i),
         Zone::Extent{
             static_cast<double>(architecture_.get().rydbergRangeMinX.at(i)),
             static_cast<double>(architecture_.get().rydbergRangeMinY.at(i)),
             static_cast<double>(architecture_.get().rydbergRangeMaxX.at(i)),
             static_cast<double>(architecture_.get().rydbergRangeMaxY.at(i))}));
   }
-  size_t minX = std::numeric_limits<size_t>::max();
-  size_t maxX = std::numeric_limits<size_t>::min();
-  size_t minY = std::numeric_limits<size_t>::max();
-  size_t maxY = std::numeric_limits<size_t>::min();
-  for (const auto& zone : architecture_.get().storageZones) {
-    minX = std::min(minX, zone->location.first);
-    maxX = std::max(maxX, zone->location.first +
-                              zone->siteSeparation.first * zone->nCols);
-    minY = std::min(minY, zone->location.second);
-    maxY = std::max(maxY, zone->location.second +
-                              zone->siteSeparation.second * zone->nRows);
-  }
+  const auto [minX, minY, maxX, maxY] = architecture_.get().getGlobalZone();
   const auto& globalZone = code.emplaceBackZone(
-      "global",
+      Architecture::GlobalZone::name,
       Zone::Extent{static_cast<double>(minX), static_cast<double>(minY),
                    static_cast<double>(maxX), static_cast<double>(maxY)});
   const auto& initialPlacement = placement.front();

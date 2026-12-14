@@ -1,0 +1,51 @@
+{
+  "name": "Two storage arrays",
+  "storage_zones": [
+    {
+      "slms": [
+        {
+          "id": 0,
+          "site_separation": [3, 3],
+          "r": 2,
+          "c": 4,
+          "location": [2, 8]
+        },
+        {
+          "id": 1,
+          "site_separation": [4, 2],
+          "r": 2,
+          "c": 2,
+          "location": [18, 4]
+        }
+      ]
+    }
+  ],
+  "entanglement_zones": [
+    {
+      "zone_id": 7,
+      "slms": [
+        {
+          "id": 2,
+          "site_separation": [12, 10],
+          "r": 1,
+          "c": 2,
+          "location": [3, 26]
+        },
+        {
+          "id": 3,
+          "site_separation": [12, 10],
+          "r": 1,
+          "c": 2,
+          "location": [5, 26]
+        }
+      ]
+    }
+  ],
+  "aods": [{ "id": 0, "site_separation": 2, "r": 4, "c": 4 }],
+  "rydberg_range": [
+    [
+      [1, 24],
+      [21, 28]
+    ]
+  ]
+}

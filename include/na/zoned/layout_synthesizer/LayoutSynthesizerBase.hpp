@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include "na/zoned/Architecture.hpp"
 #include "na/zoned/Types.hpp"
 
 #include <unordered_set>
@@ -31,16 +32,15 @@ public:
     std::vector<Routing> routing;     ///< The routing of the qubits
   };
   /**
-   * This function defines the interface of the layout synthesizer.
-   * @param nQubits is the number of qubits in the quantum computation.
-   * @param twoQubitGateLayers is a vector of two-qubit gate layers,
-   * where each layer contains the two-qubit gates to be placed.
-   * @param reuseQubits is a vector of qubit sets that can be reused
-   * between layers.
-   * @returns A Layout object containing the placement and routing results.
+   * @brief Place and route the qubits from their starting storage sites.
+   * @param initialPlacement Distinct storage traps from this architecture, in
+   * qubit order.
+   * @param twoQubitGateLayers Two-qubit gates grouped by layer.
+   * @param reuseQubits Qubits eligible for reuse between consecutive layers.
+   * @return The placements and the routes between them.
    */
   [[nodiscard]] virtual auto
-  synthesize(size_t nQubits,
+  synthesize(Placement initialPlacement,
              const std::vector<TwoQubitGateLayer>& twoQubitGateLayers,
              const std::vector<std::unordered_set<qc::Qubit>>& reuseQubits)
       -> Layout = 0;

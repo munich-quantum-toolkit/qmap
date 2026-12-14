@@ -10,13 +10,16 @@
 
 from __future__ import annotations
 
+from math import pi
 from pathlib import Path
 
 import pytest
 from mqt.core import load
 from qiskit import QuantumCircuit
+from qiskit.circuit.library import UGate
+from qiskit.quantum_info import Operator
 
-from mqt.qmap.na.zoned import RoutingAwareCompiler, ZonedNeutralAtomArchitecture
+from mqt.qmap.na.zoned import RoutingAgnosticCompiler, RoutingAwareCompiler, ZonedNeutralAtomArchitecture
 
 # get the circuit directory of the project
 circ_dir = Path(__file__).resolve().parent.parent.parent / "na" / "zoned" / "circuits"
@@ -45,14 +48,6 @@ architecture_specification = """{
 }"""
 
 
-def test_architecture_to_namachine_string() -> None:
-    """Test the Zoned Neutral Atom Architecture to namachine string conversion."""
-    architecture = ZonedNeutralAtomArchitecture.from_json_string(architecture_specification)
-    namachine_string = architecture.to_namachine_string()
-    assert isinstance(namachine_string, str)
-    assert len(namachine_string) > 0
-
-
 @pytest.fixture
 def compiler() -> RoutingAwareCompiler:
     """Return an MQT QMAP's Zoned Neutral Atom Compiler initialized with the above architecture and settings."""
@@ -71,13 +66,98 @@ def test_na_routing_aware_compiler(compiler: RoutingAwareCompiler, circuit_filen
     assert stats["totalTime"] > 0
 
 
-def test_global_hadamard(compiler: RoutingAwareCompiler) -> None:
-    """Apply the Hadamard from a Qiskit custom gate to every atom."""
-    gates = QuantumCircuit(5)
-    gates.h(range(5))
-    circuit = QuantumCircuit(5)
-    circuit.append(gates.to_gate(), range(5))
+@pytest.fixture
+def native_compiler() -> RoutingAwareCompiler:
+    """Create a compiler with a native gate declaration."""
+    architecture_path = circ_dir.parent / "architectures" / "native_gates.json"
+    architecture = ZonedNeutralAtomArchitecture.from_json_file(str(architecture_path))
+    return RoutingAwareCompiler(architecture)
 
-    output = compiler.compile(load(circuit))
-    for qubit in range(5):
+
+@pytest.mark.parametrize(
+    ("n", "custom", "declared"), [(5, True, False), (5, True, True), (5, False, True), (1, True, True)]
+)
+def test_global_hadamard(
+    n: int, custom: bool, declared: bool, compiler: RoutingAwareCompiler, native_compiler: RoutingAwareCompiler
+) -> None:
+    """Apply a Qiskit broadcast or custom Hadamard gate to every atom."""
+    circuit = QuantumCircuit(n)
+    circuit.h(range(n))
+    if custom:
+        gate = circuit.to_gate()
+        circuit = QuantumCircuit(n)
+        circuit.append(gate, range(n))
+
+    output = (native_compiler if declared else compiler).compile(load(circuit))
+    for qubit in range(n):
         assert output.count(f"1.57080 0.00000 3.14159 atom{qubit}\n") == 1
+
+
+@pytest.mark.parametrize("phi", [-pi / 2, pi / 2], ids=["v", "vdg"])
+def test_wrapped_rotation(phi: float, native_compiler: RoutingAwareCompiler) -> None:
+    """Check the direction of a wrapped square root of X against its input unitary."""
+    rotation = QuantumCircuit(1)
+    rotation.u(pi / 2, phi, -phi, 0)
+    circuit = QuantumCircuit(2)
+    circuit.append(rotation.to_gate(), [0])
+    output = native_compiler.compile(load(circuit))
+    _, gate, theta, angle, lam, target = output.splitlines()[-1].split()
+    assert (gate, target) == ("u", "atom0")
+    emitted = UGate(float(theta), float(angle), float(lam))
+    assert Operator(emitted).equiv(Operator(rotation), atol=1e-5)
+
+
+def test_exported_gate_zones() -> None:
+    """CZ and global RY targets match the export for a nonzero entanglement zone ID."""
+    architecture = ZonedNeutralAtomArchitecture.from_json_file(
+        str(circ_dir.parent / "architectures" / "two_storage_arrays.json")
+    )
+    rotation = QuantumCircuit(4)
+    rotation.ry(0.5, range(4))
+    circuit = QuantumCircuit(4)
+    circuit.cz(0, 1)
+    circuit.append(rotation.to_gate(), range(4))
+    circuit.cz(0, 2)
+
+    program = RoutingAwareCompiler(architecture).compile(load(circuit))
+    gates = [line for line in program.splitlines() if line.startswith(("@+ cz ", "@+ ry "))]
+    assert gates == ["@+ cz zone_cz0", "@+ ry 0.50000 global", "@+ cz zone_cz0"]
+    machine = architecture.to_namachine_string()
+    assert "zone zone_cz0 {\n    from: (1, 24)\n    to: (21, 28)\n}" in machine
+    assert "zone global {\n    from: (2, 4)\n    to: (29, 36)\n}" in machine
+
+
+@pytest.mark.parametrize("compiler_type", [RoutingAgnosticCompiler, RoutingAwareCompiler])
+def test_supplied_initial_placement(compiler_type: type[RoutingAgnosticCompiler | RoutingAwareCompiler]) -> None:
+    """Compile the same CZ from different starting sites on the same compiler."""
+    path = circ_dir.parent / "architectures" / "two_storage_arrays.json"
+    # The compiler must keep the temporary architecture alive across calls.
+    compiler = compiler_type.from_json_string(ZonedNeutralAtomArchitecture.from_json_file(str(path)), "{}")
+    circuit = QuantumCircuit(2)
+    circuit.cz(0, 1)
+    qc = load(circuit)
+
+    automatic = compiler.compile(qc)
+    sites = [(1, 1, 0), (0, 0, 3)]
+    for filling, coordinates in [
+        (sites, ["18.000, 6.000", "11.000, 8.000"]),
+        (sites[::-1], ["11.000, 8.000", "18.000, 6.000"]),
+    ]:
+        program = compiler.compile(qc, initial_placement=filling)
+        assert {line for line in program.splitlines() if line.startswith("atom ")} == {
+            f"atom ({xy}) atom{qubit}" for qubit, xy in enumerate(coordinates)
+        }
+        assert "@+ cz zone_cz0" in program.splitlines()
+    assert compiler.compile(qc).splitlines()[:2] == automatic.splitlines()[:2]
+
+
+@pytest.mark.parametrize(
+    ("sites", "message"),
+    [([], "requires 2 sites, got 0"), ([(0, -1, 0)], "three nonnegative integers")],
+)
+def test_invalid_initial_placement(
+    compiler: RoutingAwareCompiler, sites: list[tuple[int, int, int]], message: str
+) -> None:
+    """An empty sequence supplies zero sites, and trap indices must be nonnegative."""
+    with pytest.raises(ValueError, match=message):
+        compiler.compile(load(QuantumCircuit(2)), initial_placement=sites)
