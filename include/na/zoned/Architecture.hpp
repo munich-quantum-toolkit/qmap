@@ -78,6 +78,8 @@ struct SLM {
 /// An element of type Site identifies a concrete site in an SLM array.
 using Site =
     std::tuple<std::reference_wrapper<const SLM>, std::size_t, std::size_t>;
+/// Storage or entanglement site for each qubit, indexed by qubit number.
+using Placement = std::vector<Site>;
 /**
  * An unordered map from an SLM to a value of type V.
  * @tparam V the type of the value
@@ -307,6 +309,17 @@ public:
   auto exportNAVizMachine(const std::string& filename) const -> void {
     exportNAVizMachine(std::filesystem::path(filename));
   }
+  /**
+   * @brief Fill storage arrays in architecture order, one row at a time.
+   * @details If the first storage array starts at a smaller y-coordinate than
+   * the first entanglement array, fill each array from its last row to its
+   * first. Otherwise, start at row zero. Columns always start at zero.
+   * @param nQubits Number of qubits to place.
+   * @return Storage sites in qubit order.
+   * @throws std::invalid_argument If the circuit exceeds storage capacity.
+   */
+  [[nodiscard]] auto makeInitialPlacement(std::size_t nQubits) const
+      -> Placement;
   /**
    * Check if the given position is a valid SLM position, i.e., whether the
    * given row and column are within the range of the SLM.

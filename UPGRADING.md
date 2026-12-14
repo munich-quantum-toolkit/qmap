@@ -46,6 +46,17 @@ rotation for Y and RY, and local RZ or U3 operations for the other gates.
 
 ### Zoned neutral-atom placement
 
+Both zoned compilers now fill storage arrays in architecture order, using the
+same row direction on every array. After a CZ gate, atoms can return to a free
+trap on another array. Earlier versions could skip traps or emit moves that
+split or cross AOD lines. Recompile circuits that use multiple storage arrays.
+
+The architecture loader now requires distinct physical coordinates for storage
+traps and positive integer row counts, column counts, and site spacings for each
+SLM. Adjust any architecture files that violate these requirements. If you
+enable windowing in the routing-aware placer, use a finite, positive
+`window_ratio`.
+
 When a preferred storage column is full, the routing-aware placer uses the
 nearest column with a free site on the same array to estimate movement. It uses
 the lower column number in a tie. This can change the placement of a circuit.

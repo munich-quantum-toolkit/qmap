@@ -31,6 +31,9 @@ releases may include breaking changes.
 
 ### Fixed
 
+- 🐛 Fill storage arrays in order during automatic placement in both zoned
+  compilers. After a CZ gate, atoms can return to another array when the nearest
+  storage array is full ([#1269]) ([**@denialhaag**], [**@burgholzer**])
 - 🐛 Correct the direction of $V$ and $V^\dagger$ rotations in both zoned
   compilers ([#1272]) ([**@burgholzer**])
 - 🐛 Export the global rotation zone for MQT NAViz so rotations reach atoms in
@@ -409,6 +412,7 @@ _📚 Refer to the [GitHub Release Notes] for previous changelogs._
 <!-- PR links (sorted by PR number in descending order) -->
 
 [#1272]: https://github.com/munich-quantum-toolkit/qmap/pull/1272
+[#1269]: https://github.com/munich-quantum-toolkit/qmap/pull/1269
 [#1259]: https://github.com/munich-quantum-toolkit/qmap/pull/1259
 [#1258]: https://github.com/munich-quantum-toolkit/qmap/pull/1258
 [#1244]: https://github.com/munich-quantum-toolkit/qmap/pull/1244

@@ -15,6 +15,7 @@
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 #include <src/gtest-internal-inl.h>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -265,25 +266,22 @@ TEST(HeuristicPlacerTest, QueuedNodeLimit) {
       ::testing::ThrowsMessage<std::runtime_error>(
           ::testing::HasSubstr("queued nodes")));
 }
-TEST(HeuristicPlacerTest, WindowExpansion) {
-  Architecture architecture(Architecture::fromJSONString(architectureJson));
-  HeuristicPlacer placer(architecture, R"({
-  "useWindow": true,
-  "windowMinWidth": 1,
-  "windowRatio": 1.0,
-  "windowShare": 1.0,
-  "method": "astar",
-  "deepeningFactor": 0.6,
-  "deepeningValue": 0.2,
-  "lookaheadFactor": 0.2,
-  "reuseLevel": 5.0
-})"_json);
-  constexpr size_t nQubits = 4;
-  EXPECT_NO_THROW(std::ignore = placer.place(
-                      nQubits,
-                      std::vector<std::vector<std::array<qc::Qubit, 2>>>{
-                          {{0U, 3U}, {1U, 2U}}},
-                      std::vector<std::unordered_set<qc::Qubit>>{}));
+TEST_F(AStarPlacerPlaceTest, InvalidWindowRatio) {
+  config.windowRatio = 0;
+  EXPECT_THROW(HeuristicPlacer(architecture, config), std::invalid_argument);
+}
+TEST_F(AStarPlacerPlaceTest, WindowExpansion) {
+  config.windowMinWidth = 1;
+  config.windowRatio = 1.0;
+  // A target of 18 options exceeds the 16 available gate sites.
+  for (const auto share : {1.0, 9.0}) {
+    config.windowShare = share;
+    HeuristicPlacer windowPlacer(architecture, config);
+    const auto placement = windowPlacer.place(4, {{{0U, 3U}, {1U, 2U}}}, {});
+    ASSERT_EQ(placement.size(), 3U);
+    const auto& gates = placement[1];
+    EXPECT_EQ(SiteSet(gates.begin(), gates.end()).size(), 4U);
+  }
 }
 TEST(HeuristicPlacerTest, PlacementForTwoStorageSLMs) {
   const auto architecture = Architecture::fromJSON(R"({

@@ -39,6 +39,7 @@
 #include <nlohmann/json.hpp>
 #include <ranges>
 #include <set>
+#include <span>
 #include <spdlog/spdlog.h>
 #include <sstream>
 #include <stdexcept>
@@ -590,10 +591,7 @@ auto CodeGenerator::appendRearrangement(
     const Placement& targetPlacement,
     const std::vector<std::reference_wrapper<const Atom>>& atoms,
     NAComputation& code) const -> void {
-  for (const auto& qubits : routing) {
-    if (qubits.empty()) {
-      continue;
-    }
+  const auto transferGroup = [&](std::span<const qc::Qubit> qubits) {
     std::map<qc::Qubit, Movement> movements;
     std::map<int64_t, int64_t> horizontalMoves;
     std::map<int64_t, int64_t> verticalMoves;
@@ -631,6 +629,26 @@ auto CodeGenerator::appendRearrangement(
                        sourceSlm, sign, pairSeparation);
     generator.transfer(Transfer::Store, storeRows ? Axis::Row : Axis::Column,
                        targetSlm, -sign, pairSeparation);
+  };
+
+  // Parking AOD lines uses the pitch and origin of one grid at each end.
+  // The two SLMs of an entanglement zone form one grid of paired traps.
+  const auto grid = [](const Site& site) {
+    const auto& slm = std::get<0>(site).get();
+    return slm.isStorage() ? &slm : &slm.entanglementZone_->front();
+  };
+  const auto grids = [&](qc::Qubit q) {
+    return std::pair{grid(startPlacement.at(q)), grid(targetPlacement.at(q))};
+  };
+  for (const auto& group : routing) {
+    for (auto first = group.begin(); first != group.end();) {
+      const auto ends = grids(*first);
+      const auto last =
+          std::find_if_not(std::next(first), group.end(),
+                           [&](qc::Qubit q) { return grids(q) == ends; });
+      transferGroup({first, last});
+      first = last;
+    }
   }
 }
 auto CodeGenerator::generate(
