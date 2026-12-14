@@ -66,8 +66,9 @@ class CompilationResult:
             then every mode phase of layer 1, and so on. The value for spatial
             mode ``r`` in MZI layer ``c`` is at index ``c * chip_dim + r``.
             These are the values to program onto the chip.
-        input_ports: Physical mode indices into which photons are injected (the
-            lower mode of each dual-rail pair), length ``target_dim // 2``.
+        input_ports: Physical mode into which each photon is injected,
+            ordered from the upper photon to the lower photon, length
+            ``target_dim // 2``.
         output_ports: Physical mode indices of the computation zone where the
             output photons are measured, length ``target_dim``.
         output_phases: Phase on each output port, in the order of
@@ -164,6 +165,13 @@ def _validate_compile_inputs(
     if not math.isfinite(config.routing_lateness_weight) or config.routing_lateness_weight < 0.0:
         msg = f"routing_lateness_weight must be finite and nonnegative, got {config.routing_lateness_weight}."
         raise ValueError(msg)
+    # chip_dim ** 3 bounds the summed lateness factors of all crosses of all photons.
+    if not math.isfinite(config.routing_lateness_weight * chip_dim**3):
+        msg = (
+            f"routing_lateness_weight={config.routing_lateness_weight} is too large: the routing cost "
+            f"overflows for chip_dim={chip_dim}."
+        )
+        raise ValueError(msg)
 
 
 def compile_subcircuit(
@@ -207,7 +215,8 @@ def compile_subcircuit(
             in ``[0, 1]``; or if ``beam_splitter_reflectivities`` does not have
             exactly ``chip_dim * (chip_dim - 1)`` finite values in ``[0, 1]``;
             if ``config.routing_cross_weight`` is not in ``(0, 1]`` or
-            ``config.routing_lateness_weight`` is negative or not finite; or
+            ``config.routing_lateness_weight`` is negative, not finite, or so
+            large that the routing cost overflows; or
             if no MZI-disjoint routes with nonzero transmission exist.
 
     Note:

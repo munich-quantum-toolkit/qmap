@@ -330,3 +330,15 @@ def test_invalid_routing_lateness_weight_raises(weight: float) -> None:
             torch.eye(2, dtype=torch.complex128),
             OptimizationConfig(routing_lateness_weight=weight),
         )
+
+
+def test_overflowing_routing_lateness_weight_raises() -> None:
+    """A finite lateness weight whose routing cost overflows is rejected before routing."""
+    with pytest.raises(ValueError, match="routing_lateness_weight=1e\\+308 is too large"):
+        compile_subcircuit(
+            [0.5] * 12,
+            [1.0] * 4,
+            [1.0] * 4,
+            torch.eye(2, dtype=torch.complex128),
+            OptimizationConfig(routing_lateness_weight=1e308),
+        )

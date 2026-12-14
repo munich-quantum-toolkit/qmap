@@ -83,8 +83,16 @@ def get_best_route(
     return relative_path_indices, cost
 
 
+def _log(value: float) -> float:
+    """Return ``log(value)``, with ``-inf`` for zero."""
+    return math.log(value) if value > 0 else -math.inf
+
+
 def select_output_window(output_transmission: list[float], target_dim: int) -> int:
     """Select the contiguous output window with the highest transmission product.
+
+    The windows are compared by the sum of the logarithms of their
+    transmissions, so small transmissions do not underflow to zero.
 
     Args:
         output_transmission: Per-mode output transmission probabilities.
@@ -97,9 +105,9 @@ def select_output_window(output_transmission: list[float], target_dim: int) -> i
         ValueError: If every window has zero transmission.
     """
     starts = range(len(output_transmission) - target_dim + 1)
-    products = [math.prod(output_transmission[start : start + target_dim]) for start in starts]
-    best = max(starts, key=products.__getitem__)
-    if products[best] == 0:
+    log_products = [math.fsum(map(_log, output_transmission[start : start + target_dim])) for start in starts]
+    best = max(starts, key=log_products.__getitem__)
+    if log_products[best] == -math.inf:
         msg = "No route with nonzero transmission reaches an output window."
         raise ValueError(msg)
     return best
@@ -109,8 +117,9 @@ def input_port_score(transmission: float, mode: int, zone_start: int, target_dim
     """Score an input port by its transmission and its distance to the computation zone.
 
     A photon needs one cross per mode between its input port and the nearest
-    zone mode. The score ``t * w**h`` multiplies the input transmission ``t``
-    by the cross transmission ``w`` once for each of these ``h`` modes.
+    zone mode. The score is the logarithm of ``t * w**h``, the input
+    transmission ``t`` times the cross transmission ``w`` once for each of
+    these ``h`` modes. The logarithm avoids underflow for small ``t`` or ``w``.
 
     Args:
         transmission: Input transmission probability of the port.
@@ -120,10 +129,13 @@ def input_port_score(transmission: float, mode: int, zone_start: int, target_dim
         cross_weight: Expected transmission of one cross.
 
     Returns:
-        Expected transmission of the port up to the computation zone.
+        Logarithm of the expected transmission of the port up to the
+        computation zone, ``-inf`` if this transmission is zero.
     """
     distance = max(zone_start - mode, mode - (zone_start + target_dim - 1), 0)
-    return transmission * cross_weight**distance
+    if distance == 0:
+        return _log(transmission)
+    return _log(transmission) + distance * _log(cross_weight)
 
 
 def select_input_ports(
@@ -159,7 +171,7 @@ def select_input_ports(
 
     candidates = [max((top, top + 1), key=score) for top in mzi_top_modes(len(input_transmission), 0)]
     ports = heapq.nlargest(num_photons, candidates, key=score)
-    if score(ports[-1]) == 0:
+    if score(ports[-1]) == -math.inf:
         msg = "No route with nonzero transmission reaches an output window."
         raise ValueError(msg)
     return sorted(ports)
@@ -279,9 +291,11 @@ def _lower_corridors(problem: _RoutingProblem, first_exit: int) -> list[set[tupl
 
     The photons are routed from the lower photon to the upper photon, each on
     its lowest feasible route. A photon cannot pass another photon without
-    sharing an MZI. Thus, if MZI-disjoint routes exist, these lowest routes
-    are MZI-disjoint, and every photon that avoids the lowest route of the
-    next photon leaves room for all lower photons.
+    sharing an MZI. A photon that avoids the lowest route of the next photon
+    therefore leaves as much room as possible for the lower photons, as long
+    as every MZI has a bar and a cross step. An MZI without one of these steps
+    can make a lowest route block an upper photon that other routes leave
+    free, see :func:`_route_jointly`.
 
     Args:
         problem: Chip, ports, and costs.
@@ -289,7 +303,7 @@ def _lower_corridors(problem: _RoutingProblem, first_exit: int) -> list[set[tupl
 
     Returns:
         For each photon, the MZIs of the lowest route of the next photon, or
-        ``None`` if no MZI-disjoint routes exist.
+        ``None`` if a photon has no route next to the lowest route below it.
     """
     corridors: list[set[tuple[int, int]]] = [set() for _ in problem.input_ports]
     below: set[tuple[int, int]] = set()
@@ -300,6 +314,115 @@ def _lower_corridors(problem: _RoutingProblem, first_exit: int) -> list[set[tupl
             return None
         below = problem.mzis(route)
     return corridors
+
+
+def _route_jointly(problem: _RoutingProblem, first_exit: int) -> tuple[list[list[int]], float] | None:
+    """Route all photons together on the MZI-disjoint routes with the lowest total cost.
+
+    A state holds the mode of every photon at one layer boundary, from the
+    upper photon to the lower photon. Two photons cannot swap their order
+    without sharing an MZI, so the modes of a state ascend, and only
+    neighboring photons can meet in an MZI. A state is valid if no two
+    neighboring photons enter the same MZI of the next layer. Each photon moves along the edges
+    of its own routing DAG, so the search finds MZI-disjoint routes whenever
+    such routes exist.
+
+    The search is an A* search over the states. Its estimate of the remaining
+    cost is the sum of the shortest remaining costs of the single photons, so
+    the first final state it reaches has the lowest total cost. It skips
+    states in which two neighboring photons cannot both reach their exits.
+    The number of visited states can still grow exponentially with the
+    number of photons.
+
+    Args:
+        problem: Chip, ports, and costs.
+        first_exit: Exit mode of the upper photon. Photon ``k`` exits ``2 * k``
+            modes below.
+
+    Returns:
+        The routes and their total cost, or ``None`` if no MZI-disjoint routes
+        exist.
+    """
+    routing_layers = problem.chip_dim - problem.target_dim
+    num_photons = len(problem.input_ports)
+    exits = [first_exit + 2 * photon for photon in range(num_photons)]
+    graphs = [problem.graph(photon, [exits[photon]], set()) for photon in range(num_photons)]
+
+    def moves(photon: int, layer: int, mode: int) -> list[tuple[int, float]]:
+        graph, node = graphs[photon].graph, graphs[photon].layers[layer + 1][mode]
+        return [(graph[target], cost) for _, target, cost in graph.out_edges(node) if graph[target] != "sink"]
+
+    def separated(boundary: int, upper: int, lower: int) -> bool:
+        if boundary == routing_layers:
+            return True
+        top = mzi_top_mode(problem.chip_dim, boundary, upper)
+        return top is None or top != mzi_top_mode(problem.chip_dim, boundary, lower)
+
+    # Shortest remaining cost of each photon from each mode at each boundary.
+    remaining = [[dict.fromkeys(range(problem.chip_dim), math.inf) for _ in range(routing_layers + 1)] for _ in exits]
+    for photon, exit_mode in enumerate(exits):
+        remaining[photon][routing_layers][exit_mode] = 0.0
+        for layer in reversed(range(routing_layers)):
+            for mode in range(problem.chip_dim):
+                remaining[photon][layer][mode] = min(
+                    (cost + remaining[photon][layer + 1][successor] for successor, cost in moves(photon, layer, mode)),
+                    default=math.inf,
+                )
+    # Mode pairs from which two neighboring photons can both reach their exits.
+    pair_alive: list[list[set[tuple[int, int]]]] = []
+    for upper in range(num_photons - 1):
+        alive = [set() for _ in range(routing_layers + 1)]
+        alive[routing_layers] = {(exits[upper], exits[upper + 1])}
+        for layer in reversed(range(routing_layers)):
+            for a, b in itertools.combinations(range(problem.chip_dim), 2):
+                if separated(layer, a, b) and any(
+                    (next_a, next_b) in alive[layer + 1]
+                    for next_a, _ in moves(upper, layer, a)
+                    for next_b, _ in moves(upper + 1, layer, b)
+                ):
+                    alive[layer].add((a, b))
+        pair_alive.append(alive)
+
+    def estimate(layer: int, state: tuple[int, ...]) -> float:
+        if any(state[photon : photon + 2] not in pair_alive[photon][layer] for photon in range(num_photons - 1)):
+            return math.inf
+        return math.fsum(remaining[photon][layer][mode] for photon, mode in enumerate(state))
+
+    start = tuple(problem.input_ports)
+    previous: dict[tuple[int, tuple[int, ...]], tuple[int, tuple[int, ...]] | None] = {(0, start): None}
+    best_cost = {(0, start): 0.0}
+    queue = [(estimate(0, start), 0.0, 0, start)]
+    while queue:
+        _, cost, layer, state = heapq.heappop(queue)
+        if cost > best_cost[layer, state] or not math.isfinite(cost + estimate(layer, state)):
+            continue
+        if layer == routing_layers:
+            key: tuple[int, tuple[int, ...]] | None = (layer, state)
+            states = []
+            while key is not None:
+                states.append(key[1])
+                key = previous[key]
+            return [list(route) for route in zip(*reversed(states), strict=True)], cost
+        # Extend the successor photon by photon and drop partial states early.
+        partial: list[tuple[tuple[int, ...], float]] = [((), cost)]
+        for photon, mode in enumerate(state):
+            partial = [
+                ((*modes, successor), partial_cost + step_cost)
+                for modes, partial_cost in partial
+                for successor, step_cost in moves(photon, layer, mode)
+                if not modes or separated(layer + 1, modes[-1], successor)
+            ]
+        for successor_state, successor_cost in partial:
+            key = (layer + 1, successor_state)
+            if successor_cost < best_cost.get(key, math.inf):
+                successor_estimate = estimate(layer + 1, successor_state)
+                if math.isfinite(successor_estimate):
+                    best_cost[key] = successor_cost
+                    previous[key] = (layer, state)
+                    heapq.heappush(
+                        queue, (successor_cost + successor_estimate, successor_cost, layer + 1, successor_state)
+                    )
+    return None
 
 
 def route_photons(
@@ -327,6 +450,12 @@ def route_photons(
     upper photon and keeps the routes with the lower total cost. The first
     pass does not reserve corridors because a corridor can force a photon
     onto a costlier route.
+
+    An MZI without a bar or a cross step can make the lowest routes block a
+    photon although MZI-disjoint routes exist. Only if the second pass fails
+    for both entry modes, :func:`_route_jointly` searches the modes of all
+    photons together. This last pass is exact, but its run time can grow
+    exponentially with the number of photons.
 
     Args:
         chip_dim: Total number of spatial modes on the chip.
@@ -361,6 +490,12 @@ def route_photons(
             corridors = _lower_corridors(problem, first_exit)
             if corridors is not None and (candidate := _route_in_order(problem, [first_exit], corridors)):
                 candidates.append(candidate)
+        if not candidates:
+            candidates = [
+                candidate
+                for first_exit in (zone_start, zone_start + 1)
+                if (candidate := _route_jointly(problem, first_exit)) is not None
+            ]
         if not candidates:
             msg = "No MZI-disjoint routes with nonzero transmission connect the input ports to the computation zone."
             raise ValueError(msg)

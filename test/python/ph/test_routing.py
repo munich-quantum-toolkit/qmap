@@ -130,6 +130,12 @@ class TestSelectOutputWindow:
         assert select_output_window([1.0] * 6, target_dim=4) == 0
 
     @staticmethod
+    def test_small_transmissions_do_not_underflow() -> None:
+        """Window products below the smallest float still rank by transmission."""
+        assert select_output_window([1e-100] * 6, target_dim=4) == 0
+        assert select_output_window([1e-100] * 4 + [1e-90] * 2, target_dim=4) == 2
+
+    @staticmethod
     def test_zero_transmission_raises() -> None:
         """A chip without a transmitting window has no valid computation zone."""
         with pytest.raises(ValueError, match="No route with nonzero transmission"):
@@ -141,10 +147,17 @@ class TestSelectOutputWindow:
     [(0, 3), (2, 1), (3, 0), (6, 0), (7, 1), (9, 3)],
 )
 def test_input_port_score_counts_modes_to_zone(mode: int, distance: int) -> None:
-    """A port scores ``t * w**h`` with ``h`` modes between the port and the zone (modes 3 to 6)."""
+    """A port scores ``log(t * w**h)`` with ``h`` modes between the port and the zone (modes 3 to 6)."""
     assert input_port_score(0.8, mode, zone_start=3, target_dim=4, cross_weight=0.9) == pytest.approx(
-        0.8 * 0.9**distance
+        math.log(0.8 * 0.9**distance)
     )
+
+
+def test_input_port_score_of_zero_transmission() -> None:
+    """A port without transmission, or far from the zone with a zero cross weight, scores ``-inf``."""
+    assert input_port_score(0.0, 3, zone_start=3, target_dim=4, cross_weight=0.9) == -math.inf
+    assert input_port_score(0.8, 0, zone_start=3, target_dim=4, cross_weight=0.0) == -math.inf
+    assert input_port_score(0.8, 3, zone_start=3, target_dim=4, cross_weight=0.0) == pytest.approx(math.log(0.8))
 
 
 class TestSelectInputPorts:
@@ -168,6 +181,12 @@ class TestSelectInputPorts:
         """Ports are returned from the upper mode to the lower mode, not by score."""
         transmissions = [0.6, 0.0, 0.7, 0.0, 0.9, 0.0, 0.8, 0.0]
         assert select_input_ports(transmissions, 3, zone_start=2, target_dim=6, cross_weight=1.0) == [2, 4, 6]
+
+    @staticmethod
+    def test_small_cross_weight_does_not_underflow() -> None:
+        """Scores below the smallest float still prefer the port closer to the zone."""
+        transmissions = [1.0, 0.0, 1.0, 0.0, 0.0, 0.0]
+        assert select_input_ports(transmissions, 1, zone_start=4, target_dim=2, cross_weight=1e-200) == [2]
 
     @staticmethod
     def test_too_few_transmitting_ports_raises() -> None:
@@ -245,6 +264,37 @@ class TestRoutePhotons:
         assert routing.zone_start == 5
         assert [route[0] for route in routing.routes] == [6, 9]
         _assert_valid_routing(routing, chip_dim, target_dim)
+
+    @staticmethod
+    def test_joint_search_routes_three_photons_with_missing_transitions() -> None:
+        """The second pass finds MZI-disjoint routes on a chip where some MZIs lack a bar or a cross step.
+
+        Reflectivities ``(0, 1)`` remove the bar step and ``(0, 0)`` remove the
+        cross step. The routes of the three photons must interlock, which a
+        pass that commits to one route per photon can miss.
+        """
+        chip_dim, target_dim = 12, 6
+        no_bar = {(2, 4), (2, 6), (4, 6)}
+        no_cross = {(3, 7), (4, 2), (4, 8), (5, 1)}
+        reflectivities: list[float] = []
+        for layer in range(chip_dim):
+            for top in mzi_top_modes(chip_dim, layer):
+                reflectivities += (
+                    [0.0, 1.0] if (layer, top) in no_bar else NO_CROSS if (layer, top) in no_cross else IDEAL
+                )
+        input_transmission = [1.0 if mode in {0, 5, 6} else 0.0 for mode in range(chip_dim)]
+        output_transmission = [1.0 if 2 <= mode < 8 else 0.0 for mode in range(chip_dim)]
+        routing = route_photons(
+            chip_dim, target_dim, input_transmission, output_transmission, reflectivities, 1.0, lateness_weight=0.001
+        )
+        assert routing.zone_start == 2
+        assert [route[0] for route in routing.routes] == [0, 5, 6]
+        _assert_valid_routing(routing, chip_dim, target_dim)
+        bar, cross = determine_routing_fidelities(reflectivities, chip_dim)
+        for route in routing.routes:
+            graph = construct_photon_graph(chip_dim, target_dim, route[0], [route[-1]], set(), bar, cross)
+            nodes = [graph.layers[boundary + 1][mode] for boundary, mode in enumerate(route)]
+            assert all(itertools.starmap(graph.graph.has_edge, itertools.pairwise(nodes)))
 
     @staticmethod
     @pytest.mark.parametrize(("chip_dim", "target_dim"), [(6, 4), (8, 4), (10, 4), (10, 6)])
