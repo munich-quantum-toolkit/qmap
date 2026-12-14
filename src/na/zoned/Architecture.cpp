@@ -514,6 +514,34 @@ auto Architecture::fromJSON(const nlohmann::json& json) -> Architecture {
   arch.preprocessing();
   return arch;
 }
+
+auto Architecture::getGlobalZone() const -> GlobalZone {
+  if (storageZones.empty() && entanglementZones.empty()) {
+    throw std::runtime_error("An empty architecture has no global zone.");
+  }
+  GlobalZone bounds{.minX = std::numeric_limits<std::size_t>::max(),
+                    .minY = std::numeric_limits<std::size_t>::max(),
+                    .maxX = 0,
+                    .maxY = 0};
+  const auto includeSLM = [&bounds](const SLM& slm) {
+    const auto& [x, y] = slm.location;
+    const auto& [dx, dy] = slm.siteSeparation;
+    bounds.minX = std::min(bounds.minX, x);
+    bounds.minY = std::min(bounds.minY, y);
+    bounds.maxX = std::max(bounds.maxX, x + dx * slm.nCols);
+    bounds.maxY = std::max(bounds.maxY, y + dy * slm.nRows);
+  };
+  for (const auto& slm : storageZones) {
+    includeSLM(*slm);
+  }
+  for (const auto& zone : entanglementZones) {
+    for (const auto& slm : *zone) {
+      includeSLM(slm);
+    }
+  }
+  return bounds;
+}
+
 auto Architecture::exportNAVizMachine() const -> std::string {
   std::stringstream ss;
   ss << "name: \"" << name << "\"\n";
@@ -521,15 +549,19 @@ auto Architecture::exportNAVizMachine() const -> std::string {
   ss << "time {\n    load: 1\n    store: 1\n    ry: 1\n    rz: 1\n    cz: 1\n  "
         "  unit: \"us\"\n}\n";
   ss << "distance {\n    interaction: 10\n    unit: \"um\"\n}\n";
-  for (size_t i = 0; i < entanglementZones.size(); ++i) {
-    const auto minX = rydbergRangeMinX[i];
-    const auto minY = rydbergRangeMinY[i];
-    const auto maxX = rydbergRangeMaxX[i];
-    const auto maxY = rydbergRangeMaxY[i];
-    ss << "zone zone_cz" << *entanglementZones[i]->front().entanglementId_
-       << " {\n    from: (" << minX << ", " << minY << ")\n    to: (" << maxX
-       << ", " << maxY << ")\n}\n";
+  const auto writeZone = [&ss](const auto& zoneName, std::size_t minX,
+                               std::size_t minY, std::size_t maxX,
+                               std::size_t maxY) {
+    ss << "zone " << zoneName << " {\n    from: (" << minX << ", " << minY
+       << ")\n    to: (" << maxX << ", " << maxY << ")\n}\n";
+  };
+  for (std::size_t i = 0; i < rydbergRangeMinX.size(); ++i) {
+    writeZone(getRydbergZoneName(i), rydbergRangeMinX.at(i),
+              rydbergRangeMinY.at(i), rydbergRangeMaxX.at(i),
+              rydbergRangeMaxY.at(i));
   }
+  const auto [minX, minY, maxX, maxY] = getGlobalZone();
+  writeZone(GlobalZone::name, minX, minY, maxX, maxY);
   // Generate traps for storage slms
   for (const auto& slm : storageZones) {
     for (std::size_t row = 0; row < slm->nRows; ++row) {

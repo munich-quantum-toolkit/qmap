@@ -27,6 +27,12 @@ returns `unknown`. An interrupted search cannot certify optimality.
 
 ### Zoned neutral-atom compilation
 
+MQT QMAP now includes the `global` rotation zone in exported `.namachine` files.
+It also names CZ zones by their zero-based index in `rydberg_range`, matching
+the compiled program. Earlier exports omitted `global` and used the entanglement
+`zone_id` for CZ zones, so MQT NAViz could miss gate targets. Re-export the
+machine file for existing zoned `.naviz` programs.
+
 Regenerate compiled circuits that apply a Hadamard or another supported
 single-qubit gate to every atom in a custom gate. MQT QMAP emits a global Y
 rotation for Y and RY, and local RZ or U3 operations for the other gates.

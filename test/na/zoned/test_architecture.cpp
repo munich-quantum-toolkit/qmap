@@ -11,8 +11,13 @@
 #include "na/zoned/Architecture.hpp"
 
 #include <cstddef>
+#include <filesystem>
+#include <fstream>
+#include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 #include <sstream>
+#include <stdexcept>
 
 namespace na::zoned {
 constexpr std::string_view architectureJson = R"({
@@ -115,8 +120,25 @@ TEST_F(TwoZoneArchitectureTest, NearestEntanglementSite) {
     }
   }
 }
-TEST_F(TwoZoneArchitectureTest, ExportNoThrow) {
-  ASSERT_NO_THROW(arch.exportNAVizMachine(arch.name + ".namachine"));
+TEST_F(TwoZoneArchitectureTest, FailedExportPreservesMachineFile) {
+  const auto path = arch.name + ".namachine";
+  ASSERT_NO_THROW(arch.exportNAVizMachine(path));
+  EXPECT_THROW(Architecture{}.exportNAVizMachine(path), std::runtime_error);
+  std::ostringstream contents;
+  contents << std::ifstream(path).rdbuf();
+  EXPECT_EQ(contents.str(), arch.exportNAVizMachine());
+  std::filesystem::remove(path);
+}
+TEST(ArchitectureTest, ExportEmptyArchitecture) {
+  EXPECT_THROW(Architecture{}.exportNAVizMachine(), std::runtime_error);
+}
+TEST(ArchitectureTest, ExportMultipleRangesForOneEntanglementZone) {
+  auto spec = nlohmann::json::parse(architectureJson);
+  spec["rydberg_range"] = {{{0, 57}, {65, 85}}, {{0, 86}, {65, 105}}};
+  const auto machine = Architecture::fromJSON(spec).exportNAVizMachine();
+  EXPECT_THAT(machine,
+              ::testing::HasSubstr(
+                  "zone zone_cz1 {\n    from: (0, 86)\n    to: (65, 105)\n}"));
 }
 TEST(ArchitectureTest, InvalidName) {
   nlohmann::json spec = R"({
