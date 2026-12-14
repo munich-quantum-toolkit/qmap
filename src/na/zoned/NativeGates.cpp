@@ -212,6 +212,9 @@ auto NativeGates::validate(const qc::QuantumComputation& circuit) const
         throw makeUnsupportedGateError(first);
       }
       for (const auto& gate : group) {
+        if (gate->isControlled()) {
+          throw makeUnsupportedGateError(*gate);
+        }
         if (!matches(*gate, first) || visit(gate->getTargets().front()) > i) {
           throw std::invalid_argument("Invalid native global gate " +
                                       first.getName());

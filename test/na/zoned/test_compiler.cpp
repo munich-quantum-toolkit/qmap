@@ -205,17 +205,22 @@ TEST_F(NativeGateTest, ControlledGates) {
               ::testing::ThrowsMessage<std::invalid_argument>(
                   ::testing::HasSubstr("native gate: cx")));
 
-  qc::QuantumComputation wrapped(2);
-  wrapped.emplace_back(cx.asCompoundOperation());
-  EXPECT_THAT([&] { return compiler.compile(wrapped); },
-              ::testing::ThrowsMessage<std::invalid_argument>(
-                  ::testing::HasSubstr("native gate: cx")));
+  qc::QuantumComputation mixed(2);
+  mixed.h(0);
+  mixed.cx(0, 1);
+  for (auto* definition : {&cx, &mixed}) {
+    qc::QuantumComputation wrapped(2);
+    wrapped.emplace_back(definition->asCompoundOperation());
+    EXPECT_THAT([&] { return compiler.compile(wrapped); },
+                ::testing::ThrowsMessage<std::invalid_argument>(
+                    ::testing::HasSubstr("native gate: cx")));
+  }
 
   qc::CompoundOperation controlled;
   controlled.addControl(qc::Control{0});
   controlled.emplace_back<qc::StandardOperation>(0, qc::H);
   controlled.emplace_back<qc::StandardOperation>(1, qc::H);
-  wrapped.clear();
+  qc::QuantumComputation wrapped(2);
   wrapped.emplace_back<qc::CompoundOperation>(std::move(controlled));
   EXPECT_THROW(std::ignore = arch.nativeGates->validate(wrapped),
                std::invalid_argument);
