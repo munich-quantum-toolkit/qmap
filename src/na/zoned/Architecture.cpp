@@ -559,7 +559,7 @@ auto Architecture::exportNAVizMachine() const -> std::string {
   return ss.str();
 }
 
-auto Architecture::storageCapacity() const -> size_t {
+auto Architecture::getStorageCapacity() const -> size_t {
   size_t capacity = 0;
   for (const auto& slm : storageZones) {
     capacity += slm->nRows * slm->nCols;
@@ -572,7 +572,7 @@ auto Architecture::makeInitialPlacement(const size_t nQubits) const
   if (nQubits == 0) {
     return {};
   }
-  const auto capacity = storageCapacity();
+  const auto capacity = getStorageCapacity();
   if (nQubits > capacity) {
     throw std::invalid_argument("Cannot place " + std::to_string(nQubits) +
                                 " qubits on " + std::to_string(capacity) +

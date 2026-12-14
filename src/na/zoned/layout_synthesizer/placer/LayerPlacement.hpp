@@ -17,7 +17,12 @@
 #include <unordered_set>
 
 namespace na::zoned {
-/// Reserve occupied pairs and park idle atoms before placing the other gates.
+/**
+ * @brief Partial placement of a CZ layer for either zoned placer.
+ * @details If an operand occupies an entanglement trap, reserve both traps of
+ * its pair for that gate when the pair is available. Assign idle atoms to
+ * storage and leave gates without a reserved pair for the placer to assign.
+ */
 struct GatePlacement {
   Placement sites;
   SiteSet reserved;
@@ -27,9 +32,12 @@ struct GatePlacement {
                 const TwoQubitGateLayer& gates);
 };
 
-/// Keep enough atoms in entanglement traps for the others to fit in storage.
-auto atomsWithoutStorage(const Architecture& arch, const Placement& sites,
-                         const std::unordered_set<qc::Qubit>& reuse,
-                         const TwoQubitGateLayer& next)
+/**
+ * @brief Select atoms to stay in entanglement traps when storage is too small.
+ * @details Prefer atoms eligible for reuse, then operands of the next CZ layer.
+ */
+auto selectAtomsToKeepInEntanglementZone(
+    const Architecture& arch, const Placement& sites,
+    const std::unordered_set<qc::Qubit>& reuse, const TwoQubitGateLayer& next)
     -> std::unordered_set<qc::Qubit>;
 } // namespace na::zoned

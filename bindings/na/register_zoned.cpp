@@ -89,7 +89,7 @@ Raises:
 
 Args:
     qc: The quantum circuit.
-    initial_placement: Static storage or entanglement traps in logical-qubit order.
+    initial_placement: Storage or entanglement traps in qubit index order.
         Each entry is an (SLM ID, row, column) tuple with zero-based row and
         column indices. Omit this argument for automatic placement.
 
@@ -254,7 +254,7 @@ Args:
     max_filling_factor: The maximum filling factor for the entanglement zone, i.e., it sets the limit for the maximum number of entangling gates that are scheduled in parallel
     use_window: Whether to use a window for the placer
     window_size: The size of the window for the placer
-    dynamic_placement: Choose new storage sites between CZ layers. If false, atoms return to their initial sites unless reused.
+    dynamic_placement: Whether to choose new storage sites between CZ layers. If false, atoms return to their initial sites unless reused.
     routing_method: The routing method that should be used for the independent set router
     prefer_split: The threshold factor for group merging decisions during routing.
     warn_unsupported_gates: Whether to warn about unsupported gates in the code generator)pb");

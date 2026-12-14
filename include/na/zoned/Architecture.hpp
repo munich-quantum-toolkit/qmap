@@ -320,7 +320,7 @@ public:
     exportNAVizMachine(std::filesystem::path(filename));
   }
   /// Return the total number of traps in the storage arrays.
-  [[nodiscard]] auto storageCapacity() const -> std::size_t;
+  [[nodiscard]] auto getStorageCapacity() const -> std::size_t;
   /**
    * @brief Fill storage arrays in architecture order, one row at a time.
    * @details If the first storage array starts at a smaller y-coordinate than
@@ -333,7 +333,8 @@ public:
   [[nodiscard]] auto makeInitialPlacement(std::size_t nQubits) const
       -> Placement;
   /**
-   * @brief Resolve static trap addresses in logical-qubit order.
+   * @brief Resolve storage and entanglement trap addresses in qubit index
+   * order.
    * @details Each address must identify one SLM and an in-bounds storage or
    * entanglement site. Two qubits cannot occupy the same position.
    * @param addresses The SLM ID, row, and column for each qubit.

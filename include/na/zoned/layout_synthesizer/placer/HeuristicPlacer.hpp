@@ -744,8 +744,14 @@ private:
 
   /**
    * @brief Place the current CZ layer in entanglement traps.
-   * @details Reserve occupied pairs, then assign the remaining gates to free
-   * pairs. The next layer guides placement of qubits eligible for reuse.
+   * @details If an operand already occupies an available entanglement pair,
+   * keep it in place. Assign the remaining gates to free pairs.
+   * @param previousPlacement Atom sites before the CZ layer.
+   * @param twoQubitGates Gates to place in this layer.
+   * @param nextReuseQubits Qubits eligible for reuse in the next CZ layer.
+   * @param nextTwoQubitGates Gates used to estimate the distance to each
+   * reused qubit's next partner.
+   * @return Atom sites during the CZ layer.
    */
   [[nodiscard]] auto placeGatesInEntanglementZone(
       const Placement& previousPlacement,
@@ -756,7 +762,14 @@ private:
   /**
    * @brief Place atoms after the current CZ layer.
    * @details Atoms can remain in entanglement traps for reuse or when there
-   * are too few storage traps. The next layer guides the choice of sites.
+   * are too few storage traps.
+   * @param previousPlacement Atom sites during the CZ layer.
+   * @param reuseQubits Qubits eligible to stay in the entanglement zone for
+   * the next CZ layer.
+   * @param twoQubitGates Gates that have just executed.
+   * @param nextTwoQubitGates Gates used to estimate the distance to the next
+   * interaction.
+   * @return Atom sites after the CZ layer.
    */
   auto placeAtomsInStorageZone(const Placement& previousPlacement,
                                const std::unordered_set<qc::Qubit>& reuseQubits,

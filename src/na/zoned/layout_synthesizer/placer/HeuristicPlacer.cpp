@@ -10,7 +10,7 @@
 
 #include "na/zoned/layout_synthesizer/placer/HeuristicPlacer.hpp"
 
-#include "GatePlacement.hpp"
+#include "LayerPlacement.hpp"
 #include "PlacementWindow.hpp"
 #include "ir/Definitions.hpp"
 #include "na/zoned/Architecture.hpp"
@@ -320,8 +320,8 @@ auto HeuristicPlacer::placeAtomsInStorageZone(
   std::vector<qc::Qubit> atomsToPlace;
   atomsToPlace.reserve(2 * twoQubitGates.size());
   const auto& arch = architecture_.get();
-  const auto keep = atomsWithoutStorage(arch, previousPlacement, reuseQubits,
-                                        nextTwoQubitGates);
+  const auto keep = selectAtomsToKeepInEntanglementZone(
+      arch, previousPlacement, reuseQubits, nextTwoQubitGates);
   double maxDistance = 0.0;
   size_t atomIndexWithMaxDistance = 0;
   for (const auto& gate : twoQubitGates) {

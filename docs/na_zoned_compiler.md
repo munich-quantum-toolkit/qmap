@@ -196,15 +196,17 @@ code = compiler.compile(circ)
 print(code)
 ```
 
-To supply storage or entanglement traps, pass one `(slm_id, row, column)` tuple
-per qubit in logical order. Each nonnegative integer ID must identify one array.
-Rows and columns start at zero, and each atom needs a distinct position. Here,
-qubits 0 and 4 start in paired entanglement traps for the first CZ. The other
-six start in storage.
+To supply storage or entanglement traps, pass a list of `(slm_id, row, column)`
+tuples. Entry `q` gives the starting trap for qubit `q`. Each nonnegative
+integer ID must identify one array. Rows and columns start at zero, and each
+atom needs a distinct position. Here, qubits 0 and 4 start in paired
+entanglement traps for the first CZ. The other six start in storage.
 
 ```{code-cell} ipython3
-sites = [(0, 0, column) for column in range(8)]
-sites[0], sites[4] = (1, 0, 0), (2, 0, 0)
+sites = [
+    (1, 0, 0), (0, 0, 1), (0, 0, 2), (0, 0, 3),
+    (2, 0, 0), (0, 0, 5), (0, 0, 6), (0, 0, 7),
+]
 code = compiler.compile(circ, initial_placement=sites)
 ```
 

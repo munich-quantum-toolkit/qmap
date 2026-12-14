@@ -8,7 +8,7 @@
  * Licensed under the MIT License
  */
 
-#include "GatePlacement.hpp"
+#include "LayerPlacement.hpp"
 
 #include "ir/Definitions.hpp"
 #include "na/zoned/Architecture.hpp"
@@ -79,11 +79,11 @@ GatePlacement::GatePlacement(const Architecture& arch,
       "Too few storage traps for the idle atoms in a CZ layer.");
 }
 
-auto atomsWithoutStorage(const Architecture& arch, const Placement& sites,
-                         const std::unordered_set<qc::Qubit>& reuse,
-                         const TwoQubitGateLayer& next)
+auto selectAtomsToKeepInEntanglementZone(
+    const Architecture& arch, const Placement& sites,
+    const std::unordered_set<qc::Qubit>& reuse, const TwoQubitGateLayer& next)
     -> std::unordered_set<qc::Qubit> {
-  const auto capacity = arch.storageCapacity();
+  const auto capacity = arch.getStorageCapacity();
   std::unordered_set<qc::Qubit> keep;
   if (sites.size() <= capacity) {
     return keep;

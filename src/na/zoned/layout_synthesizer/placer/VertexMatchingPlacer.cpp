@@ -10,7 +10,7 @@
 
 #include "na/zoned/layout_synthesizer/placer/VertexMatchingPlacer.hpp"
 
-#include "GatePlacement.hpp"
+#include "LayerPlacement.hpp"
 #include "PlacementWindow.hpp"
 #include "ir/Definitions.hpp"
 #include "na/zoned/Architecture.hpp"
@@ -283,8 +283,8 @@ auto VertexMatchingPlacer::placeAtomsInStorageZone(
   const auto& arch = architecture_.get();
   SiteSet occupied;
   occupied.reserve(previousGatePlacement.size());
-  const auto keep = atomsWithoutStorage(arch, previousGatePlacement,
-                                        reuseQubits, nextTwoQubitGates);
+  const auto keep = selectAtomsToKeepInEntanglementZone(
+      arch, previousGatePlacement, reuseQubits, nextTwoQubitGates);
   std::vector<qc::Qubit> returning;
   for (qc::Qubit q = 0; q < previousGatePlacement.size(); ++q) {
     const auto& site = previousGatePlacement[q];
