@@ -611,46 +611,58 @@ auto findVacantTrap(const Architecture& arch, const SiteSet& occupied)
   return std::nullopt;
 }
 
-// Follow each chain from its vacant end so every STORE has a free destination.
+struct PendingMove {
+  const Atom& atom;
+  const Site& source;
+};
+
+void transferAtom(const Architecture& arch, const Atom& atom,
+                  const Site& destination, NAComputation& code) {
+  const auto& [slm, row, col] = destination;
+  const auto [x, y] = arch.exactSLMLocation(slm, row, col);
+  code.emplaceBack<NAComputationLoadOperation>(atom);
+  code.emplaceBack<NAComputationMoveOperation>(
+      atom, Location{static_cast<double>(x), static_cast<double>(y)});
+  code.emplaceBack<NAComputationStoreOperation>(atom);
+}
+
+/// Fill a chain of destination traps and return the trap left vacant.
+auto fillVacancy(const Architecture& arch, Site vacancy,
+                 SiteMap<PendingMove>& incoming, NAComputation& code) -> Site {
+  for (auto it = incoming.find(vacancy); it != incoming.end();
+       it = incoming.find(vacancy)) {
+    const auto& [atom, source] = it->second;
+    transferAtom(arch, atom, vacancy, code);
+    vacancy = source;
+    incoming.erase(it);
+  }
+  return vacancy;
+}
+
+/**
+ * @brief Move atoms whose destination traps are occupied by other moving atoms.
+ * @details Fill each chain from its vacant end. For a cycle, move one atom to
+ * a spare trap, then fill the trap it vacated.
+ * @throws std::invalid_argument If a cycle needs a spare trap and none is free.
+ */
 void moveThroughVacancies(
     const Architecture& arch, const Placement& start, const Placement& target,
     const std::vector<std::reference_wrapper<const Atom>>& atoms,
     const Routing& routing, NAComputation& code) {
-  const auto transfer = [&](qc::Qubit q, const Site& destination) {
-    const auto& [slm, row, col] = destination;
-    const auto [x, y] = arch.exactSLMLocation(slm, row, col);
-    const auto& atom = atoms[q].get();
-    code.emplaceBack<NAComputationLoadOperation>(atom);
-    code.emplaceBack<NAComputationMoveOperation>(
-        atom, Location{static_cast<double>(x), static_cast<double>(y)});
-    code.emplaceBack<NAComputationStoreOperation>(atom);
-  };
-
-  SiteMap<qc::Qubit> incoming;
+  SiteMap<PendingMove> incoming;
   for (const auto q : routing | std::views::join) {
-    incoming.emplace(target[q], q);
+    incoming.emplace(target[q], PendingMove{atoms[q], start[q]});
   }
-  const auto fill = [&](Site vacancy) {
-    for (auto it = incoming.find(vacancy); it != incoming.end();
-         it = incoming.find(vacancy)) {
-      const auto q = it->second;
-      transfer(q, vacancy);
-      incoming.erase(it);
-      vacancy = start[q];
-    }
-    return vacancy;
-  };
   const SiteSet occupied(start.begin(), start.end());
   std::optional<Site> spare;
   for (const auto q : routing | std::views::join) {
     if (!occupied.contains(target[q])) {
-      spare = fill(target[q]);
+      spare = fillVacancy(arch, target[q], incoming, code);
     }
   }
   if (incoming.empty()) {
     return;
   }
-  // The remaining moves form cycles. Park one atom, then fill its old trap.
   if (!spare) {
     spare = findVacantTrap(arch, occupied);
     if (!spare) {
@@ -659,9 +671,9 @@ void moveThroughVacancies(
     }
   }
   while (!incoming.empty()) {
-    const auto q = incoming.begin()->second;
-    transfer(q, *spare);
-    fill(start[q]);
+    const auto& [atom, source] = incoming.begin()->second;
+    transferAtom(arch, atom, *spare, code);
+    fillVacancy(arch, source, incoming, code);
   }
 }
 
