@@ -46,6 +46,26 @@ rotation for Y and RY, and local RZ or U3 operations for the other gates.
 
 ### Zoned neutral-atom placement
 
+Both zoned compilers accept an optional starting trap for each qubit. In Python,
+pass `compile(circuit, initial_placement=sites)`. Entry `q` is the
+`(slm_id, row, column)` for qubit `q`. Rows and columns start at zero, and each
+trap can hold one atom. C++ callers can pass a vector of `SiteAddress` values in
+the same order. Omit the placement for automatic filling.
+
+Architecture files now require nonnegative integer SLM IDs. If a supplied
+placement references an ID, that ID must identify exactly one SLM, and the SLM
+must be in a storage zone. Rename conflicting IDs before using them in a
+placement.
+
+The C++ `place` and `synthesize` methods now take the starting `Placement` as
+their first argument. Update custom overrides to accept
+`Placement initialPlacement` and use its sites in qubit order. For automatic
+filling, call these methods with `architecture.makeInitialPlacement(nQubits)`.
+
+`Architecture::nearestEntanglementSite` now returns a `Site` by value. If your
+code keeps a pointer to the result, store the returned site instead. The
+architecture must outlive the site because the site refers to its SLM.
+
 Both zoned compilers now fill storage arrays in architecture order, using the
 same row direction on every array. After a CZ gate, atoms can return to a free
 trap on another array. Earlier versions could skip traps or emit moves that

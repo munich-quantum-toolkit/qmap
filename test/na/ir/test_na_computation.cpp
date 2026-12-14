@@ -24,6 +24,7 @@
 #include <gtest/gtest.h>
 #include <sstream>
 #include <stdexcept>
+#include <string>
 #include <tuple>
 #include <vector>
 
@@ -160,13 +161,19 @@ protected:
 
 } // namespace
 
-TEST_F(NAComputationValidateAODConstraints, AtomAlreadyLoaded) {
+TEST_F(NAComputationValidateAODConstraints, InvalidLoads) {
   qc.emplaceBack<NAComputationLoadOperation>(
       std::vector{atom0, atom2},
       std::vector{Location{.x = 0, .y = 1}, Location{.x = 1, .y = 1}});
   EXPECT_TRUE(qc.validate().first);
   qc.emplaceBack<NAComputationLoadOperation>(*atom0, Location{.x = 0, .y = 1});
   EXPECT_FALSE(qc.validate().first);
+
+  NAComputation other;
+  other.emplaceBack<NAComputationLoadOperation>(*atom0);
+  const auto [valid, reason] = other.validate();
+  EXPECT_FALSE(valid);
+  EXPECT_NE(reason.find("unknown atom"), std::string::npos);
 }
 TEST_F(NAComputationValidateAODConstraints, AtomNotLoaded) {
   qc.emplaceBack<NAComputationMoveOperation>(*atom0, Location{.x = 0, .y = 1});
@@ -246,9 +253,23 @@ TEST_F(NAComputationValidateAODConstraints, RowPreserving4) {
       std::vector{Location{.x = 1, .y = 3}, Location{.x = 0, .y = 2}});
   EXPECT_FALSE(qc.validate().first);
 }
+TEST_F(NAComputationValidateAODConstraints, OccupiedTrap) {
+  qc.emplaceBack<NAComputationLoadOperation>(*atom0);
+  qc.emplaceBack<NAComputationMoveOperation>(*atom0, Location{.x = 1, .y = 0});
+  EXPECT_TRUE(qc.validate().first);
+  qc.emplaceBack<NAComputationStoreOperation>(*atom0);
+  EXPECT_FALSE(qc.validate().first);
+}
+
+TEST_F(NAComputationValidateAODConstraints, DuplicateInitialLocation) {
+  qc.emplaceInitialLocation(qc.emplaceBackAtom("extra"), 0, 0);
+  EXPECT_FALSE(qc.validate().first);
+}
+
 TEST_F(NAComputationValidateAODConstraints, StoreStoredAtom) {
   qc.emplaceBack<NAComputationLoadOperation>(*atom2);
   qc.emplaceBack<NAComputationStoreOperation>(*atom2);
+  EXPECT_TRUE(qc.validate().first);
   qc.emplaceBack<NAComputationStoreOperation>(*atom2);
   EXPECT_FALSE(qc.validate().first);
 }

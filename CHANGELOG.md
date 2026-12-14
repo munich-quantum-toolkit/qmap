@@ -12,6 +12,9 @@ releases may include breaking changes.
 
 ### Added
 
+- ✨ Allow callers to choose the starting storage trap for each qubit in both
+  zoned compilers. In Python, pass `(slm_id, row, column)` tuples in qubit order
+  with `initial_placement` ([#1271]) ([**@denialhaag**], [**@burgholzer**])
 - ✨ Allow zoned architectures to declare global and local single-qubit gates
   and CZ ([#1272]) ([**@denialhaag**], [**@burgholzer**])
 - ✨ Support R rotations in both zoned compilers with or without a native gate
@@ -20,6 +23,9 @@ releases may include breaking changes.
 
 ### Changed
 
+- 💥 Change the first argument of the C++ `place` and `synthesize` methods from
+  a qubit count to a `Placement` ([#1271]) ([**@denialhaag**],
+  [**@burgholzer**])
 - ⬆️ Update [munich-quantum-toolkit/workflows] to `v3.0.0` ([#1244])
   ([**@denialhaag**])
 - ⚡️ Reuse exact-mapper transitions across layers and avoid rebuilding the
@@ -412,6 +418,7 @@ _📚 Refer to the [GitHub Release Notes] for previous changelogs._
 <!-- PR links (sorted by PR number in descending order) -->
 
 [#1272]: https://github.com/munich-quantum-toolkit/qmap/pull/1272
+[#1271]: https://github.com/munich-quantum-toolkit/qmap/pull/1271
 [#1269]: https://github.com/munich-quantum-toolkit/qmap/pull/1269
 [#1259]: https://github.com/munich-quantum-toolkit/qmap/pull/1259
 [#1258]: https://github.com/munich-quantum-toolkit/qmap/pull/1258

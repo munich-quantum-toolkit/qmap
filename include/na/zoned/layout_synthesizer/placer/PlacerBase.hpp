@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include "na/zoned/Architecture.hpp"
 #include "na/zoned/Types.hpp"
 
 #include <unordered_set>
@@ -25,13 +26,16 @@ public:
   virtual ~PlacerBase() = default;
 
   /**
-   * This function defines the interface of the placer.
-   * @param nQubits denotes the number of qubits to be placed
-   * @param twoQubitGateLayers are the qubits that must be placed for each layer
-   * @param reuseQubits are the qubits that are reused in the next stage
+   * @brief Place the qubits for each gate layer.
+   * @param initialPlacement Distinct storage traps from this architecture, in
+   * qubit order.
+   * @param twoQubitGateLayers Two-qubit gates grouped by layer.
+   * @param reuseQubits Qubits eligible for reuse between consecutive layers.
+   * @return The initial placement and the placements during and after each
+   * layer.
    */
   [[nodiscard]] virtual auto
-  place(size_t nQubits,
+  place(Placement initialPlacement,
         const std::vector<TwoQubitGateLayer>& twoQubitGateLayers,
         const std::vector<std::unordered_set<qc::Qubit>>& reuseQubits)
       -> std::vector<Placement> = 0;
