@@ -73,6 +73,7 @@ support
 :caption: API Reference
 
 api/mqt/qmap/index
+na_zoned_architecture
 ```
 
 ## Contributors and Supporters

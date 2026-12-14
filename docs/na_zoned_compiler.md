@@ -131,8 +131,9 @@ not involved in a cz-gate are stored.
 :align: center
 ```
 
-Both compilers take a `ZonedNeutralAtomArchitecture`. Load a JSON specification
-as shown below, or load an MQT NAViz machine with
+Both compilers take a
+{py:class}`~mqt.qmap.na.zoned.ZonedNeutralAtomArchitecture`. Load a JSON
+specification as shown below, or load an MQT NAViz machine with
 {py:meth}`~mqt.qmap.na.zoned.ZonedNeutralAtomArchitecture.from_namachine_file`
 or
 {py:meth}`~mqt.qmap.na.zoned.ZonedNeutralAtomArchitecture.from_namachine_string`.
@@ -193,8 +194,9 @@ compiler = RoutingAwareCompiler(arch)
 ```
 
 The compiler returns a `.naviz` program. Export its matching machine with
-`arch.to_namachine_file(filename)` and follow the
-[MQT NAViz playback instructions](https://mqt.readthedocs.io/projects/naviz/en/latest/usage.html).
+{py:meth}`~mqt.qmap.na.zoned.ZonedNeutralAtomArchitecture.to_namachine_file` and
+follow the
+[MQT NAViz playback instructions](https://mqt.readthedocs.io/projects/naviz/stable/usage.html).
 
 ```{code-cell} ipython3
 from mqt.core import load
@@ -268,8 +270,3 @@ when declared. Omitting `native_gates` has the same meaning as in a JSON
 architecture. Playback times, speed and interaction distance are independent of
 calibration. For older trap-only exports, re-export the original JSON
 architecture.
-
-```{eval-rst}
-.. autoclass:: mqt.qmap.na.zoned.ZonedNeutralAtomArchitecture
-   :members: from_namachine_file, from_namachine_string
-```
