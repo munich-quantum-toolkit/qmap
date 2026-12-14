@@ -17,18 +17,13 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <fstream>
 #include <functional>
-#include <iostream>
-#include <istream>
-#include <iterator>
 #include <limits>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <ranges>
 #include <span>
 #include <spdlog/spdlog.h>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -238,8 +233,7 @@ auto Architecture::fromJSON(const nlohmann::json& json) -> Architecture {
           "Operation duration must be a dict in architecture spec");
     }
   } else {
-    SPDLOG_WARN("Operation's duration is missed in architecture spec. "
-                "Using default values.");
+    SPDLOG_WARN("The architecture does not specify operation durations.");
   }
   // check if the operation's fidelity exists, otherwise print a warning
   // throw an error if the specification is invalid
@@ -292,8 +286,7 @@ auto Architecture::fromJSON(const nlohmann::json& json) -> Architecture {
           "Operation fidelities must be a dict in architecture spec");
     }
   } else {
-    SPDLOG_WARN("Operation's fidelity is missed in architecture spec. "
-                "Using default values.");
+    SPDLOG_WARN("The architecture does not specify operation fidelities.");
   }
   // check if the qubit's T1 time exists, otherwise print a warning
   // throw an error if the time is not a number
@@ -318,8 +311,7 @@ auto Architecture::fromJSON(const nlohmann::json& json) -> Architecture {
           "The qubit spec must be a dict in architecture spec");
     }
   } else {
-    SPDLOG_WARN(
-        "The qubit spec is missed in architecture spec. Using default values.");
+    SPDLOG_WARN("The architecture does not specify a qubit T1 time.");
   }
   if (!json.contains("rydberg_range") || !json["rydberg_range"].is_array() ||
       json["rydberg_range"].empty()) {
@@ -487,53 +479,6 @@ auto Architecture::getGlobalZone() const -> GlobalZone {
     }
   }
   return bounds;
-}
-
-auto Architecture::exportNAVizMachine() const -> std::string {
-  std::stringstream ss;
-  ss << "name: \"" << name << "\"\n";
-  ss << "movement {\n    max_speed: 30\n}\n";
-  ss << "time {\n    load: 1\n    store: 1\n    ry: 1\n    rz: 1\n    cz: 1\n  "
-        "  unit: \"us\"\n}\n";
-  ss << "distance {\n    interaction: 10\n    unit: \"um\"\n}\n";
-  const auto writeZone = [&ss](const auto& zoneName, std::size_t minX,
-                               std::size_t minY, std::size_t maxX,
-                               std::size_t maxY) {
-    ss << "zone " << zoneName << " {\n    from: (" << minX << ", " << minY
-       << ")\n    to: (" << maxX << ", " << maxY << ")\n}\n";
-  };
-  for (std::size_t i = 0; i < rydbergRangeMinX.size(); ++i) {
-    writeZone(getRydbergZoneName(i), rydbergRangeMinX.at(i),
-              rydbergRangeMinY.at(i), rydbergRangeMaxX.at(i),
-              rydbergRangeMaxY.at(i));
-  }
-  const auto [minX, minY, maxX, maxY] = getGlobalZone();
-  writeZone(GlobalZone::name, minX, minY, maxX, maxY);
-  // Generate traps for storage slms
-  for (const auto& slm : storageZones) {
-    for (std::size_t row = 0; row < slm->nRows; ++row) {
-      for (std::size_t col = 0; col < slm->nCols; ++col) {
-        const auto& [x, y] = exactSLMLocation(*slm, row, col);
-        ss << "trap trap" << slm->id << "_" << row << "_" << col << " {\n";
-        ss << "    position: (" << x << ", " << y << ")\n";
-        ss << "}\n";
-      }
-    }
-  }
-  // do the same for entanglement slms
-  for (const auto& zone : entanglementZones) {
-    for (const auto& slm : *zone) {
-      for (std::size_t row = 0; row < slm.nRows; ++row) {
-        for (std::size_t col = 0; col < slm.nCols; ++col) {
-          const auto& [x, y] = exactSLMLocation(slm, row, col);
-          ss << "trap trap" << slm.id << "_" << row << "_" << col << " {\n";
-          ss << "    position: (" << x << ", " << y << ")\n";
-          ss << "}\n";
-        }
-      }
-    }
-  }
-  return ss.str();
 }
 
 auto Architecture::getStorageCapacity() const -> size_t {

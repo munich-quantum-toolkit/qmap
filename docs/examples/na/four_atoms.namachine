@@ -1,0 +1,51 @@
+// Copyright (c) 2023 - 2026 Chair for Design Automation, TUM
+// Copyright (c) 2025 - 2026 Munich Quantum Software Company GmbH
+// All rights reserved.
+//
+// SPDX-License-Identifier: MIT
+//
+// Licensed under the MIT License
+
+name: "Four storage traps and one CZ pair"
+movement {
+    max_speed: 30
+}
+time {
+    load: 1
+    store: 1
+    ry: 1
+    rz: 1
+    cz: 1
+    unit: "us"
+}
+distance {
+    interaction: 10.0
+    unit: "um"
+}
+// mqt-qmap-v1 {"aods":[],"entanglement_zones":[{"slms":[{"column_spacing":48,"id":1,"row_spacing":16},{"column_spacing":48,"id":2,"row_spacing":16}],"zone_id":0}],"native_gates":{"cz":true,"global":[],"local":[]},"storage_zones":[{"slms":[{"id":0,"row_spacing":8}]}]}
+zone zone_cz0 {
+    from: (6, 36)
+    to: (18, 44)
+}
+zone global {
+    from: (8, 8)
+    to: (62, 56)
+}
+trap trap0_0_0 {
+    position: (16, 8)
+}
+trap trap0_0_1 {
+    position: (24, 8)
+}
+trap trap0_0_2 {
+    position: (32, 8)
+}
+trap trap0_0_3 {
+    position: (40, 8)
+}
+trap trap1_0_0 {
+    position: (8, 40)
+}
+trap trap2_0_0 {
+    position: (14, 40)
+}

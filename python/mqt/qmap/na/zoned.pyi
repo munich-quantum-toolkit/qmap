@@ -42,6 +42,34 @@ class ZonedNeutralAtomArchitecture:
             ValueError: If the string is not a valid JSON string
         """
 
+    @staticmethod
+    def from_namachine_file(filename: str) -> ZonedNeutralAtomArchitecture:
+        """Create an architecture from a .namachine file.
+
+        Args:
+            filename: Path to the machine file exported by MQT QMAP.
+
+        Returns:
+            The zoned architecture with its declared array order and native gates.
+
+        Raises:
+            ValueError: If the file cannot be read or the machine cannot be represented.
+        """
+
+    @staticmethod
+    def from_namachine_string(machine: str) -> ZonedNeutralAtomArchitecture:
+        """Create an architecture from a .namachine string.
+
+        Args:
+            machine: Machine description with MQT QMAP compiler settings.
+
+        Returns:
+            The zoned architecture with its declared array order and native gates.
+
+        Raises:
+            ValueError: If settings are missing or the machine cannot be represented.
+        """
+
     def to_namachine_file(self, filename: str) -> None:
         """Write the architecture to a .namachine file.
 

@@ -34,11 +34,12 @@ architecture, add `native_gates` to its JSON file.
 Both zoned compilers now emit $V$ and $V^\dagger$ in the correct direction.
 Earlier versions interchanged the two gates.
 
-MQT QMAP now includes the `global` rotation zone in exported `.namachine` files.
-It also names CZ zones by their zero-based index in `rydberg_range`, matching
-the compiled program. Earlier exports omitted `global` and used the entanglement
-`zone_id` for CZ zones, so MQT NAViz could miss gate targets. Re-export the
-machine file for existing zoned `.naviz` programs.
+MQT QMAP can now compile circuits from exported `.namachine` files. New exports
+preserve compiler settings, include the `global` rotation zone and name CZ zones
+by their index in `rydberg_range`. Earlier files can lack gate restrictions and
+singleton-axis spacing, or use zone names that differ from the compiled program.
+Re-export the original JSON architecture to compile from an earlier machine file
+or update it for playback.
 
 Regenerate compiled circuits that apply a Hadamard or another supported
 single-qubit gate to every atom in a custom gate. MQT QMAP emits a global Y

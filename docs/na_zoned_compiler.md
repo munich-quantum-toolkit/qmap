@@ -131,9 +131,9 @@ not involved in a cz-gate are stored.
 :align: center
 ```
 
-To find an optimized sequence of target-specific instructions, we use one of the
-zoned neutral atom compilers. Each compiler requires first a specification of
-the architecture.
+Both compilers take a `ZonedNeutralAtomArchitecture`. Load a JSON specification
+as shown below, or load a zoned `.namachine` export with
+`from_namachine_file(filename)` or `from_namachine_string(machine)`.
 
 ```{code-cell} ipython3
 from mqt.qmap.na.zoned import ZonedNeutralAtomArchitecture
@@ -190,9 +190,9 @@ compiler = RoutingAwareCompiler(arch)
 # compiler = RoutingAgnosticCompiler(arch)
 ```
 
-Compile the circuit to a `.naviz` program. To visualize it in
-[MQT NAViz](https://github.com/munich-quantum-toolkit/naviz), export the
-matching architecture with `arch.to_namachine_file("ghz8.namachine")`.
+The compiler returns a `.naviz` program. Export its matching machine with
+`arch.to_namachine_file(filename)` and follow the
+[playback instructions](#mqt-naviz-playback).
 
 ```{code-cell} ipython3
 from mqt.core import load
@@ -237,3 +237,48 @@ circ = load(qc)
 code = compiler.compile(circ)
 print(code)
 ```
+
+## MQT NAViz playback
+
+The {download}`four-atom machine <examples/na/four_atoms.namachine>` has four
+storage traps and one pair of entanglement traps. From the `docs` directory,
+compile three CZ gates and save the program next to the machine:
+
+```{code-cell} ipython3
+from pathlib import Path
+from mqt.core.ir import QuantumComputation
+from mqt.qmap.na.zoned import RoutingAgnosticCompiler, ZonedNeutralAtomArchitecture
+
+path = Path("examples/na/four_atoms.namachine")
+machine = ZonedNeutralAtomArchitecture.from_namachine_file(str(path))
+circuit = QuantumComputation(4)
+for partner in (1, 2, 3):
+    circuit.cz(0, partner)
+program = RoutingAgnosticCompiler(machine).compile(circuit)
+_ = path.with_suffix(".naviz").write_text(program, encoding="utf-8")
+```
+
+In an MQT NAViz development build containing
+[PR #698](https://github.com/munich-quantum-toolkit/naviz/pull/698), open
+`four_atoms.namachine` with **Machines → Open**, then `four_atoms.naviz` with
+**File → Open**. Atom 0 stays in the CZ zone while atoms 1, 2 and 3 take turns
+on the other trap. To shift storage by 4 µm, change the four trap positions at
+y = 8 from x = 16, 24, 32, 40 to x = 20, 28, 36, 44. Rerun the example and
+reopen both files. The starting positions shift and the CZ partners stay the
+same.
+
+### Editing a machine file
+
+MQT QMAP reads each `trap<ID>_<row>_<column>` as a site in a rectangular array.
+Each array needs a unique ID, zero-based indices, and uniform spacing along each
+axis in nonnegative integer coordinates (µm). The numbered `zone_cz0`,
+`zone_cz1`, … rectangles supply the Rydberg ranges. If an edit changes the outer
+bounds, update `global` to cover all arrays, including one pitch beyond the last
+site on each axis.
+
+Keep the `// mqt-qmap-v1` comment. It preserves array order and pairing,
+entanglement zone IDs, pitch along single-site axes, the native gate policy,
+AODs and any declared calibration. The `time`, `movement` and `distance` blocks
+must retain their playback values. Missing calibration stays unspecified. An
+unsupported file raises `ValueError` in Python or `std::invalid_argument` in
+C++. For an older export, re-export the original JSON architecture.

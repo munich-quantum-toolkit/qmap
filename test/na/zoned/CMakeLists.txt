@@ -17,6 +17,8 @@ if(TARGET MQT::QMapNAZoned)
     mqt-qmap-na-zoned-test
     PRIVATE
       TEST_CIRCUITS=${CIRCUITS}
+      TEST_FOUR_ATOMS_JSON="${CMAKE_CURRENT_SOURCE_DIR}/architectures/four_atoms.json"
+      TEST_FOUR_ATOMS_MACHINE="${PROJECT_SOURCE_DIR}/docs/examples/na/four_atoms.namachine"
       TEST_TWO_STORAGE_ARRAYS="${CMAKE_CURRENT_SOURCE_DIR}/architectures/two_storage_arrays.json"
       TEST_NATIVE_GATES_ARCHITECTURE="${CMAKE_CURRENT_SOURCE_DIR}/architectures/native_gates.json")
 endif()

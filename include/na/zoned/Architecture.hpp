@@ -25,6 +25,7 @@
 #include <ranges>
 #include <span>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <unordered_map>
@@ -251,6 +252,23 @@ public:
    */
   [[nodiscard]] static auto fromJSON(const nlohmann::json& json)
       -> Architecture;
+  /**
+   * @brief Load a zoned architecture from an MQT NAViz machine file.
+   * @details Uses the same format and array order as fromNamachineString().
+   * @throws std::invalid_argument If the file cannot be read or imported.
+   */
+  [[nodiscard]] static auto fromNamachineFile(const std::string& filename)
+      -> Architecture;
+  /**
+   * @brief Load a zoned architecture from an MQT NAViz machine description.
+   * @details Reads positions from named traps and CZ bounds from numbered
+   * zones. The MQT QMAP settings specify array order, pairing, the pitch of
+   * singleton axes, and the native gate policy.
+   * @throws std::invalid_argument If settings are missing or the machine
+   * cannot be represented by the zoned compiler.
+   */
+  [[nodiscard]] static auto fromNamachineString(std::string_view machine)
+      -> Architecture;
   /// Creates an empty Architecture.
   Architecture() = default;
   // Explicitly delete copy constructor and copy assignment operator because the
@@ -287,7 +305,8 @@ public:
   /**
    * @brief Return the MQT NAViz `.namachine` description as a string.
    * @details The description lists trap positions, the `global` zone for Y
-   * rotations, and the Rydberg zones for CZ gates.
+   * rotations, and the Rydberg zones for CZ gates. A comment preserves the
+   * compiler settings needed to import the machine.
    */
   auto exportNAVizMachine() const -> std::string;
   /**

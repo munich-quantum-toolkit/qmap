@@ -14,6 +14,11 @@
 #include "ir/operations/Control.hpp"
 #include "ir/operations/OpType.hpp"
 #include "ir/operations/StandardOperation.hpp"
+#include "na/ir/NAComputation.hpp"
+#include "na/ir/entities/Location.hpp"
+#include "na/ir/entities/Zone.hpp"
+#include "na/ir/operations/NAComputationGlobalCZOperation.hpp"
+#include "na/ir/operations/NAComputationGlobalOperation.hpp"
 #include "na/zoned/Architecture.hpp"
 #include "na/zoned/Compiler.hpp"
 #include "qasm3/Importer.hpp"
@@ -28,6 +33,57 @@
 #include <vector>
 
 namespace na::zoned {
+
+TEST(ZonedCompilerTest, CompileImportedMachine) {
+  qc::QuantumComputation circuit(4);
+  circuit.cz(0, 1);
+  circuit.cz(0, 2);
+  circuit.cz(0, 3);
+  const auto check = [&](const Architecture& arch, double shift) {
+    SCOPED_TRACE(shift);
+    const auto program = RoutingAgnosticCompiler(arch).compile(circuit);
+    const auto& atoms = program.getAtoms();
+    ASSERT_EQ(atoms.size(), 4);
+    for (size_t q = 0; q < atoms.size(); ++q) {
+      EXPECT_EQ(program.getInitialLocations().at(atoms[q].get()),
+                (Location{16 + 8 * static_cast<double>(q) + shift, 8}));
+    }
+    size_t partner = 0;
+    for (const auto& op : program) {
+      if (!op->is<NAComputationGlobalCZOperation>()) {
+        continue;
+      }
+      ++partner;
+      const auto& zones = op->as<NAComputationGlobalCZOperation>().getZones();
+      ASSERT_EQ(zones.size(), 1);
+      EXPECT_EQ(zones.front()->getName(), "zone_cz0");
+      std::vector<Location> occupied;
+      for (size_t q = 0; q < atoms.size(); ++q) {
+        const auto site =
+            program.getLocationOfAtomAfterOperation(*atoms[q], *op);
+        if (zones.front()->contains(site)) {
+          EXPECT_TRUE(q == 0 || q == partner) << q;
+          occupied.push_back(site);
+        }
+      }
+      EXPECT_THAT(occupied, ::testing::UnorderedElementsAre(Location{8, 40},
+                                                            Location{14, 40}));
+    }
+    EXPECT_EQ(partner, 3);
+  };
+  check(Architecture::fromJSONFile(TEST_FOUR_ATOMS_JSON), 0);
+  const auto machine = Architecture::fromNamachineFile(TEST_FOUR_ATOMS_MACHINE);
+  check(machine, 0);
+  auto shifted = machine.exportNAVizMachine();
+  for (const auto x : {16, 24, 32, 40}) {
+    const auto from = "position: (" + std::to_string(x) + ", 8)";
+    const auto pos = shifted.find(from);
+    ASSERT_NE(pos, std::string::npos);
+    shifted.replace(pos, from.size(),
+                    "position: (" + std::to_string(x + 4) + ", 8)");
+  }
+  check(Architecture::fromNamachineString(shifted), 4);
+}
 
 class NativeGateTest : public ::testing::Test {
 protected:
@@ -241,7 +297,12 @@ TEST_F(NativeGateTest, ControlledGates) {
                   ::testing::HasSubstr("cz with negative control")));
 
   arch.nativeGates->cz = false;
-  EXPECT_THROW(std::ignore = RoutingAgnosticCompiler(arch).compile(cz),
+  const auto imported =
+      Architecture::fromNamachineString(arch.exportNAVizMachine());
+  ASSERT_TRUE(imported.nativeGates);
+  EXPECT_EQ(imported.nativeGates->global, arch.nativeGates->global);
+  EXPECT_EQ(imported.nativeGates->local, arch.nativeGates->local);
+  EXPECT_THROW(std::ignore = RoutingAgnosticCompiler(imported).compile(cz),
                std::invalid_argument);
 }
 
