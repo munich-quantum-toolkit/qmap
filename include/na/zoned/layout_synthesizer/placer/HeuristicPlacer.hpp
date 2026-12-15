@@ -71,7 +71,8 @@ public:
     /**
      * @brief Target number of options per job as a fraction of the job count.
      * @details The window grows until it reaches this target or covers the
-     * array.
+     * array. For positive shares, the placer can expand a storage window
+     * further when returning atoms compete for the same traps.
      */
     double windowShare = 0.8;
     /// Enum of available heuristic methods used for the search.

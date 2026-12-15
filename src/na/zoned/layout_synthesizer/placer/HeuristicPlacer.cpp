@@ -386,6 +386,7 @@ auto HeuristicPlacer::placeAtomsInStorageZone(
   const size_t nJobs = atomsToPlace.size();
   std::vector<AtomJob> atomJobs;
   atomJobs.reserve(nJobs);
+  SiteSet distinctTargets;
   size_t minDiscreteColumnOfNearestSite = std::numeric_limits<size_t>::max();
   size_t maxDiscreteColumnOfNearestSite = 0;
   for (const auto atom : atomsToPlace) {
@@ -405,21 +406,38 @@ auto HeuristicPlacer::placeAtomsInStorageZone(
     job.currentSite = std::array{
         discreteRows.at(std::pair{std::cref(previousSLM), previousRow}),
         discreteColumns.at(std::pair{std::cref(previousSLM), previousCol})};
-    if (reuseQubits.contains(atom)) {
+    const bool reuse = reuseQubits.contains(atom);
+    if (reuse) {
       job.options.push_back({previousPlacement[atom], {}, 0.0F});
     }
-    const PlacementWindow window{config_.windowMinWidth, config_.windowRatio,
-                                 config_.windowShare, config_.useWindow};
-    window.visit(
-        arch, nearest, occupiedStorageSites, nJobs, [&](const Site& site) {
-          const auto& [slm, r, c] = site;
-          const auto distance =
-              arch.distance(previousSLM, previousRow, previousCol, slm, r, c);
-          job.options.push_back({site,
-                                 {discreteTargetRows.at({slm, r}),
-                                  columnsBySLM.at(slm).nearest[c]},
-                                 static_cast<float>(distance)});
-        });
+    const auto add = [&](const Site& site) {
+      const auto& [slm, r, c] = site;
+      const auto distance =
+          arch.distance(previousSLM, previousRow, previousCol, slm, r, c);
+      job.options.push_back(
+          {site,
+           {discreteTargetRows.at({slm, r}), columnsBySLM.at(slm).nearest[c]},
+           static_cast<float>(distance)});
+    };
+    PlacementWindow window{config_.windowMinWidth, config_.windowRatio,
+                           config_.windowShare, config_.useWindow};
+    window.visit(arch, nearest, occupiedStorageSites, nJobs, add);
+    // Give each mandatory return with a narrow window a distinct candidate.
+    // A job with at least nJobs options can always use a remaining trap.
+    // These choices only check feasibility. The search can use any option.
+    if (!reuse && window.share > 0 && job.options.size() < nJobs) {
+      const auto free =
+          std::ranges::find_if_not(job.options, [&](const auto& option) {
+            return distinctTargets.contains(option.target);
+          });
+      if (free != job.options.end()) {
+        distinctTargets.insert(free->target);
+      } else {
+        job.options.clear();
+        window.share = 1.0;
+        window.visit(arch, nearest, occupiedStorageSites, nJobs, add);
+      }
+    }
     if (job.options.empty()) {
       throw std::runtime_error("No free storage site in the placement window.");
     }

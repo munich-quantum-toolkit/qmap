@@ -36,6 +36,8 @@ releases may include breaking changes.
 
 ### Fixed
 
+- 🐛 Expand the storage search when returning atoms compete for the same traps
+  in the routing-aware compiler ([#1282]) ([**@denialhaag**], [**@burgholzer**])
 - 🐛 Reject overlapping traps, mismatched array pairs, and Rydberg ranges that
   miss a CZ pair or cover storage traps in zoned architectures ([#1282])
   ([**@denialhaag**], [**@burgholzer**])
