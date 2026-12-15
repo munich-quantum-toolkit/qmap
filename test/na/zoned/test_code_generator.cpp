@@ -633,6 +633,32 @@ TEST_F(CodeGeneratorGenerateTest, PackCompatibleRows) {
               ::testing::ElementsAre(4, 2, 4, 2));
 }
 
+TEST_F(CodeGeneratorGenerateTest, DisplacedPartnerPreservesParallelTransfers) {
+  const auto& storage = *architecture.storageZones.front();
+  const auto& [left, right] = *architecture.entanglementZones.front();
+  // Atom 4 leaves first so atoms 2 and 3 can enter together. On the way
+  // back, atom 4 must wait for atom 2 even though the router lists it first.
+  const Placement start{{left, 0, 0},
+                        {left, 0, 1},
+                        {storage, 19, 0},
+                        {storage, 19, 1},
+                        {right, 0, 0}};
+  const Placement gates{{left, 0, 0},
+                        {left, 0, 1},
+                        {right, 0, 0},
+                        {right, 0, 1},
+                        {storage, 0, 0}};
+  const auto code = codeGenerator.generate(
+      std::vector<SingleQubitGateLayer>(2), {start, gates, start},
+      {Routing{{4}, {2, 3}}, Routing{{4}, {2, 3}}});
+  const auto [valid, error] = code.validate();
+  ASSERT_TRUE(valid) << error;
+  EXPECT_THAT(shuttlingBatchSizes<NAComputationLoadOperation>(code),
+              ::testing::ElementsAre(1, 2, 2, 1));
+  EXPECT_THAT(shuttlingBatchSizes<NAComputationStoreOperation>(code),
+              ::testing::ElementsAre(1, 2, 2, 1));
+}
+
 TEST_F(CodeGeneratorGenerateTest, RelaxedRouting) {
   // STORAGE     ...         │ ...         │ ...
   //         18  0 1 o o ... │ o o o o ... │ 0 1 o o ...

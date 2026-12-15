@@ -639,44 +639,6 @@ auto fillVacancy(const Architecture& arch, Site vacancy,
   return vacancy;
 }
 
-/**
- * @brief Move atoms whose destination traps are occupied by other moving atoms.
- * @details Fill each chain from its vacant end. For a cycle, move one atom to
- * a spare trap, then fill the trap it vacated.
- * @throws std::invalid_argument If a cycle needs a spare trap and none is free.
- */
-void moveThroughVacancies(
-    const Architecture& arch, const Placement& start, const Placement& target,
-    const std::vector<std::reference_wrapper<const Atom>>& atoms,
-    const Routing& routing, NAComputation& code) {
-  SiteMap<PendingMove> incoming;
-  for (const auto q : routing | std::views::join) {
-    incoming.emplace(target[q], PendingMove{atoms[q], start[q]});
-  }
-  const SiteSet occupied(start.begin(), start.end());
-  std::optional<Site> spare;
-  for (const auto q : routing | std::views::join) {
-    if (!occupied.contains(target[q])) {
-      spare = fillVacancy(arch, target[q], incoming, code);
-    }
-  }
-  if (incoming.empty()) {
-    return;
-  }
-  if (!spare) {
-    spare = findVacantTrap(arch, occupied);
-    if (!spare) {
-      throw std::invalid_argument(
-          "Exchanging occupied traps requires a vacant trap.");
-    }
-  }
-  while (!incoming.empty()) {
-    const auto& [atom, source] = incoming.begin()->second;
-    transferAtom(arch, atom, *spare, code);
-    fillVacancy(arch, source, incoming, code);
-  }
-}
-
 } // namespace
 
 auto CodeGenerator::appendRearrangement(
@@ -684,32 +646,35 @@ auto CodeGenerator::appendRearrangement(
     const Placement& targetPlacement,
     const std::vector<std::reference_wrapper<const Atom>>& atoms,
     NAComputation& code) const -> void {
-  const auto moving = routing | std::views::join;
+  const auto& arch = architecture_.get();
+  // Each destination is unique. Only sources that have yet to move can
+  // block a transfer, so a group can use traps vacated by earlier groups.
   SiteSet sources;
-  for (const auto q : moving) {
+  for (const auto q : routing | std::views::join) {
     sources.insert(startPlacement[q]);
   }
-  if (std::ranges::any_of(moving, [&](const auto q) {
-        return sources.contains(targetPlacement[q]);
-      })) {
-    moveThroughVacancies(architecture_.get(), startPlacement, targetPlacement,
-                         atoms, routing, code);
-    return;
-  }
+  SiteMap<PendingMove> pending;
   const auto transferGroup = [&](std::span<const qc::Qubit> qubits) {
     std::map<qc::Qubit, Movement> movements;
     std::map<int64_t, int64_t> horizontalMoves;
     std::map<int64_t, int64_t> verticalMoves;
     for (const auto qubit : qubits) {
-      const auto source =
-          getPosition(architecture_.get(), startPlacement.at(qubit));
-      const auto target =
-          getPosition(architecture_.get(), targetPlacement.at(qubit));
+      const auto& from = startPlacement.at(qubit);
+      const auto& to = targetPlacement.at(qubit);
+      if (sources.contains(to)) {
+        pending.emplace(to, PendingMove{atoms[qubit], from});
+        continue;
+      }
+      const auto source = getPosition(arch, from);
+      const auto target = getPosition(arch, to);
       movements.emplace(qubit, Movement{.source = source, .target = target});
       horizontalMoves.emplace(source.x, target.x);
       verticalMoves.emplace(source.y, target.y);
       assert(horizontalMoves.at(source.x) == target.x &&
              verticalMoves.at(source.y) == target.y);
+    }
+    if (movements.empty()) {
+      return;
     }
     const bool loadColumns =
         horizontalMoves.size() < verticalMoves.size() &&
@@ -719,10 +684,8 @@ auto CodeGenerator::appendRearrangement(
         std::ranges::is_sorted(horizontalMoves | std::views::values);
     const auto& [sourceY, targetY] = *verticalMoves.begin();
     const auto sign = sourceY < targetY ? 1 : -1;
-    const auto& sourceSlm =
-        std::get<0>(startPlacement.at(qubits.front())).get();
-    const auto& targetSlm =
-        std::get<0>(targetPlacement.at(qubits.front())).get();
+    const auto& sourceSlm = std::get<0>(startPlacement[qubits.front()]).get();
+    const auto& targetSlm = std::get<0>(targetPlacement[qubits.front()]).get();
     const auto separation = [](const SLM& slm) -> int64_t {
       if (const auto* pair = slm.entanglementZone_) {
         return std::abs(static_cast<int64_t>(pair->back().location.first) -
@@ -735,6 +698,11 @@ auto CodeGenerator::appendRearrangement(
                        sourceSlm, sign, separation(sourceSlm));
     generator.transfer(Transfer::Store, storeRows ? Axis::Row : Axis::Column,
                        targetSlm, -sign, separation(targetSlm));
+    // A transfer can unblock a chain of earlier moves. Only its last
+    // vacancy is available to subsequent groups.
+    for (const auto q : movements | std::views::keys) {
+      sources.erase(fillVacancy(arch, startPlacement[q], pending, code));
+    }
   };
 
   // Parking AOD lines uses the pitch and origin of one grid at each end.
@@ -755,6 +723,21 @@ auto CodeGenerator::appendRearrangement(
       transferGroup({first, last});
       first = last;
     }
+  }
+  if (pending.empty()) {
+    return;
+  }
+  // Only cycles remain. Their sources and targets occupy the same traps.
+  const auto spare = findVacantTrap(
+      arch, SiteSet(targetPlacement.begin(), targetPlacement.end()));
+  if (!spare) {
+    throw std::invalid_argument(
+        "Exchanging occupied traps requires a vacant trap.");
+  }
+  while (!pending.empty()) {
+    const auto& [atom, source] = pending.begin()->second;
+    transferAtom(arch, atom, *spare, code);
+    fillVacancy(arch, source, pending, code);
   }
 }
 auto CodeGenerator::generate(
