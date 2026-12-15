@@ -78,7 +78,8 @@ class ZonedNeutralAtomArchitecture:
 
         Raises:
             RuntimeError: If arrays are missing or the file cannot be written.
-            ValueError: If the machine name contains a double quote or a value is not finite.
+            ValueError: If IDs are ambiguous, a CZ pair exceeds the interaction radius,
+                or MQT NAViz cannot represent a name or value.
         """
 
     def to_namachine_string(self) -> str:
@@ -89,7 +90,8 @@ class ZonedNeutralAtomArchitecture:
 
         Raises:
             RuntimeError: If storage or paired arrays are missing.
-            ValueError: If the machine name contains a double quote or a value is not finite.
+            ValueError: If IDs are ambiguous, a CZ pair exceeds the interaction radius,
+                or MQT NAViz cannot represent a name or value.
         """
 
 class PlacementMethod(enum.Enum):

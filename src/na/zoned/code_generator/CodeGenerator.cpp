@@ -768,15 +768,13 @@ auto CodeGenerator::generate(
     const std::vector<Routing>& routing) const -> NAComputation {
   NAComputation code;
   std::vector<std::reference_wrapper<const Zone>> rydbergZones;
-  rydbergZones.reserve(architecture_.get().rydbergRangeMinX.size());
-  for (size_t i = 0; i < architecture_.get().rydbergRangeMinX.size(); ++i) {
+  rydbergZones.reserve(architecture_.get().rydbergZones.size());
+  for (const auto& zone : architecture_.get().rydbergZones) {
     rydbergZones.emplace_back(code.emplaceBackZone(
-        architecture_.get().rydbergZoneName(i),
-        Zone::Extent{
-            static_cast<double>(architecture_.get().rydbergRangeMinX.at(i)),
-            static_cast<double>(architecture_.get().rydbergRangeMinY.at(i)),
-            static_cast<double>(architecture_.get().rydbergRangeMaxX.at(i)),
-            static_cast<double>(architecture_.get().rydbergRangeMaxY.at(i))}));
+        zone.name, Zone::Extent{static_cast<double>(zone.minX),
+                                static_cast<double>(zone.minY),
+                                static_cast<double>(zone.maxX),
+                                static_cast<double>(zone.maxY)}));
   }
   const auto [minX, minY, maxX, maxY] = architecture_.get().getGlobalZone();
   const auto& globalZone = code.emplaceBackZone(

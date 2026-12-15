@@ -258,15 +258,19 @@ circuit = QuantumComputation(4)
 for partner in (1, 2, 3):
     circuit.cz(0, partner)
 program = RoutingAgnosticCompiler(machine).compile(circuit)
-_ = path.with_suffix(".naviz").write_text(program, encoding="utf-8")
+_ = Path("four_atoms.naviz").write_text(program, encoding="utf-8")
 ```
 
 MQT QMAP reads rectangular storage arrays and pairs of equally sized arrays in
 declaration order. Array origins and spacings use nonnegative integer
 micrometers, with positive spacing on both axes. CZ instructions use the names
-of zones with `role: cz`. Each eligible pair must lie within the CZ zones and
-within the interaction radius. Native gates, AODs and calibration round-trip
-when declared. Omitting `native_gates` has the same meaning as in a JSON
-architecture. Playback times, speed and interaction distance are independent of
-calibration. For older trap-only exports, re-export the original JSON
-architecture.
+of zones with `role: cz`. Both traps of each CZ pair must share a zone and lie
+within the interaction radius. MQT NAViz derives the `global` rotation zone from
+the array bounds.
+
+Machine files require unique array IDs. If you name array pairs or AODs, use a
+unique ID for each pair and a unique ID for each AOD. MQT QMAP preserves native
+gates, AODs and calibration when declared. Omitting `native_gates` has the same
+meaning as in a JSON architecture. Playback times, speed and interaction
+distance are independent of calibration. For older trap-only exports, re-export
+the original JSON architecture.

@@ -149,6 +149,16 @@ TEST_F(TwoZoneArchitectureTest, FailedExportPreservesMachineFile) {
   const auto path = arch.name + ".namachine";
   const auto original = arch.toNamachineString();
   ASSERT_NO_THROW(arch.toNamachineFile(path));
+  const auto id = arch.storageZones.front()->id;
+  arch.storageZones.front()->id = arch.entanglementZones.front()->front().id;
+  EXPECT_THROW(arch.toNamachineFile(path), std::invalid_argument);
+  arch.storageZones.front()->id = id;
+  arch.playback.interaction = 1;
+  EXPECT_THROW(arch.toNamachineFile(path), std::invalid_argument);
+  arch.playback.interaction = 10;
+  arch.playback.maxSpeed = 1e-20;
+  EXPECT_THROW(arch.toNamachineFile(path), std::invalid_argument);
+  arch.playback.maxSpeed = 30;
   arch.operationDurations->timeRydbergGate =
       std::numeric_limits<double>::infinity();
   EXPECT_THROW(arch.toNamachineFile(path), std::invalid_argument);
@@ -210,7 +220,7 @@ TEST(ArchitectureTest, ImportOrderedArraysAndZoneIds) {
   EXPECT_EQ(imported.storageZones[1]->id, original.storageZones[1]->id);
   ASSERT_EQ(imported.entanglementZones.size(), 1);
   EXPECT_EQ(imported.entanglementZones.front()->front().entanglementId_, 7);
-  EXPECT_EQ(imported.rydbergRangeMinX, original.rydbergRangeMinX);
+  EXPECT_EQ(imported.rydbergZones, original.rydbergZones);
   EXPECT_FALSE(imported.operationDurations);
   EXPECT_FALSE(imported.operationFidelities);
   EXPECT_FALSE(imported.qubitT1);
@@ -233,17 +243,40 @@ TEST(ArchitectureTest, RejectUnsupportedNamachine) {
   rejects("storage {", "trap legacy {", "Individual traps");
   rejects("cz: true", "cz: false cz: true", "Duplicate machine property: cz");
   rejects("array 2", "array 1", "Duplicate array ID");
-  rejects("columns: 1", "columns: 2", "matching dimensions");
+  rejects("columns: 1", "columns: 2", "matching row and column counts");
   rejects("from: (6, 36)", "", "'from'");
-  rejects("to: (18, 44)", "to: (12, 44)", "outside the CZ zones");
+  rejects("to: (18, 44)", "to: (12, 44)", "share a CZ zone");
   rejects("zone interaction_area", "zone atom0",
           "reserved or duplicate CZ zone name");
   rejects("role: cz", "role: storage", "requires CZ zones");
   rejects("origin: (16, 8)", "origin: (16.5, 8)", "nonnegative integer");
+  rejects("origin: (14, 40)", "origin: (8, 40)", "share site");
+  rejects("from: (6, 36)", "from: (6, 8)", "Storage traps");
+  rejects("to: (18, 44)",
+          "to: (10, 44) } zone other { role: cz from: (12, 36) to: (18, 44)",
+          "share a CZ zone");
+  rejects("max_speed: 30", "max_speed: 0.00012345678901234567",
+          "playback range");
+  rejects("cz: true", "local: {z,}", "after the comma");
   rejects("unit: \"us\"", "unit: \"ns\"", "time in us");
   rejects("unit: \"um\"", "unit: \"nm\"", "distances in um");
   rejects("cz: true", "cnot: true", "Unsupported machine property: cnot");
   rejects("interaction: 10.0", "interaction: 5.0", "interaction radius");
+}
+
+TEST(ArchitectureTest, ExportInteractionRadius) {
+  auto spec = nlohmann::json::parse(architectureJson);
+  auto& pair = spec["entanglement_zones"][0]["slms"];
+  // The maximum x and y offsets occur at different ends of their axes.
+  pair[1]["location"] = {7, 78};
+  pair[1]["site_separation"] = {14, 8};
+  auto arch = Architecture::fromJSON(spec);
+  EXPECT_THROW((void)arch.toNamachineString(), std::invalid_argument);
+  arch.playback.interaction = 12;
+  EXPECT_NO_THROW(
+      (void)Architecture::fromNamachineString(arch.toNamachineString()));
+  spec["native_gates"] = {{"cz", false}};
+  EXPECT_NO_THROW((void)Architecture::fromJSON(spec).toNamachineString());
 }
 
 TEST(ArchitectureTest, InvalidName) {

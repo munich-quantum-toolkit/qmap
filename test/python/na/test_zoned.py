@@ -116,6 +116,10 @@ def test_supplied_initial_placement(compiler_type: type[RoutingAgnosticCompiler 
     assert {"atom (18.000, 6.000) atom0", "atom (17.000, 26.000) atom1"} <= set(program.splitlines())
     assert compiler.compile(qc) == automatic
 
+    machine = ZonedNeutralAtomArchitecture.from_json_file(str(path)).to_namachine_string()
+    imported = compiler_type(ZonedNeutralAtomArchitecture.from_namachine_string(machine))
+    assert imported.compile(qc, initial_placement=[(1, 1, 0), (3, 0, 1)]) == program
+
 
 @pytest.mark.parametrize(
     ("sites", "message"),

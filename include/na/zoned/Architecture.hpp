@@ -188,8 +188,23 @@ struct Architecture {
     double interaction = 10;
   };
   Playback playback;
-  /// CZ target names in declaration order when imported from a machine file.
-  std::vector<std::string> rydbergZoneNames;
+  /// A named CZ target with inclusive bounds in micrometers.
+  struct RydbergZone {
+    std::string name;
+    std::size_t minX;
+    std::size_t minY;
+    std::size_t maxX;
+    std::size_t maxY;
+
+    [[nodiscard]] auto
+    contains(const std::pair<std::size_t, std::size_t>& site) const -> bool {
+      return minX <= site.first && site.first <= maxX && minY <= site.second &&
+             site.second <= maxY;
+    }
+    auto operator==(const RydbergZone&) const -> bool = default;
+  };
+  /// CZ targets in declaration order.
+  std::vector<RydbergZone> rydbergZones;
   /// Allowed input gates, if the architecture declares them.
   std::optional<NativeGates> nativeGates;
   /// A struct to define the operation durations.
@@ -209,26 +224,6 @@ struct Architecture {
   /// Operation fidelities.
   std::optional<OperationFidelities> operationFidelities;
   std::optional<double> qubitT1; ///< T1 time of the qubit in us
-  /**
-   * Minimum X coordinates of the different Rydberg zones, i.e., where the
-   * Rydberg laser can affect the atoms.
-   */
-  std::vector<std::size_t> rydbergRangeMinX;
-  /**
-   * Maximum X coordinates of the different Rydberg zones, i.e., where the
-   * Rydberg laser can affect the atoms.
-   */
-  std::vector<std::size_t> rydbergRangeMaxX;
-  /**
-   * Minimum Y coordinates of the different Rydberg zones, i.e., where the
-   * Rydberg laser can affect the atoms.
-   */
-  std::vector<std::size_t> rydbergRangeMinY;
-  /**
-   * Maximum Y coordinates of the different Rydberg zones, i.e., where the
-   * Rydberg laser can affect the atoms.
-   */
-  std::vector<std::size_t> rydbergRangeMaxY;
 
 private:
   /// Nearest storage site for each entanglement trap.
@@ -314,18 +309,13 @@ public:
       -> std::string {
     return "zone_cz" + std::to_string(index);
   }
-  /// Return the declared CZ target name or the default for a JSON architecture.
-  [[nodiscard]] auto rydbergZoneName(std::size_t index) const -> std::string {
-    return rydbergZoneNames.empty() ? getRydbergZoneName(index)
-                                    : rydbergZoneNames.at(index);
-  }
   /**
    * @brief Return the MQT NAViz `.namachine` description as a string.
    * @details Preserves array order, CZ zones, native gates, and declared
    * calibration.
    * @throws std::runtime_error If storage or paired arrays are missing.
-   * @throws std::invalid_argument If the name contains a double quote or a
-   * numeric value is not finite.
+   * @throws std::invalid_argument If the machine has ambiguous IDs, invalid
+   * playback settings, or paired sites beyond the interaction radius.
    */
   [[nodiscard]] auto toNamachineString() const -> std::string;
   /**
@@ -407,6 +397,12 @@ public:
 private:
   /// Initialize the logger if it is not already initialized.
   static auto initializeLog() -> void;
+  /// Read the compiler settings shared by JSON and MQT NAViz machines.
+  void readSettings(const nlohmann::json& spec);
+  /// Link two arrays at corresponding row and column indices.
+  void addPair(SLM left, SLM right, std::optional<std::size_t> id);
+  /// Check the identifiers and distances required for MQT NAViz playback.
+  void validateMachine() const;
   /// Check trap coordinates, paired array dimensions, and CZ zone coverage.
   void validateGeometry() const;
   /// Compute the nearest storage site for each entanglement trap.

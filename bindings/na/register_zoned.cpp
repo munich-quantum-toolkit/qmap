@@ -189,7 +189,8 @@ Args:
 
 Raises:
     RuntimeError: If arrays are missing or the file cannot be written.
-    ValueError: If the machine name contains a double quote or a value is not finite.)pb");
+    ValueError: If IDs are ambiguous, a CZ pair exceeds the interaction radius,
+        or MQT NAViz cannot represent a name or value.)pb");
 
   architecture.def(
       "to_namachine_string", &na::zoned::Architecture::toNamachineString,
@@ -200,7 +201,8 @@ Returns:
 
 Raises:
     RuntimeError: If storage or paired arrays are missing.
-    ValueError: If the machine name contains a double quote or a value is not finite.)pb");
+    ValueError: If IDs are ambiguous, a CZ pair exceeds the interaction radius,
+        or MQT NAViz cannot represent a name or value.)pb");
 
   //===--------------------------------------------------------------------===//
   // Placement Method Enum
