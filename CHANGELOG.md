@@ -12,6 +12,8 @@ releases may include breaking changes.
 
 ### Added
 
+- ✨ Return the trained output phases of the photonic subcircuit compiler
+  ([#1284]) ([**@tobi-forster**])
 - ✨ Allow callers to choose the starting storage trap for each qubit in both
   zoned compilers. In Python, pass `(slm_id, row, column)` tuples in qubit order
   with `initial_placement` ([#1271]) ([**@denialhaag**], [**@burgholzer**])
@@ -26,10 +28,10 @@ releases may include breaking changes.
 - 💥 Change the first argument of the C++ `place` and `synthesize` methods from
   a qubit count to a `Placement` ([#1271]) ([**@denialhaag**],
   [**@burgholzer**])
-- 💥 Route each photon of the photonic subcircuit compiler on its own path to
-  the computation zone without shared MZIs, select input ports by transmission
-  and distance to the zone, and return the trained phases on the output modes
+- 💥 Route each photon of the photonic subcircuit compiler on its own path
   ([#1284]) ([**@tobi-forster**])
+- 🔧 Change the defaults of the photonic subcircuit compiler ([#1284])
+  ([**@tobi-forster**])
 - ⬆️ Update [munich-quantum-toolkit/workflows] to `v3.0.0` ([#1244])
   ([**@denialhaag**])
 - ⚡️ Reuse exact-mapper transitions across layers and avoid rebuilding the

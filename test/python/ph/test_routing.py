@@ -38,9 +38,6 @@ PERFECT_CROSS = [0.1, 0.9]
 # Zero reflectivities never cross.
 NO_CROSS = [0.0, 0.0]
 IDEAL = [0.5, 0.5]
-B, C, M, T, D = (
-    int(state) for state in (MaskState.BAR, MaskState.CROSS, MaskState.MZI, MaskState.TOP_ONLY, MaskState.BOT_ONLY)
-)
 
 
 def _uniform_chip(chip_dim: int, pair: list[float]) -> list[float]:
@@ -128,6 +125,8 @@ class TestSelectOutputWindow:
     def test_tie_selects_upper_window() -> None:
         """Equal products select the window with the lowest start mode."""
         assert select_output_window([1.0] * 6, target_dim=4) == 0
+        # Both windows have the exact product 0.03125, but their log sums differ by rounding.
+        assert select_output_window([0.5, 0.0625, 0.0, 0.25, 0.125, 0.0], target_dim=2) == 0
 
     @staticmethod
     def test_small_transmissions_do_not_underflow() -> None:
@@ -147,17 +146,10 @@ class TestSelectOutputWindow:
     [(0, 3), (2, 1), (3, 0), (6, 0), (7, 1), (9, 3)],
 )
 def test_input_port_score_counts_modes_to_zone(mode: int, distance: int) -> None:
-    """A port scores ``log(t * w**h)`` with ``h`` modes between the port and the zone (modes 3 to 6)."""
+    """A port scores ``t * w**h`` with ``h`` modes between the port and the zone (modes 3 to 6)."""
     assert input_port_score(0.8, mode, zone_start=3, target_dim=4, cross_weight=0.9) == pytest.approx(
-        math.log(0.8 * 0.9**distance)
+        0.8 * 0.9**distance
     )
-
-
-def test_input_port_score_of_zero_transmission() -> None:
-    """A port without transmission, or far from the zone with a zero cross weight, scores ``-inf``."""
-    assert input_port_score(0.0, 3, zone_start=3, target_dim=4, cross_weight=0.9) == -math.inf
-    assert input_port_score(0.8, 0, zone_start=3, target_dim=4, cross_weight=0.0) == -math.inf
-    assert input_port_score(0.8, 3, zone_start=3, target_dim=4, cross_weight=0.0) == pytest.approx(math.log(0.8))
 
 
 class TestSelectInputPorts:
@@ -340,6 +332,30 @@ class TestRoutePhotons:
         assert cross_layers == [2, 3, 4, 5]
 
     @staticmethod
+    def test_photons_that_only_route_alone_raise() -> None:
+        """Two photons that each reach the zone alone, but not together, have no routing.
+
+        In the routing grid, ``n`` marks an MZI without a cross step, ``x`` an
+        MZI without a bar step, and ``i`` an ideal MZI.
+        """
+        chip_dim, target_dim = 8, 4
+        pairs = {"n": NO_CROSS, "x": [0.0, 1.0], "i": IDEAL}
+        grid = ["nxnx", "nni", "nixi", "nnx"]
+        reflectivities: list[float] = []
+        for layer in range(chip_dim):
+            letters = grid[layer] if layer < len(grid) else "i" * len(mzi_top_modes(chip_dim, layer))
+            for letter in letters:
+                reflectivities += pairs[letter]
+        input_transmission = [1.0 if mode in {1, 3} else 0.0 for mode in range(chip_dim)]
+        output_transmission = [1.0] * 4 + [0.5] * 4
+        bar, cross = determine_routing_fidelities(reflectivities, chip_dim)
+        for photon, port in enumerate([1, 3]):
+            graph = construct_photon_graph(chip_dim, target_dim, port, [1 + 2 * photon], set(), bar, cross)
+            assert get_best_route(graph.graph, graph.layers)[0]
+        with pytest.raises(ValueError, match="No MZI-disjoint routes with nonzero transmission"):
+            route_photons(chip_dim, target_dim, input_transmission, output_transmission, reflectivities, 1.0)
+
+    @staticmethod
     def test_unroutable_photon_raises() -> None:
         """A photon that must cross to reach the zone fails on a chip without crosses."""
         with pytest.raises(ValueError, match="No MZI-disjoint routes with nonzero transmission"):
@@ -382,12 +398,12 @@ class TestRouteToMovementMask:
         routing = PhotonRouting(routes=[[0, 1, 2, 2, 2]], zone_start=2)
         mask = route_to_movement_mask(routing, chip_dim=6, target_dim=2)
         assert mask.tolist() == [
-            [C, B, B, B, B, B],
-            [C, C, B, B, B, D],
-            [B, C, B, B, M, D],
-            [B, B, B, B, M, T],
-            [B, B, B, B, B, T],
-            [B, B, B, B, B, B],
+            [MaskState.CROSS, MaskState.BAR, MaskState.BAR, MaskState.BAR, MaskState.BAR, MaskState.BAR],
+            [MaskState.CROSS, MaskState.CROSS, MaskState.BAR, MaskState.BAR, MaskState.BAR, MaskState.BOT_ONLY],
+            [MaskState.BAR, MaskState.CROSS, MaskState.BAR, MaskState.BAR, MaskState.MZI, MaskState.BOT_ONLY],
+            [MaskState.BAR, MaskState.BAR, MaskState.BAR, MaskState.BAR, MaskState.MZI, MaskState.TOP_ONLY],
+            [MaskState.BAR, MaskState.BAR, MaskState.BAR, MaskState.BAR, MaskState.BAR, MaskState.TOP_ONLY],
+            [MaskState.BAR, MaskState.BAR, MaskState.BAR, MaskState.BAR, MaskState.BAR, MaskState.BAR],
         ]
 
     @staticmethod

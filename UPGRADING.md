@@ -129,7 +129,7 @@ query the installed version.
 
 ### Photonic subcircuit compiler routing
 
-The photonic subcircuit compiler routes each photon on its own path to the
+The photonic subcircuit compiler now routes each photon on its own path to the
 computation zone. Photons no longer move as one dual-rail block, so the input
 ports can be any modes, one per photon. Two photons never share an MZI. The
 compiler selects the output window with the highest transmission product as the
@@ -137,11 +137,11 @@ computation zone and scores each input port by its transmission and its distance
 to the zone.
 
 `OptimizationConfig` has two new routing fields. `routing_cross_weight` sets the
-cross transmission in the input port score, and `None` uses the mean cross
+cross transmission in the input port score, where `None` uses the mean cross
 fidelity of the chip. `routing_lateness_weight` adds a cost to early crosses,
-and `0.0` routes by loss alone. The defaults of the existing fields change:
+where `0.0` routes by loss alone. The defaults of the existing fields change:
 `lr=0.01`, `max_iterations=1000`, and `optimize_routing_parameters=False`. Set
-the former values explicitly if you need them.
+the previous values explicitly if you need them.
 
 The optimizer also trains one phase on each output mode. These phases do not
 change any photon detection probability. The new field
@@ -152,8 +152,9 @@ of the chip unitary.
 If you use the routing functions directly, replace `graph.construct_graph` and
 `routing.get_best_route` with `routing.route_photons`.
 `routing.route_to_movement_mask` and `routing.infer_input_and_output_ports` take
-the returned `PhotonRouting`. The block router remains available in MQT QMAP
-3.11 and earlier.
+the returned `PhotonRouting`. The previous block router moved all photons
+together as one contiguous dual-rail block, so it could only use consecutive
+input ports. It remains available in MQT QMAP 3.11 and earlier.
 
 ### Photonic subcircuit compiler evaluation
 

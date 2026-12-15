@@ -88,11 +88,20 @@ def _log(value: float) -> float:
     return math.log(value) if value > 0 else -math.inf
 
 
+def _transmission_key(transmission: float, log_transmission: float) -> tuple[float, float]:
+    """Return a sort key that ranks by transmission, and by its logarithm only after underflow.
+
+    Comparing the transmissions keeps exact ties. Only a transmission that
+    underflows to zero needs its logarithm to stay comparable.
+    """
+    return transmission, log_transmission if transmission == 0 else 0.0
+
+
 def select_output_window(output_transmission: list[float], target_dim: int) -> int:
     """Select the contiguous output window with the highest transmission product.
 
-    The windows are compared by the sum of the logarithms of their
-    transmissions, so small transmissions do not underflow to zero.
+    Products that underflow to zero are compared by the sums of the
+    logarithms of their transmissions.
 
     Args:
         output_transmission: Per-mode output transmission probabilities.
@@ -104,22 +113,29 @@ def select_output_window(output_transmission: list[float], target_dim: int) -> i
     Raises:
         ValueError: If every window has zero transmission.
     """
-    starts = range(len(output_transmission) - target_dim + 1)
-    log_products = [math.fsum(map(_log, output_transmission[start : start + target_dim])) for start in starts]
-    best = max(starts, key=log_products.__getitem__)
-    if log_products[best] == -math.inf:
+
+    def key(start: int) -> tuple[float, float]:
+        window = output_transmission[start : start + target_dim]
+        return _transmission_key(math.prod(window), math.fsum(map(_log, window)))
+
+    best = max(range(len(output_transmission) - target_dim + 1), key=key)
+    if key(best)[1] == -math.inf:
         msg = "No route with nonzero transmission reaches an output window."
         raise ValueError(msg)
     return best
+
+
+def _zone_distance(mode: int, zone_start: int, target_dim: int) -> int:
+    """Return the number of modes between a mode and the nearest computation-zone mode."""
+    return max(zone_start - mode, mode - (zone_start + target_dim - 1), 0)
 
 
 def input_port_score(transmission: float, mode: int, zone_start: int, target_dim: int, cross_weight: float) -> float:
     """Score an input port by its transmission and its distance to the computation zone.
 
     A photon needs one cross per mode between its input port and the nearest
-    zone mode. The score is the logarithm of ``t * w**h``, the input
-    transmission ``t`` times the cross transmission ``w`` once for each of
-    these ``h`` modes. The logarithm avoids underflow for small ``t`` or ``w``.
+    zone mode. The score ``t * w**h`` multiplies the input transmission ``t``
+    by the cross transmission ``w`` once for each of these ``h`` modes.
 
     Args:
         transmission: Input transmission probability of the port.
@@ -129,13 +145,9 @@ def input_port_score(transmission: float, mode: int, zone_start: int, target_dim
         cross_weight: Expected transmission of one cross.
 
     Returns:
-        Logarithm of the expected transmission of the port up to the
-        computation zone, ``-inf`` if this transmission is zero.
+        Expected transmission of the port up to the computation zone.
     """
-    distance = max(zone_start - mode, mode - (zone_start + target_dim - 1), 0)
-    if distance == 0:
-        return _log(transmission)
-    return _log(transmission) + distance * _log(cross_weight)
+    return transmission * cross_weight ** _zone_distance(mode, zone_start, target_dim)
 
 
 def select_input_ports(
@@ -149,7 +161,8 @@ def select_input_ports(
 
     Two photons in the same first-layer MZI would share that MZI. Each
     first-layer MZI therefore offers only its higher-scoring mode, and the
-    photons use the MZIs with the highest scores.
+    photons use the MZIs with the highest scores. Scores that underflow to
+    zero are compared by their logarithms.
 
     Args:
         input_transmission: Per-mode input transmission probabilities.
@@ -166,12 +179,15 @@ def select_input_ports(
             with nonzero transmission.
     """
 
-    def score(mode: int) -> float:
-        return input_port_score(input_transmission[mode], mode, zone_start, target_dim, cross_weight)
+    def key(mode: int) -> tuple[float, float]:
+        transmission = input_transmission[mode]
+        distance = _zone_distance(mode, zone_start, target_dim)
+        log_score = _log(transmission) + (distance * _log(cross_weight) if distance else 0.0)
+        return _transmission_key(input_port_score(transmission, mode, zone_start, target_dim, cross_weight), log_score)
 
-    candidates = [max((top, top + 1), key=score) for top in mzi_top_modes(len(input_transmission), 0)]
-    ports = heapq.nlargest(num_photons, candidates, key=score)
-    if score(ports[-1]) == -math.inf:
+    candidates = [max((top, top + 1), key=key) for top in mzi_top_modes(len(input_transmission), 0)]
+    ports = heapq.nlargest(num_photons, candidates, key=key)
+    if key(ports[-1])[1] == -math.inf:
         msg = "No route with nonzero transmission reaches an output window."
         raise ValueError(msg)
     return sorted(ports)
@@ -368,6 +384,8 @@ def _route_jointly(problem: _RoutingProblem, first_exit: int) -> tuple[list[list
                     (cost + remaining[photon][layer + 1][successor] for successor, cost in moves(photon, layer, mode)),
                     default=math.inf,
                 )
+    if any(remaining[photon][0][mode] == math.inf for photon, mode in enumerate(problem.input_ports)):
+        return None
     # Mode pairs from which two neighboring photons can both reach their exits.
     pair_alive: list[list[set[tuple[int, int]]]] = []
     for upper in range(num_photons - 1):
