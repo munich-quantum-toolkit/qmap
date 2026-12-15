@@ -253,9 +253,6 @@ TEST(InitialStoragePlacementTest, InvalidFillings) {
   auto spec = nlohmann::json::parse(std::ifstream(TEST_TWO_STORAGE_ARRAYS));
   auto& secondArray = spec["storage_zones"][0]["slms"][1];
   secondArray["id"] = 17;
-  // Two SLM IDs can address the same physical trap.
-  secondArray["location"] =
-      spec["entanglement_zones"][0]["slms"][0]["location"];
   const auto arch = Architecture::fromJSON(spec);
   RoutingAwareCompiler compiler(arch);
   const qc::QuantumComputation circuit(2);
@@ -272,7 +269,7 @@ TEST(InitialStoragePlacementTest, InvalidFillings) {
   rejects({{0, 0, 0}, {0, 2, 0}}, "outside SLM 0");
   rejects({{0, 0, 0}, {17, 0, 2}}, "outside SLM 17");
   rejects({{2, 1, 0}, {0, 0, 0}}, "outside SLM 2");
-  rejects({{2, 0, 0}, {17, 0, 0}}, "Multiple qubits occupy");
+  rejects({{2, 0, 0}, {2, 0, 0}}, "Multiple qubits occupy");
   rejects({{0, 0, 0}, {0, 0, 0}}, "Multiple qubits occupy");
 
   const std::vector<SiteAddress> stored{{17, 0, 0}};

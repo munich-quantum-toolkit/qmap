@@ -170,9 +170,15 @@ first storage array starts at a smaller y-coordinate than the first entanglement
 array, placement starts at the last row of each array. Otherwise, it starts at
 row zero.
 
-Omit `initial_placement` to use this filling order. Storage sites must have
-distinct coordinates. If automatic placement needs more sites than storage
-provides, compilation raises `ValueError` with both counts.
+Omit `initial_placement` to use this filling order. If automatic placement needs
+more sites than storage provides, compilation raises `ValueError` with both
+counts.
+
+All traps must have distinct coordinates. The two arrays in each entanglement
+zone must have the same number of rows and columns. Traps at matching indices
+form a pair. When the architecture supports CZ, each pair must lie in a common
+Rydberg range. Keep storage traps outside all Rydberg ranges, including their
+boundaries.
 
 Create either compiler with the architecture.
 

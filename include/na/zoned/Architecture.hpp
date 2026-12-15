@@ -391,6 +391,8 @@ public:
 private:
   /// Initialize the logger if it is not already initialized.
   static auto initializeLog() -> void;
+  /// Check trap coordinates, paired array dimensions, and CZ zone coverage.
+  void validateGeometry() const;
   /// Compute the nearest storage site for each entanglement trap.
   auto preprocessing() -> void;
 };

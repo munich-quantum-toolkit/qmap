@@ -16,6 +16,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -36,6 +37,15 @@
 #include <utility>
 
 namespace na::zoned {
+namespace {
+auto isPosition(const nlohmann::json& point) -> bool {
+  return point.is_array() && point.size() == 2 &&
+         std::ranges::all_of(point, [](const auto& value) {
+           return value.is_number_integer() && value >= 0;
+         });
+}
+} // namespace
+
 auto AOD::fromJSON(nlohmann::json aodSpec) -> AOD {
   AOD aod;
   if (aodSpec.contains("id")) {
@@ -109,17 +119,22 @@ auto SLM::fromJSON(const nlohmann::json& slmSpec) -> SLM {
   }
   slm.nRows = slmSpec["r"];
   slm.nCols = slmSpec["c"];
-  if (slmSpec.contains("location")) {
-    if (slmSpec["location"].is_array() && slmSpec["location"].size() == 2 &&
-        slmSpec["location"][0].is_number() &&
-        slmSpec["location"][1].is_number()) {
-      slm.location = slmSpec["location"];
-    } else {
-      throw std::invalid_argument(
-          "SLM location must be a 2D number array in architecture spec");
-    }
-  } else {
-    throw std::invalid_argument("SLM location is missed in architecture spec");
+  if (!slmSpec.contains("location") || !isPosition(slmSpec["location"])) {
+    throw std::invalid_argument(
+        "SLM location requires two nonnegative integers.");
+  }
+  slm.location = slmSpec["location"];
+  // The global zone extends one pitch past the last trap. Routing uses
+  // signed coordinates for offsets between traps.
+  constexpr auto limit =
+      static_cast<size_t>(std::numeric_limits<int64_t>::max());
+  const auto fits = [](size_t origin, size_t count, size_t pitch) {
+    return origin <= limit && pitch <= (limit - origin) / count;
+  };
+  if (!fits(slm.location.first, slm.nCols, slm.siteSeparation.first) ||
+      !fits(slm.location.second, slm.nRows, slm.siteSeparation.second) ||
+      slm.nRows > limit / slm.nCols) {
+    throw std::invalid_argument("SLM dimensions exceed the coordinate range.");
   }
   return slm;
 }
@@ -306,43 +321,21 @@ auto Architecture::fromJSON(const nlohmann::json& json) -> Architecture {
     SPDLOG_WARN(
         "The qubit spec is missed in architecture spec. Using default values.");
   }
-  // check if the rydberg range exists and is valid, otherwise throw an error
-  // JSON Example:
-  // "rydberg_range": [
-  //   [
-  //     [
-  //       0,
-  //       57
-  //     ],
-  //     [
-  //       65,
-  //       105
-  //     ]
-  //   ]
-  // ]
-  if (json.contains("rydberg_range")) {
-    if (json["rydberg_range"].is_array() && !json["rydberg_range"].empty()) {
-      for (const auto& rydbergRange : json["rydberg_range"]) {
-        if (rydbergRange.is_array() && rydbergRange.size() == 2 &&
-            rydbergRange[0].is_array() && rydbergRange[0].size() == 2 &&
-            rydbergRange[1].is_array() && rydbergRange[1].size() == 2 &&
-            rydbergRange[0][0].is_number() && rydbergRange[0][1].is_number() &&
-            rydbergRange[1][0].is_number() && rydbergRange[1][1].is_number()) {
-          arch.rydbergRangeMinX.emplace_back(rydbergRange[0][0]);
-          arch.rydbergRangeMinY.emplace_back(rydbergRange[0][1]);
-          arch.rydbergRangeMaxX.emplace_back(rydbergRange[1][0]);
-          arch.rydbergRangeMaxY.emplace_back(rydbergRange[1][1]);
-        } else {
-          throw std::invalid_argument("Rydberg range must be a Nx2x2 number "
-                                      "array in architecture spec, N > 1");
-        }
-      }
-    } else {
-      throw std::invalid_argument("Rydberg range must be a Nx2x2 number array "
-                                  "in architecture spec, N > 1");
+  if (!json.contains("rydberg_range") || !json["rydberg_range"].is_array() ||
+      json["rydberg_range"].empty()) {
+    throw std::invalid_argument("Specify at least one Rydberg range.");
+  }
+  for (const auto& range : json["rydberg_range"]) {
+    if (!range.is_array() || range.size() != 2 || !isPosition(range[0]) ||
+        !isPosition(range[1]) || range[0][0] > range[1][0] ||
+        range[0][1] > range[1][1]) {
+      throw std::invalid_argument(
+          "Each Rydberg range requires minimum and maximum coordinates.");
     }
-  } else {
-    throw std::invalid_argument("Rydberg range is missed in architecture spec");
+    arch.rydbergRangeMinX.emplace_back(range[0][0]);
+    arch.rydbergRangeMinY.emplace_back(range[0][1]);
+    arch.rydbergRangeMaxX.emplace_back(range[1][0]);
+    arch.rydbergRangeMaxY.emplace_back(range[1][1]);
   }
   if (!json.contains("storage_zones") || !json["storage_zones"].is_array()) {
     throw std::invalid_argument(
@@ -361,21 +354,6 @@ auto Architecture::fromJSON(const nlohmann::json& json) -> Architecture {
   if (arch.storageZones.empty()) {
     throw std::invalid_argument(
         "The architecture requires at least one storage array.");
-  }
-  if (arch.storageZones.size() > 1) {
-    std::unordered_set<std::pair<size_t, size_t>> positions;
-    for (const auto& slm : arch.storageZones) {
-      for (size_t r = 0; r < slm->nRows; ++r) {
-        for (size_t c = 0; c < slm->nCols; ++c) {
-          const auto position = arch.exactSLMLocation(*slm, r, c);
-          if (!positions.insert(position).second) {
-            throw std::invalid_argument("Storage arrays share site (" +
-                                        std::to_string(position.first) + ", " +
-                                        std::to_string(position.second) + ").");
-          }
-        }
-      }
-    }
   }
   // check if the entanglement zones exist and are valid, otherwise throw an
   // error
@@ -479,8 +457,7 @@ auto Architecture::fromJSON(const nlohmann::json& json) -> Architecture {
   } else {
     throw std::invalid_argument("AOD is missed in architecture spec");
   }
-  // preprocess the created architecture, i.e., calculate the nearest sites for
-  // entanglement and storage zones
+  arch.validateGeometry();
   arch.preprocessing();
   return arch;
 }
@@ -668,6 +645,67 @@ auto Architecture::exactSLMLocation(const SLM& slm, const std::size_t r,
   assert(isValidSLMPosition(slm, r, c));
   return {(slm.siteSeparation.first * c) + slm.location.first,
           (slm.siteSeparation.second * r) + slm.location.second};
+}
+
+void Architecture::validateGeometry() const {
+  using Position = std::pair<size_t, size_t>;
+  const bool cz = !nativeGates || nativeGates->cz;
+  const auto ranges = std::views::iota(size_t{0}, rydbergRangeMinX.size());
+  const auto contains = [&](size_t i, const Position& p) {
+    return rydbergRangeMinX[i] <= p.first && p.first <= rydbergRangeMaxX[i] &&
+           rydbergRangeMinY[i] <= p.second && p.second <= rydbergRangeMaxY[i];
+  };
+  std::unordered_set<Position> positions;
+  const auto insert = [&](const Position& p) {
+    if (!positions.insert(p).second) {
+      throw std::invalid_argument("SLM arrays share site (" +
+                                  std::to_string(p.first) + ", " +
+                                  std::to_string(p.second) + ").");
+    }
+  };
+  for (const auto& zone : entanglementZones) {
+    const auto& [left, right] = *zone;
+    if (left.nRows != right.nRows || left.nCols != right.nCols) {
+      throw std::invalid_argument(
+          "Paired arrays must have matching row and column counts.");
+    }
+    for (const auto& [slm, row, col] : left.sites()) {
+      const auto a = exactSLMLocation(slm, row, col);
+      const auto b = exactSLMLocation(right, row, col);
+      insert(a);
+      insert(b);
+      if (cz && std::ranges::none_of(ranges, [&](size_t i) {
+            return contains(i, a) && contains(i, b);
+          })) {
+        throw std::invalid_argument("Paired traps must share a CZ zone.");
+      }
+    }
+  }
+  // Check the last grid line at or before the upper bound. This avoids
+  // enumerating a large storage array and permits zones between grid lines.
+  const auto intersects = [](size_t origin, size_t pitch, size_t count,
+                             size_t low, size_t high) {
+    return high >= origin &&
+           origin + std::min(count - 1, (high - origin) / pitch) * pitch >= low;
+  };
+  for (const auto& storage : storageZones) {
+    const auto& [x, y] = storage->location;
+    const auto& [dx, dy] = storage->siteSeparation;
+    if (cz && std::ranges::any_of(ranges, [&](size_t i) {
+          return intersects(x, dx, storage->nCols, rydbergRangeMinX[i],
+                            rydbergRangeMaxX[i]) &&
+                 intersects(y, dy, storage->nRows, rydbergRangeMinY[i],
+                            rydbergRangeMaxY[i]);
+        })) {
+      throw std::invalid_argument("Storage traps must lie outside CZ zones.");
+    }
+    // CZ coverage already separates a single storage grid from all pairs.
+    if (storageZones.size() > 1 || !cz) {
+      for (const auto& [slm, row, col] : storage->sites()) {
+        insert(exactSLMLocation(slm, row, col));
+      }
+    }
+  }
 }
 
 auto Architecture::preprocessing() -> void {

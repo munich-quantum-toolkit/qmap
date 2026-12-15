@@ -71,10 +71,14 @@ same row direction on every array. After a CZ gate, atoms can return to a free
 trap on another array. Earlier versions could skip traps or emit moves that
 split or cross AOD lines. Recompile circuits that use multiple storage arrays.
 
-The architecture loader now requires distinct physical coordinates for storage
-traps and positive integer row counts, column counts, and site spacings for each
-SLM. Adjust any architecture files that violate these requirements. If you
-enable windowing in the routing-aware placer, use a finite, positive
+Use nonnegative integer coordinates for array origins and Rydberg ranges. Give
+every trap a distinct position. Use positive integer row counts, column counts,
+and site spacings. Match the dimensions of each pair of entanglement arrays. If
+the architecture supports CZ, put both traps at each matching index in a common
+Rydberg range. Keep storage traps outside these ranges, including their
+boundaries.
+
+If you enable windowing in the routing-aware placer, use a finite, positive
 `window_ratio`.
 
 When a preferred storage column is full, the routing-aware placer uses the

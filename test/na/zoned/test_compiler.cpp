@@ -510,7 +510,7 @@ constexpr std::string_view architectureSpecification792 = R"({
       "rydberg_range": [
           [
               [0, 17],
-              [290, 33]
+              [320, 33]
           ]
       ]
   })";

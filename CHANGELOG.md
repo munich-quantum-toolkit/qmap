@@ -36,6 +36,9 @@ releases may include breaking changes.
 
 ### Fixed
 
+- 🐛 Reject overlapping traps, mismatched array pairs, and Rydberg ranges that
+  miss a CZ pair or cover storage traps in zoned architectures ([#1282])
+  ([**@denialhaag**], [**@burgholzer**])
 - 🐛 Fill storage arrays in order during automatic placement in both zoned
   compilers. After a CZ gate, atoms can return to another array when the nearest
   storage array is full ([#1269]) ([**@denialhaag**], [**@burgholzer**])
