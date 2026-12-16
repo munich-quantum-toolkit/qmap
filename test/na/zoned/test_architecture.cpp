@@ -125,7 +125,7 @@ TEST(ArchitectureTest, NearestSitesAcrossArrays) {
             arch.nearestEntanglementSite(b, 0, 0, a, 0, 1));
 }
 TEST_F(TwoZoneArchitectureTest, FailedExportPreservesMachineFile) {
-  const auto path = arch.name + ".na-architecture.json";
+  const auto path = arch.name + ".json";
   const auto original = arch.toString();
   ASSERT_NO_THROW(arch.toFile(path));
   const auto id = arch.storageZones.front()->id;

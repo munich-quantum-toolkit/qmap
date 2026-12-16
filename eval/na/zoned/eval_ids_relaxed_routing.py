@@ -616,9 +616,9 @@ def main() -> None:
     # set working directory to script location
     os.chdir(pathlib.Path(pathlib.Path(__file__).resolve()).parent)
     print("\033[32m[INFO]\033[0m Reading in architecture...")
-    with pathlib.Path("square.na-architecture.json").open(encoding="utf-8") as f:
+    with pathlib.Path("square.json").open(encoding="utf-8") as f:
         arch_dict = json.load(f)
-    arch = ZonedNeutralAtomArchitecture.from_file("square.na-architecture.json")
+    arch = ZonedNeutralAtomArchitecture.from_file("square.json")
     print("\033[32m[INFO]\033[0m Done")
     astar_compiler = RoutingAwareCompiler(
         arch,
@@ -687,7 +687,7 @@ def main() -> None:
         "\033[32m[INFO]\033[0m      in the `out` directory separated for each compiler and\n"
         "\033[32m[INFO]\033[0m      setting, and\n"
         "\033[32m[INFO]\033[0m    - the MQT NAViz architecture is\n"
-        "\033[32m[INFO]\033[0m      located in `square.na-architecture.json`\n"
+        "\033[32m[INFO]\033[0m      located in `square.json`\n"
         "\033[32m[INFO]\033[0m \n"
         "\033[32m[INFO]\033[0m The generated `.naviz` files can be animated with the\n"
         "\033[32m[INFO]\033[0m MQT NAViz tool."

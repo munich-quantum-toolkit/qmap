@@ -216,8 +216,9 @@ _ = mapper.schedule(verbose=False, create_animation_csv=True, shuttling_speed_fa
 mapper.save_animation_files("ghz8_hyrona_animation")
 ```
 
-This creates `.na-architecture.json` and `.naviz` files which can then be
-imported into MQT NAViz for visualization.
+Open `ghz8_hyrona_animation.json` and `ghz8_hyrona_animation.naviz` in MQT NAViz
+to play the animation. Choose a base name different from the hybrid input file
+to avoid overwriting it.
 
 ![Animation](images/hybrid_shuttling.gif)
 

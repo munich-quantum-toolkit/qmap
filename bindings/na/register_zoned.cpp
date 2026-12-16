@@ -125,9 +125,9 @@ void registerZoned(const nb::module_& m) {
       m, "ZonedNeutralAtomArchitecture",
       "Class representing a zoned neutral atom architecture.");
 
-  architecture.def_static(
-      "from_file", &na::zoned::Architecture::fromFile, "filename"_a,
-      R"pb(Create an architecture from a `.na-architecture.json` file.
+  architecture.def_static("from_file", &na::zoned::Architecture::fromFile,
+                          "filename"_a,
+                          R"pb(Create an architecture from a `.json` file.
 
 Args:
     filename: Path to the JSON machine file.
@@ -151,9 +151,8 @@ Returns:
 Raises:
     ValueError: If the machine cannot be represented.)pb");
 
-  architecture.def(
-      "to_file", &na::zoned::Architecture::toFile, "filename"_a,
-      R"pb(Write the architecture to a `.na-architecture.json` file.
+  architecture.def("to_file", &na::zoned::Architecture::toFile, "filename"_a,
+                   R"pb(Write the architecture to a `.json` file.
 
 Args:
     filename: Path to the JSON machine file.

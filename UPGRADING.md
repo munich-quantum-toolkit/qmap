@@ -12,8 +12,9 @@ ABI.
 
 ### Hybrid neutral-atom mapping
 
-The hybrid mapper now exports a `.na-architecture.json` file for MQT NAViz
-playback. Its input format stays the same.
+The hybrid mapper now exports a `.json` architecture for MQT NAViz playback. Its
+input format stays the same. Use a different base name for the animation to
+avoid overwriting the input JSON file.
 
 Each call to `map` starts from the initial atom placement. Use
 `HybridSynthesisMapper.append_with_mapping` to continue routing from the current
@@ -30,11 +31,11 @@ returns `unknown`. An interrupted search cannot certify optimality.
 
 ### Zoned neutral-atom compilation
 
-The zoned compilers and MQT NAViz now use a single versioned
-`.na-architecture.json` file. Previous architecture and machine files are
-incompatible. Load a version 1 file with
-`ZonedNeutralAtomArchitecture.from_file` in Python or `Architecture::fromFile`
-in C++. Open that file with the compiled `.naviz` program in MQT NAViz.
+The zoned compilers and MQT NAViz now use a single versioned `.json` file.
+Previous architecture and machine files are incompatible. Load a version 1 file
+with `ZonedNeutralAtomArchitecture.from_file` in Python or
+`Architecture::fromFile` in C++. Open that file with the compiled `.naviz`
+program in MQT NAViz.
 
 Both zoned compilers now reject unsupported input gates before scheduling when
 the architecture declares its native gates. To enable this check, add

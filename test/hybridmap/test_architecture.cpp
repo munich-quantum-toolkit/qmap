@@ -66,7 +66,7 @@ TEST(NeutralAtomArchitectureMethods, AnimationAPIsProduceContent) {
 
   // Save to temp files
   const std::filesystem::path tmpMachine =
-      std::filesystem::temp_directory_path() / "hybrid.na-architecture.json";
+      std::filesystem::temp_directory_path() / "hybrid.json";
   arch.saveAnimationMachine(tmpMachine.string(), 1.0);
   // Verify files exist and are non-empty
   ASSERT_TRUE(std::filesystem::exists(tmpMachine));

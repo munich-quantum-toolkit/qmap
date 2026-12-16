@@ -36,8 +36,8 @@ repos:
     hooks:
       - id: check-jsonschema
         name: Check neutral-atom architectures
-        files: '\.na-architecture\.json$'
-        args: [--schemafile, json/na/na-architecture.schema.json]
+        files: '^(test/na/zoned/architectures|eval/na/zoned)/[^/]+\.json$'
+        args: [--schemafile, json/na/architecture.schema.json]
         priority: 0
       - id: check-codecov
         priority: 0

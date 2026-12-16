@@ -18,7 +18,7 @@ class ZonedNeutralAtomArchitecture:
 
     @staticmethod
     def from_file(filename: str) -> ZonedNeutralAtomArchitecture:
-        """Create an architecture from a `.na-architecture.json` file.
+        """Create an architecture from a `.json` file.
 
         Args:
             filename: Path to the JSON machine file.
@@ -45,7 +45,7 @@ class ZonedNeutralAtomArchitecture:
         """
 
     def to_file(self, filename: str) -> None:
-        """Write the architecture to a `.na-architecture.json` file.
+        """Write the architecture to a `.json` file.
 
         Args:
             filename: Path to the JSON machine file.

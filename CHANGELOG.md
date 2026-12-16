@@ -22,8 +22,8 @@ releases may include breaking changes.
 
 ### Changed
 
-- 💥 Use one `.na-architecture.json` file for zoned compilation and MQT NAViz
-  playback ([#1283], [#1286]) ([**@denialhaag**], [**@burgholzer**])
+- 💥 Use one JSON architecture file for zoned compilation and MQT NAViz playback
+  ([#1283], [#1286]) ([**@denialhaag**], [**@burgholzer**])
 - 🐛 Require distinct trap positions, matching dimensions for paired arrays, and
   valid CZ zone coverage when loading a zoned architecture ([#1282])
   ([**@denialhaag**], [**@burgholzer**])

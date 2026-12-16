@@ -133,12 +133,12 @@ not involved in a cz-gate are stored.
 
 Both compilers take a
 {py:class}`~mqt.qmap.na.zoned.ZonedNeutralAtomArchitecture`. MQT QMAP and MQT
-NAViz read the same `.na-architecture.json` file. Use
+NAViz read the same JSON architecture file. Use
 {py:meth}`~mqt.qmap.na.zoned.ZonedNeutralAtomArchitecture.from_file` to load a
 file or {py:meth}`~mqt.qmap.na.zoned.ZonedNeutralAtomArchitecture.from_string`
 to load JSON text. The
-{download}`JSON Schema <../json/na/na-architecture.schema.json>` describes the
-file format.
+{download}`JSON Schema <../json/na/architecture.schema.json>` describes the file
+format.
 
 ```{code-cell} ipython3
 from mqt.qmap.na.zoned import ZonedNeutralAtomArchitecture
@@ -250,7 +250,7 @@ new starting positions.
 from pathlib import Path
 from mqt.core.ir import QuantumComputation
 
-path = Path("../test/na/zoned/architectures/four_atoms.na-architecture.json")
+path = Path("../test/na/zoned/architectures/four_atoms.json")
 machine = ZonedNeutralAtomArchitecture.from_file(str(path))
 circuit = QuantumComputation(4)
 for partner in (1, 2, 3):

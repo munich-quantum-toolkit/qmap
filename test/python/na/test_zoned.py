@@ -28,15 +28,15 @@ architectures = Path(__file__).resolve().parents[2] / "na" / "zoned" / "architec
 def compiler() -> RoutingAwareCompiler:
     """Create a compiler without a native gate declaration."""
     architecture = ZonedNeutralAtomArchitecture.from_string(
-        (architectures / "two_storage_arrays.na-architecture.json").read_text(encoding="utf-8")
+        (architectures / "two_storage_arrays.json").read_text(encoding="utf-8")
     )
     return RoutingAwareCompiler(architecture, window_min_width=4, window_ratio=1.5, deepening_factor=0.6)
 
 
 def test_machine_bindings(tmp_path: Path) -> None:
     """Pass both factory results to the compiler and read its Python return values."""
-    source = ZonedNeutralAtomArchitecture.from_file(str(architectures / "native_gates.na-architecture.json"))
-    path = tmp_path / "example.na-architecture.json"
+    source = ZonedNeutralAtomArchitecture.from_file(str(architectures / "native_gates.json"))
+    path = tmp_path / "example.json"
     source.to_file(str(path))
     circuit = load(QuantumCircuit(1))
     for arch in (
@@ -48,13 +48,13 @@ def test_machine_bindings(tmp_path: Path) -> None:
         assert "totalTime" in compiler.stats()
 
     with pytest.raises(ValueError, match="Cannot open machine file"):
-        ZonedNeutralAtomArchitecture.from_file(str(tmp_path / "missing.na-architecture.json"))
+        ZonedNeutralAtomArchitecture.from_file(str(tmp_path / "missing.json"))
 
 
 @pytest.fixture
 def native_compiler() -> RoutingAwareCompiler:
     """Create a compiler with a native gate declaration."""
-    architecture_path = architectures / "native_gates.na-architecture.json"
+    architecture_path = architectures / "native_gates.json"
     architecture = ZonedNeutralAtomArchitecture.from_file(str(architecture_path))
     return RoutingAwareCompiler(architecture)
 
@@ -108,7 +108,7 @@ def test_wrapped_global_ry(compiler: RoutingAwareCompiler) -> None:
 @pytest.mark.parametrize("compiler_type", [RoutingAgnosticCompiler, RoutingAwareCompiler])
 def test_supplied_initial_placement(compiler_type: type[RoutingAgnosticCompiler | RoutingAwareCompiler]) -> None:
     """The binding keeps the architecture alive and forwards site triples in qubit order."""
-    path = architectures / "two_storage_arrays.na-architecture.json"
+    path = architectures / "two_storage_arrays.json"
     compiler = compiler_type.from_json_string(ZonedNeutralAtomArchitecture.from_file(str(path)), "{}")
     qc = load(QuantumCircuit(2))
     automatic = compiler.compile(qc, initial_placement=None)
