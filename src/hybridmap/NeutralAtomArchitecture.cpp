@@ -29,6 +29,7 @@
 #include <fstream>
 #include <map>
 #include <nlohmann/json.hpp>
+#include <nlohmann/json_fwd.hpp>
 #include <numbers> // added
 #include <ranges>
 #include <set>
@@ -282,32 +283,40 @@ std::string NeutralAtomArchitecture::getAnimationMachine(
       getShuttlingTime(NAOpType::AodActivate) / shuttlingSpeedFactor;
   const auto store =
       getShuttlingTime(NAOpType::AodDeactivate) / shuttlingSpeedFactor;
+  const auto interaction = getInteractionRadius() * spacing;
   const nlohmann::json zone = {
       {"id", "hybrid"},
       {"from", {-spacing, -spacing}},
-      {"to", {(getNcolumns() + 1) * spacing, (getNrows() + 1) * spacing}}};
+      {"to", {(getNcolumns() + 1) * spacing, (getNrows() + 1) * spacing}},
+  };
   nlohmann::json machine = {
       {"version", 1},
       {"name", "Hybrid_" + name},
       {"movement", {{"max_speed", speed}}},
-      {"time",
-       {{"load", load},
-        {"store", store},
-        {"rz", getGateTime("x")},
-        {"ry", getGateTime("x")},
-        {"cz", getGateTime("cz")},
-        {"unit", "us"}}},
-      {"distance",
-       {{"interaction", getInteractionRadius() * spacing}, {"unit", "um"}}},
+      {
+          "time",
+          {
+              {"load", load},
+              {"store", store},
+              {"rz", getGateTime("x")},
+              {"ry", getGateTime("x")},
+              {"cz", getGateTime("cz")},
+              {"unit", "us"},
+          },
+      },
+      {"distance", {{"interaction", interaction}, {"unit", "um"}}},
       {"zones", {zone}},
-      {"traps", nlohmann::json::array()}};
+      {"traps", nlohmann::json::array()},
+  };
   for (size_t col = 0; col < getNcolumns(); ++col) {
     for (size_t row = 0; row < getNrows(); ++row) {
       const auto index = col + (row * getNcolumns());
-      machine["traps"].push_back({{"id", "trap" + std::to_string(index)},
-                                  {"position",
-                                   {static_cast<qc::fp>(col) * spacing,
-                                    static_cast<qc::fp>(row) * spacing}}});
+      const auto x = static_cast<qc::fp>(col) * spacing;
+      const auto y = static_cast<qc::fp>(row) * spacing;
+      machine["traps"].push_back({
+          {"id", "trap" + std::to_string(index)},
+          {"position", {x, y}},
+      });
     }
   }
   return machine.dump(2) + "\n";
