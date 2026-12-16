@@ -44,15 +44,15 @@ TYPED_TEST(InitialPlacementTest, FillsBothStorageArrays) {
     SCOPED_TRACE(::testing::Message() << "reverseRows = " << reverseRows);
     auto spec = nlohmann::json::parse(std::ifstream(TEST_TWO_STORAGE_ARRAYS));
     // Offset the second storage grid and leave room for two parallel CZ gates.
-    spec["storage_zones"][0]["slms"][1]["location"][0] = 12;
-    for (auto& slm : spec["entanglement_zones"][0]["slms"]) {
-      slm["r"] = 2;
+    spec["storage"][1]["origin"][0] = 12;
+    for (auto& slm : spec["array_pairs"][0]["arrays"]) {
+      slm["rows"] = 2;
     }
-    spec["rydberg_range"][0][1][1] = 38;
+    spec["zones"][0]["to"][1] = 38;
     if (!reverseRows) {
       // Move both storage arrays below the entanglement zone.
-      spec["storage_zones"][0]["slms"][0]["location"][1] = 50;
-      spec["storage_zones"][0]["slms"][1]["location"][1] = 46;
+      spec["storage"][0]["origin"][1] = 50;
+      spec["storage"][1]["origin"][1] = 46;
     }
     const auto architecture = Architecture::fromJSON(spec);
     TypeParam compiler(architecture);
@@ -91,7 +91,7 @@ TYPED_TEST(InitialPlacementTest, FillsBothStorageArrays) {
 }
 
 TYPED_TEST(InitialPlacementTest, ReturnsAtomsWhenNearestArrayIsFull) {
-  const auto arch = Architecture::fromJSONFile(TEST_TWO_STORAGE_ARRAYS);
+  const auto arch = Architecture::fromFile(TEST_TWO_STORAGE_ARRAYS);
   // Only the second array has vacancies after the first CZ. The next CZ
   // pairs an atom on that array with one on the first array.
   qc::QuantumComputation circuit(12);
@@ -129,11 +129,11 @@ TYPED_TEST(InitialPlacementTest, ReturnsAtomsWhenNearestArrayIsFull) {
 
 TYPED_TEST(InitialPlacementTest, ChangesPartnerWithThreeStorageTraps) {
   auto spec = nlohmann::json::parse(std::ifstream(TEST_TWO_STORAGE_ARRAYS));
-  auto& storage = spec["storage_zones"][0]["slms"];
+  auto& storage = spec["storage"];
   storage.erase(1);
-  storage[0].update({{"r", 1}, {"c", 3}});
-  for (auto& slm : spec["entanglement_zones"][0]["slms"]) {
-    slm["c"] = 1;
+  storage[0].update({{"rows", 1}, {"columns", 3}});
+  for (auto& slm : spec["array_pairs"][0]["arrays"]) {
+    slm["columns"] = 1;
   }
   const auto arch = Architecture::fromJSON(spec);
   const std::set<Location> storageTraps{{2, 8}, {5, 8}, {8, 8}};
@@ -199,19 +199,22 @@ TYPED_TEST(InitialPlacementTest, ChangesPartnerWithThreeStorageTraps) {
 TYPED_TEST(InitialPlacementTest, ParallelGatesAcrossZones) {
   // Both gates prefer the left pair. The other pair is 255 columns away.
   auto spec = nlohmann::json::parse(std::ifstream(TEST_TWO_STORAGE_ARRAYS));
-  auto& storage = spec["storage_zones"][0]["slms"];
+  auto& storage = spec["storage"];
   storage.erase(1);
-  storage[0]["c"] = 257;
-  auto& zones = spec["entanglement_zones"];
-  for (auto& slm : zones[0]["slms"]) {
-    slm["c"] = 1;
+  storage[0]["columns"] = 257;
+  auto& zones = spec["array_pairs"];
+  for (auto& slm : zones[0]["arrays"]) {
+    slm["columns"] = 1;
   }
   zones.push_back(zones.front());
-  zones[1]["zone_id"] = 8;
-  zones[1]["slms"][0].update({{"id", 4}, {"location", {768, 28}}});
-  zones[1]["slms"][1].update({{"id", 5}, {"location", {770, 28}}});
-  spec["rydberg_range"][0] = {{2, 25}, {6, 27}};
-  spec["rydberg_range"].push_back({{766, 27}, {772, 29}});
+  zones[1]["id"] = 8;
+  zones[1]["arrays"][0].update({{"id", 4}, {"origin", {768, 28}}});
+  zones[1]["arrays"][1].update({{"id", 5}, {"origin", {770, 28}}});
+  spec["zones"][0].update({{"from", {2, 25}}, {"to", {6, 27}}});
+  spec["zones"].push_back({{"id", "zone_cz1"},
+                           {"role", "cz"},
+                           {"from", {766, 27}},
+                           {"to", {772, 29}}});
   const auto arch = Architecture::fromJSON(spec);
   typename TypeParam::Config config;
   if constexpr (std::is_same_v<TypeParam, RoutingAwareCompiler>) {
@@ -251,7 +254,7 @@ TYPED_TEST(InitialPlacementTest, ParallelGatesAcrossZones) {
 
 TEST(InitialStoragePlacementTest, InvalidFillings) {
   auto spec = nlohmann::json::parse(std::ifstream(TEST_TWO_STORAGE_ARRAYS));
-  auto& secondArray = spec["storage_zones"][0]["slms"][1];
+  auto& secondArray = spec["storage"][1];
   secondArray["id"] = 17;
   const auto arch = Architecture::fromJSON(spec);
   RoutingAwareCompiler compiler(arch);
@@ -281,7 +284,7 @@ TEST(InitialStoragePlacementTest, InvalidFillings) {
 }
 
 TEST(InitialStoragePlacementTest, OnlyReferencedIDsMustBeUnique) {
-  auto arch = Architecture::fromJSONFile(TEST_TWO_STORAGE_ARRAYS);
+  auto arch = Architecture::fromFile(TEST_TWO_STORAGE_ARRAYS);
   RoutingAwareCompiler compiler(arch);
   arch.entanglementZones.front()->front().id = 1;
   arch.storageZones.front()->id = 41;

@@ -27,52 +27,33 @@
 
 namespace na::zoned {
 constexpr std::string_view architectureJson = R"({
+  "version": 1,
   "name": "full_compute_store_architecture",
   "operation_duration": {"rydberg_gate": 0.36, "single_qubit_gate": 52, "atom_transfer": 15},
-  "operation_fidelity": {
-    "rydberg_gate": 0.995,
-    "single_qubit_gate": 0.9997,
-    "atom_transfer": 0.999
-  },
-  "qubit_spec": {"T": 1.5e6},
-  "storage_zones": [{
-    "slms": [{
-      "id": 0,
-      "site_separation": [3, 3],
-      "r": 20,
-      "c": 20,
-      "location": [0, 0]}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "entanglement_zones": [{
-    "zone_id": 0,
-    "slms": [
-      {
-        "id": 1,
-        "site_separation": [12, 10],
-        "r": 4,
-        "c": 4,
-        "location": [5, 70]
-      },
-      {
-        "id": 2,
-        "site_separation": [12, 10],
-        "r": 4,
-        "c": 4,
-        "location": [7, 70]
-      }],
-    "offset": [5, 70],
-    "dimension": [50, 40]
-  }],
-  "aods":[{"id": 0, "site_separation": 2, "r": 20, "c": 20}],
-  "rydberg_range": [[[0, 58], [65, 105]]]
+  "operation_fidelity": {"rydberg_gate": 0.995, "single_qubit_gate": 0.9997, "atom_transfer": 0.999},
+  "qubit_spec": {"T": 1500000.0},
+  "storage": [
+    {"id": 0, "origin": [0, 0], "rows": 20, "columns": 20, "spacing": [3, 3]}
+  ],
+  "array_pairs": [
+    {"id": 0, "arrays": [
+      {"id": 1, "origin": [5, 70], "rows": 4, "columns": 4, "spacing": [12, 10]},
+      {"id": 2, "origin": [7, 70], "rows": 4, "columns": 4, "spacing": [12, 10]}
+    ]}
+  ],
+  "zones": [
+    {"id": "zone_cz0", "role": "cz", "from": [0, 58], "to": [65, 105]}
+  ],
+  "aods": [{"id": 0, "rows": 20, "columns": 20, "spacing": 2}],
+  "movement": {"max_speed": 30},
+  "time": {"load": 1, "store": 1, "ry": 1, "rz": 1, "cz": 1, "unit": "us"},
+  "distance": {"interaction": 10, "unit": "um"}
 })";
 class TwoZoneArchitectureTest : public ::testing::Test {
 protected:
   Architecture arch;
   TwoZoneArchitectureTest()
-      : arch(Architecture::fromJSONString(architectureJson)) {}
+      : arch(Architecture::fromString(architectureJson)) {}
 };
 TEST_F(TwoZoneArchitectureTest, Load) {}
 TEST_F(TwoZoneArchitectureTest, Storage) {
@@ -128,14 +109,12 @@ TEST_F(TwoZoneArchitectureTest, NearestEntanglementSite) {
 }
 TEST(ArchitectureTest, NearestSitesAcrossArrays) {
   auto spec = nlohmann::json::parse(architectureJson);
-  spec["rydberg_range"][0][0][1] = 65;
-  auto& storage = spec["storage_zones"][0]["slms"];
-  storage[0].update({{"r", 1},
-                     {"c", 2},
-                     {"site_separation", {10, 3}},
-                     {"location", {0, 60}}});
+  spec["zones"][0]["from"][1] = 65;
+  auto& storage = spec["storage"];
+  storage[0].update(
+      {{"rows", 1}, {"columns", 2}, {"spacing", {10, 3}}, {"origin", {0, 60}}});
   storage.push_back(
-      R"({"id": 3, "r": 1, "c": 1, "site_separation": [3, 3], "location": [5, 59]})"_json);
+      R"({"id": 3, "rows": 1, "columns": 1, "spacing": [3, 3], "origin": [5, 59]})"_json);
   const auto arch = Architecture::fromJSON(spec);
   const auto& a = *arch.storageZones[0];
   const auto& b = *arch.storageZones[1];
@@ -146,22 +125,26 @@ TEST(ArchitectureTest, NearestSitesAcrossArrays) {
             arch.nearestEntanglementSite(b, 0, 0, a, 0, 1));
 }
 TEST_F(TwoZoneArchitectureTest, FailedExportPreservesMachineFile) {
-  const auto path = arch.name + ".namachine";
-  const auto original = arch.toNamachineString();
-  ASSERT_NO_THROW(arch.toNamachineFile(path));
+  const auto path = arch.name + ".json";
+  const auto original = arch.toString();
+  ASSERT_NO_THROW(arch.toFile(path));
   const auto id = arch.storageZones.front()->id;
   arch.storageZones.front()->id = arch.entanglementZones.front()->front().id;
-  EXPECT_THROW(arch.toNamachineFile(path), std::invalid_argument);
+  EXPECT_THROW(arch.toFile(path), std::invalid_argument);
   arch.storageZones.front()->id = id;
+  auto& pitch = arch.storageZones.front()->siteSeparation.first;
+  const auto originalPitch = std::exchange(pitch, 0);
+  EXPECT_THROW(arch.toFile(path), std::invalid_argument);
+  pitch = originalPitch;
   arch.playback.interaction = 1;
-  EXPECT_THROW(arch.toNamachineFile(path), std::invalid_argument);
+  EXPECT_THROW(arch.toFile(path), std::invalid_argument);
   arch.playback.interaction = 10;
   arch.playback.maxSpeed = 1e-20;
-  EXPECT_THROW(arch.toNamachineFile(path), std::invalid_argument);
+  EXPECT_THROW(arch.toFile(path), std::invalid_argument);
   arch.playback.maxSpeed = 30;
   arch.operationDurations->timeRydbergGate =
       std::numeric_limits<double>::infinity();
-  EXPECT_THROW(arch.toNamachineFile(path), std::invalid_argument);
+  EXPECT_THROW(arch.toFile(path), std::invalid_argument);
   std::ostringstream contents;
   contents << std::ifstream(path).rdbuf();
   EXPECT_EQ(contents.str(), original);
@@ -170,29 +153,27 @@ TEST_F(TwoZoneArchitectureTest, FailedExportPreservesMachineFile) {
 TEST_F(TwoZoneArchitectureTest, MachineFileErrors) {
   const auto path =
       (std::filesystem::path(TEST_FOUR_ATOMS_MACHINE) / "missing").string();
-  EXPECT_THAT([&] { return Architecture::fromNamachineFile(path); },
+  EXPECT_THAT([&] { return Architecture::fromFile(path); },
               ::testing::ThrowsMessage<std::invalid_argument>(
                   ::testing::HasSubstr(path)));
   EXPECT_THAT(
-      [&] { arch.toNamachineFile(path); },
+      [&] { arch.toFile(path); },
       ::testing::ThrowsMessage<std::runtime_error>(::testing::HasSubstr(path)));
 }
 TEST(ArchitectureTest, ExportEmptyArchitecture) {
-  EXPECT_THROW(std::ignore = Architecture{}.toNamachineString(),
-               std::runtime_error);
+  EXPECT_THROW(std::ignore = Architecture{}.toString(), std::runtime_error);
 }
-TEST(ArchitectureTest, ExportMultipleRangesForOneEntanglementZone) {
+TEST(ArchitectureTest, MultipleCZTargets) {
   auto spec = nlohmann::json::parse(architectureJson);
-  spec["rydberg_range"] = {{{0, 58}, {65, 85}}, {{0, 86}, {65, 105}}};
-  const auto machine = Architecture::fromJSON(spec).toNamachineString();
-  EXPECT_THAT(machine,
-              ::testing::HasSubstr("zone zone_cz1 {\n    role: cz\n    from: "
-                                   "(0, 86)\n    to: (65, 105)\n}"));
+  spec["zones"][0]["to"][1] = 85;
+  spec["zones"].push_back(
+      {{"id", "second"}, {"role", "cz"}, {"from", {0, 86}}, {"to", {65, 105}}});
+  const auto arch = Architecture::fromJSON(spec);
+  EXPECT_EQ(arch.toJSON()["zones"], spec["zones"]);
 }
 TEST_F(TwoZoneArchitectureTest, ImportCompilerSettings) {
   arch.operationDurations->timeRydbergGate = 1e-8;
-  const auto imported =
-      Architecture::fromNamachineString(arch.toNamachineString());
+  const auto imported = Architecture::fromString(arch.toString());
   ASSERT_TRUE(imported.operationDurations);
   EXPECT_EQ(imported.operationDurations->timeRydbergGate, 1e-8);
   EXPECT_EQ(imported.operationDurations->timeSingleQubitGate, 52);
@@ -206,14 +187,11 @@ TEST_F(TwoZoneArchitectureTest, ImportCompilerSettings) {
 }
 
 TEST(ArchitectureTest, ImportOrderedArraysAndZoneIds) {
-  auto original = Architecture::fromJSONFile(TEST_TWO_STORAGE_ARRAYS);
+  auto original = Architecture::fromFile(TEST_TWO_STORAGE_ARRAYS);
   original.playback.maxSpeed = 17.5;
   std::swap(original.storageZones[0], original.storageZones[1]);
-  const auto machine = original.toNamachineString();
-  EXPECT_THAT(machine,
-              ::testing::HasSubstr("zone zone_cz0 {\n    role: cz\n    from: "
-                                   "(1, 24)\n    to: (21, 28)\n}"));
-  const auto imported = Architecture::fromNamachineString(machine);
+  const auto machine = original.toString();
+  const auto imported = Architecture::fromString(machine);
   EXPECT_EQ(imported.playback.maxSpeed, 17.5);
   ASSERT_EQ(imported.storageZones.size(), 2);
   EXPECT_EQ(imported.storageZones[0]->id, original.storageZones[0]->id);
@@ -226,74 +204,58 @@ TEST(ArchitectureTest, ImportOrderedArraysAndZoneIds) {
   EXPECT_FALSE(imported.qubitT1);
 }
 
-TEST(ArchitectureTest, RejectUnsupportedNamachine) {
-  std::ostringstream machine;
-  machine << std::ifstream(TEST_FOUR_ATOMS_MACHINE).rdbuf();
-  ASSERT_TRUE(machine);
-  const auto rejects = [&](std::string_view from, std::string_view to,
-                           const char* message) {
-    auto edited = machine.str();
-    const auto pos = edited.find(from);
-    ASSERT_NE(pos, std::string::npos) << from;
-    edited.replace(pos, from.size(), to);
-    EXPECT_THAT([&] { return Architecture::fromNamachineString(edited); },
-                ::testing::ThrowsMessage<std::invalid_argument>(
-                    ::testing::HasSubstr(message)));
-  };
-  rejects("storage {", "trap legacy {", "Individual traps");
-  rejects("cz: true", "cz: false cz: true", "Duplicate machine property: cz");
-  rejects("array 2", "array 1", "Duplicate array ID");
-  rejects("columns: 1", "columns: 2", "matching row and column counts");
-  rejects("from: (6, 36)", "", "'from'");
-  rejects("to: (18, 44)", "to: (12, 44)", "share a CZ zone");
-  rejects("zone interaction_area", "zone atom0",
-          "reserved or duplicate CZ zone name");
-  rejects("role: cz", "role: storage", "requires CZ zones");
-  rejects("origin: (16, 8)", "origin: (16.5, 8)", "nonnegative integer");
-  rejects("origin: (14, 40)", "origin: (8, 40)", "share site");
-  rejects("from: (6, 36)", "from: (6, 8)", "Storage traps");
-  rejects("to: (18, 44)",
-          "to: (10, 44) } zone other { role: cz from: (12, 36) to: (18, 44)",
-          "share a CZ zone");
-  rejects("max_speed: 30", "max_speed: 0.00012345678901234567",
-          "playback range");
-  rejects("max_speed: 30", "max_speed: 18446744073709551615",
-          "Rounding 'max_speed' exceeds the MQT NAViz playback range");
-  rejects("cz: true", "local: {z,}", "after the comma");
-  rejects("unit: \"us\"", "unit: \"ns\"", "time in us");
-  rejects("unit: \"um\"", "unit: \"nm\"", "distances in um");
-  rejects("cz: true", "cnot: true", "Unsupported machine property: cnot");
-  rejects("interaction: 10.0", "interaction: 5.0", "interaction radius");
+TEST(ArchitectureTest, RejectInvalidMachine) {
+  const auto machine = nlohmann::json::parse(architectureJson);
+  for (const auto& patch : R"([
+    {"version":null}, {"version":2}, {"name":false}, {"name":null},
+    {"storage":null}, {"array_pairs":[]}, {"array_pairs":[{"arrays":[]}]},
+    {"zones":[]}, {"zones":null}, {"zones":[{"id":"a","role":"cz","from":[1,2],"to":[0,1]}]},
+    {"traps":[]}, {"native_gate":{}}, {"aods":{}}, {"movement":{"max_speed":0}},
+    {"movement":{"max_speed":1e-20}}, {"time":{"unit":"ns"}}, {"distance":{"unit":"nm"}},
+    {"distance":{"interaction":1}}, {"distance":{"interaction":false}},
+    {"qubit_spec":0}, {"qubit_spec":{"T":"bad"}}, {"qubit_spec":{"T":null}}
+  ])"_json) {
+    SCOPED_TRACE(patch.dump());
+    auto spec = machine;
+    spec.merge_patch(patch);
+    EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
+  }
+  for (const auto* id : {"atom0", "global", "bad name", ""}) {
+    auto spec = machine;
+    spec["zones"][0]["id"] = id;
+    EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
+  }
+  auto spec = machine;
+  spec["zones"][0]["role"] = "storage";
+  EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
+  spec = machine;
+  spec["zones"].push_back(machine["zones"][0]);
+  EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
+  spec = machine;
+  spec["storage"][0]["id"] = 1;
+  EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
+  EXPECT_THROW((void)Architecture::fromString("{"), std::invalid_argument);
+  auto duplicate = machine.dump();
+  duplicate.insert(1, R"("native_gates":{"cz":false,"cz":true},)");
+  EXPECT_THAT([&] { return Architecture::fromString(duplicate); },
+              ::testing::ThrowsMessage<std::invalid_argument>(
+                  ::testing::HasSubstr("Duplicate machine property: cz")));
 }
 
-TEST(ArchitectureTest, ExportInteractionRadius) {
+TEST(ArchitectureTest, InteractionRadius) {
   auto spec = nlohmann::json::parse(architectureJson);
-  auto& pair = spec["entanglement_zones"][0]["slms"];
+  auto& pair = spec["array_pairs"][0]["arrays"];
   // The maximum x and y offsets occur at different ends of their axes.
-  pair[1]["location"] = {7, 78};
-  pair[1]["site_separation"] = {14, 8};
-  auto arch = Architecture::fromJSON(spec);
-  EXPECT_THROW((void)arch.toNamachineString(), std::invalid_argument);
-  arch.playback.interaction = 12;
-  EXPECT_NO_THROW(
-      (void)Architecture::fromNamachineString(arch.toNamachineString()));
+  pair[1]["origin"] = {7, 78};
+  pair[1]["spacing"] = {14, 8};
+  EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
+  spec["distance"]["interaction"] = 12;
+  EXPECT_NO_THROW((void)Architecture::fromJSON(spec));
+  spec["distance"]["interaction"] = 10;
   spec["native_gates"] = {{"cz", false}};
-  EXPECT_NO_THROW((void)Architecture::fromJSON(spec).toNamachineString());
+  EXPECT_NO_THROW((void)Architecture::fromJSON(spec));
 }
 
-TEST(ArchitectureTest, InvalidName) {
-  nlohmann::json spec = R"({
-  "name": 42
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, MissingName) {
-  nlohmann::json spec = R"({
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
 TEST(ArchitectureTest, InvalidNativeGates) {
   for (const auto& spec :
        {R"([])"_json, R"({"global":false})"_json, R"({"local":[1]})"_json,
@@ -304,259 +266,101 @@ TEST(ArchitectureTest, InvalidNativeGates) {
                  std::invalid_argument);
   }
 }
-TEST(ArchitectureTest, InvalidDurations) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "operation_duration": 0
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, InvalidRydbergDuration) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "operation_duration": {"rydberg_gate": "0.36µs", "single_qubit_gate": 52, "atom_transfer": 15}
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, MissingRydbergDuration) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "operation_duration": {"single_qubit_gate": 52, "atom_transfer": 15}
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, InvalidTransferDuration) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "operation_duration": {"rydberg_gate": 0.36, "single_qubit_gate": 52, "atom_transfer": "15 us"}
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, MissingTransferDuration) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "operation_duration": {"rydberg_gate": 0.36, "single_qubit_gate": 52}
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, InvalidSingleQubitOperationDuration) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "operation_duration": {"rydberg_gate": 0.36, "single_qubit_gate": "52us", "atom_transfer": 15}
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, MissingSingleQubitOperationDuration) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "operation_duration": {"rydberg_gate": 0.36, "atom_transfer": 15}
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, InvalidFidelities) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "operation_duration": 0
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, InvalidRydbergFidelity) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "operation_fidelity": {
-    "rydberg_gate": "0.995",
-    "single_qubit_gate": 0.9997,
-    "atom_transfer": 0.999
+TEST(ArchitectureTest, InvalidCalibration) {
+  for (const auto* block : {"operation_duration", "operation_fidelity"}) {
+    auto spec = nlohmann::json::parse(architectureJson);
+    for (const auto* key :
+         {"rydberg_gate", "atom_transfer", "single_qubit_gate"}) {
+      auto invalid = spec;
+      invalid[block].erase(key);
+      EXPECT_THROW((void)Architecture::fromJSON(invalid),
+                   std::invalid_argument);
+      invalid[block][key] = "invalid";
+      EXPECT_THROW((void)Architecture::fromJSON(invalid),
+                   std::invalid_argument);
+    }
+    spec[block] = 0;
+    EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
   }
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, MissingRydbergFidelity) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "operation_fidelity": {
-    "single_qubit_gate": 0.9997,
-    "atom_transfer": 0.999
-  }
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, InvalidTransferFidelity) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "operation_fidelity": {
-    "rydberg_gate": 0.995,
-    "single_qubit_gate": 0.9997,
-    "atom_transfer": "0.999"
-  }
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, MissingTransferFidelity) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "operation_fidelity": {
-    "rydberg_gate": 0.995,
-    "single_qubit_gate": 0.9997
-  }
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, InvalidSingleQubitOperationFidelity) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "operation_fidelity": {
-    "rydberg_gate": 0.995,
-    "single_qubit_gate": "0.9997",
-    "atom_transfer": 0.999
-  }
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, MissingSingleQubitOperationFidelity) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "operation_fidelity": {
-    "rydberg_gate": 0.995,
-    "atom_transfer": 0.999
-  }
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, InvalidQubitSpec) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "qubit_spec": 1.5e6
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, InvalidT1) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "qubit_spec": {"T": "1.5e6"}
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, MissingT1) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "qubit_spec": {}
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, InvalidRydbergRange1) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "rydberg_range": []
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, InvalidRydbergRange2) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "rydberg_range": [[[2, 1]]]
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, MissingRydbergRange) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture"
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
 }
 TEST(ArchitectureTest, InvalidStorage) {
   auto spec = nlohmann::json::parse(architectureJson);
-  auto& slms = spec["storage_zones"][0]["slms"];
+  auto& slms = spec["storage"];
   for (const auto count : {-1, 0}) {
-    slms[0]["r"] = count;
+    slms[0]["rows"] = count;
     EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
                  std::invalid_argument);
   }
-  slms[0]["r"] = 2;
-  slms[0]["site_separation"][0] = 0;
+  slms[0]["rows"] = 2;
+  slms[0]["spacing"][0] = 0;
   EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
                std::invalid_argument);
-  slms[0]["site_separation"][0] = 3;
-  slms[0]["c"] = std::numeric_limits<size_t>::max();
+  slms[0]["spacing"][0] = 3;
+  slms[0]["columns"] = std::numeric_limits<size_t>::max();
   EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
   slms.clear();
   EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
                std::invalid_argument);
-  spec["storage_zones"] = R"([{}])"_json;
+  spec["storage"] = R"([{}])"_json;
   EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
                std::invalid_argument);
-  spec["storage_zones"] = nlohmann::json::array();
+  spec["storage"] = nlohmann::json::array();
   EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
                std::invalid_argument);
-  spec["storage_zones"] = nlohmann::json::object();
+  spec["storage"] = nlohmann::json::object();
   EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
                std::invalid_argument);
-  spec.erase("storage_zones");
+  spec.erase("storage");
   EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
                std::invalid_argument);
 }
 TEST(ArchitectureTest, SharedStorageCoordinates) {
   auto spec = nlohmann::json::parse(architectureJson);
-  auto& slms = spec["storage_zones"][0]["slms"];
+  auto& slms = spec["storage"];
   slms.push_back(
-      R"({"id": 3, "r": 2, "c": 2, "site_separation": [4, 2], "location": [53, 55]})"_json);
+      R"({"id": 3, "rows": 2, "columns": 2, "spacing": [4, 2], "origin": [53, 55]})"_json);
   // Only the last site of each array coincides.
   EXPECT_THAT([&] { (void)Architecture::fromJSON(spec); },
               ::testing::ThrowsMessage<std::invalid_argument>(
                   ::testing::HasSubstr("share site (57, 57)")));
   // The arrays may share columns if their sites have distinct y-coordinates.
-  slms[1]["location"][1] = 53;
+  slms[1]["origin"][1] = 53;
   EXPECT_NO_THROW(std::ignore = Architecture::fromJSON(spec));
 }
 TEST(ArchitectureTest, PairedTraps) {
   auto spec = nlohmann::json::parse(architectureJson);
-  auto& pair = spec["entanglement_zones"][0]["slms"];
-  for (const auto* dimension : {"r", "c"}) {
+  auto& pair = spec["array_pairs"][0]["arrays"];
+  for (const auto* dimension : {"rows", "columns"}) {
     pair[1][dimension] = 3;
     EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
     pair[1][dimension] = 4;
   }
-  pair[1]["location"] = pair[0]["location"];
+  pair[1]["origin"] = pair[0]["origin"];
   EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
 
   // Disabling CZ removes the coverage requirement, but traps must stay
   // distinct.
   spec["native_gates"] = {{"cz", false}};
-  pair[1]["location"] = {0, 0};
+  pair[1]["origin"] = {0, 0};
   EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
 }
 
 TEST(ArchitectureTest, CZZoneCoverage) {
   auto spec = nlohmann::json::parse(architectureJson);
-  auto& ranges = spec["rydberg_range"];
-  ranges.push_back({{1, 1}, {2, 2}}); // Between storage traps.
+  auto& ranges = spec["zones"];
+  ranges.push_back({{"id", "gap"},
+                    {"role", "cz"},
+                    {"from", {1, 1}},
+                    {"to", {2, 2}}}); // Between storage traps.
   EXPECT_NO_THROW((void)Architecture::fromJSON(spec));
-  ranges[0][0][1] = 57; // The last storage row lies on the boundary.
+  ranges[0]["from"][1] = 57; // The last storage row lies on the boundary.
   EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
-  ranges = {{{0, 58}, {5, 105}}};
+  ranges = {
+      {{"id", "left"}, {"role", "cz"}, {"from", {0, 58}}, {"to", {5, 105}}}};
   EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
   // Covering each trap separately cannot execute the first pair's CZ.
-  ranges.push_back({{6, 58}, {65, 105}});
+  ranges.push_back(
+      {{"id", "right"}, {"role", "cz"}, {"from", {6, 58}}, {"to", {65, 105}}});
   EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
   spec["native_gates"] = {{"cz", false}};
   EXPECT_NO_THROW((void)Architecture::fromJSON(spec));
@@ -564,7 +368,7 @@ TEST(ArchitectureTest, CZZoneCoverage) {
 
 TEST(ArchitectureTest, InvalidSLMId) {
   auto spec = nlohmann::json::parse(architectureJson);
-  auto& slm = spec["storage_zones"][0]["slms"][0];
+  auto& slm = spec["storage"][0];
   for (const auto& id : R"(["one", -1, 7.5])"_json) {
     slm["id"] = id;
     EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
@@ -574,529 +378,92 @@ TEST(ArchitectureTest, InvalidSLMId) {
   EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
                std::invalid_argument);
 }
-TEST(ArchitectureTest, InvalidSLMSeparation) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "storage_zones": [{
-    "slms": [{
-      "id": 0,
-      "site_separation": 3,
-      "r": 20,
-      "c": 20,
-      "location": [0, 0]}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "rydberg_range": [[[0, 0], [2, 1]]]
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, MissingSLMSeparation) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "storage_zones": [{
-    "slms": [{
-      "id": 0,
-      "r": 20,
-      "c": 20,
-      "location": [0, 0]}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "rydberg_range": [[[0, 0], [2, 1]]]
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, InvalidSLMLocation) {
-  auto slm =
-      nlohmann::json::parse(architectureJson)["storage_zones"][0]["slms"][0];
-  for (const auto& value : R"([-1, 1.5])"_json) {
-    slm["location"][0] = value;
+TEST(ArchitectureTest, InvalidArrayProperties) {
+  const auto machine = nlohmann::json::parse(architectureJson);
+  for (const auto* group : {"storage", "aods"}) {
+    for (const auto* key : {"id", "spacing", "rows", "columns"}) {
+      auto spec = machine;
+      spec[group][0].erase(key);
+      EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
+      for (const auto& value : R"(["bad",-1,1.5])"_json) {
+        spec[group][0][key] = value;
+        EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
+      }
+    }
+  }
+  auto slm = machine["storage"][0];
+  slm.erase("origin");
+  EXPECT_THROW((void)SLM::fromJSON(slm), std::invalid_argument);
+  for (const auto& origin : R"([0,[-1,0],[1.5,0]])"_json) {
+    slm["origin"] = origin;
     EXPECT_THROW((void)SLM::fromJSON(slm), std::invalid_argument);
   }
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "storage_zones": [{
-    "slms": [{
-      "id": 0,
-      "site_separation": [3, 3],
-      "r": 20,
-      "c": 20,
-      "location": 0}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "rydberg_range": [[[0, 0], [2, 1]]]
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, MissingSLMLocation) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "storage_zones": [{
-    "slms": [{
-      "id": 0,
-      "site_separation": [3, 3],
-      "r": 20,
-      "c": 20}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "rydberg_range": [[[0, 0], [2, 1]]]
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, InvalidSLMRows) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "storage_zones": [{
-    "slms": [{
-      "id": 0,
-      "site_separation": [3, 3],
-      "r": "twenty",
-      "c": 20,
-      "location": [0, 0]}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "rydberg_range": [[[0, 0], [2, 1]]]
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, MissingSLMRows) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "storage_zones": [{
-    "slms": [{
-      "id": 0,
-      "site_separation": [3, 3],
-      "c": 20,
-      "location": [0, 0]}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "rydberg_range": [[[0, 0], [2, 1]]]
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, InvalidSLMColumns) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "storage_zones": [{
-    "slms": [{
-      "id": 0,
-      "site_separation": [3, 3],
-      "r": 20,
-      "c": "twenty",
-      "location": [0, 0]}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "rydberg_range": [[[0, 0], [2, 1]]]
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, MissingSLMColumns) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "storage_zones": [{
-    "slms": [{
-      "id": 0,
-      "site_separation": [3, 3],
-      "r": 20,
-      "location": [0, 0]}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "rydberg_range": [[[0, 0], [2, 1]]]
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
 }
 TEST(ArchitectureTest, SLMEqualityOperator) {
   const auto slm = SLM::fromJSON(R"({
   "id": 0,
-  "site_separation": [3, 3],
-  "r": 20,
-  "c": 20,
-  "location": [0, 0]
+  "spacing": [3, 3],
+  "rows": 20,
+  "columns": 20,
+  "origin": [0, 0]
 })"_json);
   // &other == this
   EXPECT_TRUE(slm == slm);
   const auto slmOther = SLM::fromJSON(R"({
   "id": 0,
-  "site_separation": [3, 3],
-  "r": 20,
-  "c": 20,
-  "location": [0, 0]
+  "spacing": [3, 3],
+  "rows": 20,
+  "columns": 20,
+  "origin": [0, 0]
 })"_json);
   // equal slm
   EXPECT_TRUE(slm == slmOther);
   const auto slmOtherLocation = SLM::fromJSON(R"({
   "id": 0,
-  "site_separation": [3, 3],
-  "r": 20,
-  "c": 20,
-  "location": [1, 0]
+  "spacing": [3, 3],
+  "rows": 20,
+  "columns": 20,
+  "origin": [1, 0]
 })"_json);
   // other.location != location
   EXPECT_FALSE(slm == slmOtherLocation);
   const auto slmOtherRows = SLM::fromJSON(R"({
   "id": 0,
-  "site_separation": [3, 3],
-  "r": 21,
-  "c": 20,
-  "location": [0, 0]
+  "spacing": [3, 3],
+  "rows": 21,
+  "columns": 20,
+  "origin": [0, 0]
 })"_json);
   // other.nRows != nRows || other.nCols != nCols
   EXPECT_FALSE(slm == slmOtherRows);
   const auto slmOtherSeparation = SLM::fromJSON(R"({
   "id": 0,
-  "site_separation": [4, 3],
-  "r": 20,
-  "c": 20,
-  "location": [0, 0]
+  "spacing": [4, 3],
+  "rows": 20,
+  "columns": 20,
+  "origin": [0, 0]
 })"_json);
   // other.siteSeparation != siteSeparation
   EXPECT_FALSE(slm == slmOtherSeparation);
   auto slmEntanglement = SLM::fromJSON(R"({
   "id": 0,
-  "site_separation": [4, 3],
-  "r": 20,
-  "c": 20,
-  "location": [0, 0]
+  "spacing": [4, 3],
+  "rows": 20,
+  "columns": 20,
+  "origin": [0, 0]
 })"_json);
   slmEntanglement.entanglementId_ = 0;
   // other.entanglementZone_ != entanglementZone_
   EXPECT_FALSE(slm == slmEntanglement);
   auto slmOtherEntanglement = SLM::fromJSON(R"({
   "id": 0,
-  "site_separation": [4, 3],
-  "r": 20,
-  "c": 20,
-  "location": [0, 0]
+  "spacing": [4, 3],
+  "rows": 20,
+  "columns": 20,
+  "origin": [0, 0]
 })"_json);
   slmEntanglement.entanglementId_ = 1;
   // other.entanglementZone_ != entanglementZone_
   EXPECT_FALSE(slm == slmOtherEntanglement);
-}
-TEST(ArchitectureTest, InvalidAODId) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "storage_zones": [{
-    "slms": [{
-      "id": 0,
-      "site_separation": [3, 3],
-      "r": 20,
-      "c": 20,
-      "location": [0, 0]}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "entanglement_zones": [{
-    "zone_id": 0,
-    "slms": [
-      {
-        "id": 1,
-        "site_separation": [12, 10],
-        "r": 4,
-        "c": 4,
-        "location": [5, 70]
-      },
-      {
-        "id": 2,
-        "site_separation": [12, 10],
-        "r": 4,
-        "c": 4,
-        "location": [7, 70]
-      }],
-    "offset": [5, 70],
-    "dimension": [50, 40]
-  }],
-  "aods":[{"id": "one", "site_separation": 2, "r": 20, "c": 20}],
-  "rydberg_range": [[[0, 0], [2, 1]]]
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, MissingAODId) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "storage_zones": [{
-    "slms": [{
-      "id": 0,
-      "site_separation": [3, 3],
-      "r": 20,
-      "c": 20,
-      "location": [0, 0]}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "entanglement_zones": [{
-    "zone_id": 0,
-    "slms": [
-      {
-        "id": 1,
-        "site_separation": [12, 10],
-        "r": 4,
-        "c": 4,
-        "location": [5, 70]
-      },
-      {
-        "id": 2,
-        "site_separation": [12, 10],
-        "r": 4,
-        "c": 4,
-        "location": [7, 70]
-      }],
-    "offset": [5, 70],
-    "dimension": [50, 40]
-  }],
-  "aods":[{"site_separation": 2, "r": 20, "c": 20}],
-  "rydberg_range": [[[0, 0], [2, 1]]]
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, InvalidAODSeparation) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "storage_zones": [{
-    "slms": [{
-      "id": 0,
-      "site_separation": [3, 3],
-      "r": 20,
-      "c": 20,
-      "location": [0, 0]}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "entanglement_zones": [{
-    "zone_id": 0,
-    "slms": [
-      {
-        "id": 1,
-        "site_separation": [12, 10],
-        "r": 4,
-        "c": 4,
-        "location": [5, 70]
-      },
-      {
-        "id": 2,
-        "site_separation": [12, 10],
-        "r": 4,
-        "c": 4,
-        "location": [7, 70]
-      }],
-    "offset": [5, 70],
-    "dimension": [50, 40]
-  }],
-  "aods":[{"id": 0, "site_separation": "2 um", "r": 20, "c": 20}],
-  "rydberg_range": [[[0, 0], [2, 1]]]
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, MissingAODSeparation) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "storage_zones": [{
-    "slms": [{
-      "id": 0,
-      "site_separation": [3, 3],
-      "r": 20,
-      "c": 20,
-      "location": [0, 0]}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "entanglement_zones": [{
-    "zone_id": 0,
-    "slms": [
-      {
-        "id": 1,
-        "site_separation": [12, 10],
-        "r": 4,
-        "c": 4,
-        "location": [5, 70]
-      },
-      {
-        "id": 2,
-        "site_separation": [12, 10],
-        "r": 4,
-        "c": 4,
-        "location": [7, 70]
-      }],
-    "offset": [5, 70],
-    "dimension": [50, 40]
-  }],
-  "aods":[{"id": 0, "r": 20, "c": 20}],
-  "rydberg_range": [[[0, 0], [2, 1]]]
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, InvalidAODRows) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "storage_zones": [{
-    "slms": [{
-      "id": 0,
-      "site_separation": [3, 3],
-      "r": 20,
-      "c": 20,
-      "location": [0, 0]}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "entanglement_zones": [{
-    "zone_id": 0,
-    "slms": [
-      {
-        "id": 1,
-        "site_separation": [12, 10],
-        "r": 4,
-        "c": 4,
-        "location": [5, 70]
-      },
-      {
-        "id": 2,
-        "site_separation": [12, 10],
-        "r": 4,
-        "c": 4,
-        "location": [7, 70]
-      }],
-    "offset": [5, 70],
-    "dimension": [50, 40]
-  }],
-  "aods":[{"id": 0, "site_separation": 2, "r": "twenty", "c": 20}],
-  "rydberg_range": [[[0, 0], [2, 1]]]
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, MissingAODRows) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "storage_zones": [{
-    "slms": [{
-      "id": 0,
-      "site_separation": [3, 3],
-      "r": 20,
-      "c": 20,
-      "location": [0, 0]}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "entanglement_zones": [{
-    "zone_id": 0,
-    "slms": [
-      {
-        "id": 1,
-        "site_separation": [12, 10],
-        "r": 4,
-        "c": 4,
-        "location": [5, 70]
-      },
-      {
-        "id": 2,
-        "site_separation": [12, 10],
-        "r": 4,
-        "c": 4,
-        "location": [7, 70]
-      }],
-    "offset": [5, 70],
-    "dimension": [50, 40]
-  }],
-  "aods":[{"id": 0, "site_separation": 2, "c": 20}],
-  "rydberg_range": [[[0, 0], [2, 1]]]
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, InvalidAODColumns) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "storage_zones": [{
-    "slms": [{
-      "id": 0,
-      "site_separation": [3, 3],
-      "r": 20,
-      "c": 20,
-      "location": [0, 0]}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "entanglement_zones": [{
-    "zone_id": 0,
-    "slms": [
-      {
-        "id": 1,
-        "site_separation": [12, 10],
-        "r": 4,
-        "c": 4,
-        "location": [5, 70]
-      },
-      {
-        "id": 2,
-        "site_separation": [12, 10],
-        "r": 4,
-        "c": 4,
-        "location": [7, 70]
-      }],
-    "offset": [5, 70],
-    "dimension": [50, 40]
-  }],
-  "aods":[{"id": 0, "site_separation": 2, "r": 20, "c": "twenty"}],
-  "rydberg_range": [[[0, 0], [2, 1]]]
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
-TEST(ArchitectureTest, MissingAODColumns) {
-  nlohmann::json spec = R"({
-  "name": "invalid_architecture",
-  "storage_zones": [{
-    "slms": [{
-      "id": 0,
-      "site_separation": [3, 3],
-      "r": 20,
-      "c": 20,
-      "location": [0, 0]}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "entanglement_zones": [{
-    "zone_id": 0,
-    "slms": [
-      {
-        "id": 1,
-        "site_separation": [12, 10],
-        "r": 4,
-        "c": 4,
-        "location": [5, 70]
-      },
-      {
-        "id": 2,
-        "site_separation": [12, 10],
-        "r": 4,
-        "c": 4,
-        "location": [7, 70]
-      }],
-    "offset": [5, 70],
-    "dimension": [50, 40]
-  }],
-  "aods":[{"id": 0, "site_separation": 2, "r": 20}],
-  "rydberg_range": [[[0, 0], [2, 1]]]
-})"_json;
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
 }
 } // namespace na::zoned

@@ -132,46 +132,44 @@ not involved in a cz-gate are stored.
 ```
 
 Both compilers take a
-{py:class}`~mqt.qmap.na.zoned.ZonedNeutralAtomArchitecture`. Load a JSON
-specification as shown below, or load an MQT NAViz machine with
-{py:meth}`~mqt.qmap.na.zoned.ZonedNeutralAtomArchitecture.from_namachine_file`
-or
-{py:meth}`~mqt.qmap.na.zoned.ZonedNeutralAtomArchitecture.from_namachine_string`.
+{py:class}`~mqt.qmap.na.zoned.ZonedNeutralAtomArchitecture`. MQT QMAP and MQT
+NAViz read the same JSON architecture file. Use
+{py:meth}`~mqt.qmap.na.zoned.ZonedNeutralAtomArchitecture.from_file` to load a
+file or {py:meth}`~mqt.qmap.na.zoned.ZonedNeutralAtomArchitecture.from_string`
+to load JSON text. The
+{download}`JSON Schema <../json/na/architecture.schema.json>` describes the file
+format.
 
 ```{code-cell} ipython3
 from mqt.qmap.na.zoned import ZonedNeutralAtomArchitecture
 
-arch = ZonedNeutralAtomArchitecture.from_json_string("""{
+arch = ZonedNeutralAtomArchitecture.from_string("""{
+  "version": 1,
   "name": "Architecture with one entanglement and one storage zone",
   "native_gates": {"global": ["ry"], "local": ["rz", "z"], "cz": true},
-  "operation_duration": {"rydberg_gate": 0.36, "single_qubit_gate": 52, "atom_transfer": 15},
-  "operation_fidelity": {"rydberg_gate": 0.995, "single_qubit_gate": 0.9997, "atom_transfer": 0.999},
-  "qubit_spec": {"T": 1.5e6},
-  "storage_zones": [{
-    "zone_id": 0,
-    "slms": [{"id": 0, "site_separation": [3, 3], "r": 20, "c": 100, "location": [0, 0]}],
-    "offset": [0, 0],
-    "dimension": [297, 57]
+  "storage": [
+    {"id": 0, "origin": [0, 0], "rows": 20, "columns": 100, "spacing": [3, 3]}
+  ],
+  "array_pairs": [{
+    "id": 0,
+    "arrays": [
+      {"id": 1, "origin": [35, 67], "rows": 7, "columns": 20, "spacing": [12, 10]},
+      {"id": 2, "origin": [37, 67], "rows": 7, "columns": 20, "spacing": [12, 10]}
+    ]
   }],
-  "entanglement_zones": [{
-    "zone_id": 0,
-    "slms": [
-      {"id": 1, "site_separation": [12, 10], "r": 7, "c": 20, "location": [35, 67]},
-      {"id": 2, "site_separation": [12, 10], "r": 7, "c": 20, "location": [37, 67]}
-    ],
-    "offset": [35, 67],
-    "dimension": [230, 60]
-  }],
-  "aods": [{"id": 0, "site_separation": 2, "r": 100, "c": 100}],
-  "rydberg_range": [[[30, 62], [270, 132]]]
+  "zones": [{"id": "zone_cz0", "role": "cz", "from": [30, 62], "to": [270, 132]}],
+  "aods": [{"id": 0, "spacing": 2, "rows": 100, "columns": 100}],
+  "movement": {"max_speed": 30},
+  "time": {"load": 1, "store": 1, "ry": 1, "rz": 1, "cz": 1, "unit": "us"},
+  "distance": {"interaction": 10, "unit": "um"}
 }""")
 ```
 
-Both compilers fill the storage arrays in the order given in `storage_zones` and
-`slms`. They place qubits in index order, from left to right in each row. If the
-first storage array starts at a smaller y-coordinate than the first entanglement
-array, placement starts at the last row of each array. Otherwise, it starts at
-row zero.
+Both compilers fill the arrays in `storage` in declaration order. They place
+qubits in index order, from left to right in each row. If the first storage
+array starts at a smaller y-coordinate than the first entanglement array,
+placement starts at the last row of each array. Otherwise, it starts at row
+zero.
 
 Omit `initial_placement` to use this filling order. If automatic placement needs
 more sites than storage provides, compilation raises `ValueError` with both
@@ -193,9 +191,9 @@ compiler = RoutingAwareCompiler(arch)
 # compiler = RoutingAgnosticCompiler(arch)
 ```
 
-The compiler returns a `.naviz` program. Export its matching machine with
-{py:meth}`~mqt.qmap.na.zoned.ZonedNeutralAtomArchitecture.to_namachine_file` and
-follow the
+The compiler returns a `.naviz` program. Open the same architecture file in MQT
+NAViz. If you loaded the architecture from a string, first save it with
+{py:meth}`~mqt.qmap.na.zoned.ZonedNeutralAtomArchitecture.to_file`. See the
 [MQT NAViz playback instructions](https://mqt.readthedocs.io/projects/naviz/stable/usage.html).
 
 ```{code-cell} ipython3
@@ -252,8 +250,8 @@ new starting positions.
 from pathlib import Path
 from mqt.core.ir import QuantumComputation
 
-path = Path("../test/na/zoned/architectures/four_atoms.namachine")
-machine = ZonedNeutralAtomArchitecture.from_namachine_file(str(path))
+path = Path("../test/na/zoned/architectures/four_atoms.json")
+machine = ZonedNeutralAtomArchitecture.from_file(str(path))
 circuit = QuantumComputation(4)
 for partner in (1, 2, 3):
     circuit.cz(0, partner)
@@ -264,14 +262,17 @@ _ = Path("four_atoms.naviz").write_text(program, encoding="utf-8")
 MQT QMAP reads rectangular storage arrays and pairs of equally sized arrays in
 declaration order. Array origins and spacings use nonnegative integer
 micrometers, with positive spacing on both axes. CZ instructions use the names
-of zones with `role: cz`. Both traps of each CZ pair must share a zone and lie
-within the interaction radius. MQT NAViz derives the `global` rotation zone from
-the array bounds.
+of zones with `"role": "cz"`. Both traps of each CZ pair must share a zone and
+lie within the interaction radius. MQT NAViz derives the `global` rotation zone
+from the array bounds.
 
-Arrays and AODs require IDs that are unique within each group. Array-pair IDs
-are optional and must be unique when supplied. MQT QMAP preserves native gates,
-AODs and calibration when declared. Omitting `native_gates` has the same meaning
-as in a JSON architecture. Playback times, speed and interaction distance are
-independent of calibration and must stay within the MQT NAViz playback range
-when stored as double-precision numbers. For older trap-only exports, re-export
-the original JSON architecture.
+Arrays and AODs require IDs that are unique within each group. Array pair IDs
+are optional and must be unique when supplied. Each pair in `array_pairs`
+contains two arrays. A CZ zone can cover several pairs.
+
+The `movement`, `time`, and `distance` fields specify playback speed, operation
+times and interaction radius. Use micrometers and microseconds. MQT QMAP also
+checks the interaction radius when CZ is enabled. The optional
+`operation_duration`, `operation_fidelity`, and `qubit_spec` fields describe
+hardware calibration independently of playback. MQT NAViz can also display
+individual traps. The zoned compilers require arrays.

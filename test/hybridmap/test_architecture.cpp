@@ -15,6 +15,8 @@
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+#include <nlohmann/json_fwd.hpp>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -53,17 +55,18 @@ TEST(NeutralAtomArchitectureMethods, AnimationAPIsProduceContent) {
   const auto arch =
       NeutralAtomArchitecture("architectures/rubidium_shuttling.json");
 
-  // getAnimationMachine should return a non-empty string with known sections
-  const auto machine = arch.getAnimationMachine(1.0);
-  EXPECT_FALSE(machine.empty());
-  EXPECT_NE(machine.find("movement"), std::string::npos);
-  EXPECT_NE(machine.find("time"), std::string::npos);
-  EXPECT_NE(machine.find("zone hybrid"), std::string::npos);
-  EXPECT_NE(machine.find("trap"), std::string::npos);
+  const auto machine = nlohmann::json::parse(arch.getAnimationMachine(1.0));
+  EXPECT_EQ(machine.at("version"), 1);
+  EXPECT_EQ(machine.at("zones").at(0).at("id"), "hybrid");
+  EXPECT_EQ(machine.at("traps").size(), arch.getNpositions());
+  EXPECT_EQ(machine.at("traps").at(0).at("position"), (nlohmann::json{0, 0}));
+  EXPECT_EQ(machine.at("time").at("unit"), "us");
+  EXPECT_EQ(machine.at("distance").at("interaction"),
+            arch.getInteractionRadius() * arch.getInterQubitDistance());
 
   // Save to temp files
   const std::filesystem::path tmpMachine =
-      std::filesystem::temp_directory_path() / "arch_anim_machine.csv";
+      std::filesystem::temp_directory_path() / "hybrid.json";
   arch.saveAnimationMachine(tmpMachine.string(), 1.0);
   // Verify files exist and are non-empty
   ASSERT_TRUE(std::filesystem::exists(tmpMachine));

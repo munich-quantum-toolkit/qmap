@@ -219,7 +219,7 @@ TEST_F(NeutralAtomMapperTest, Output) {
   EXPECT_GT(animationViz.size(), 0);
   const auto animationPath = tempDir / "test";
   mapper.saveAnimationFiles(animationPath.string());
-  const auto machinePath = animationPath.string() + ".namachine";
+  const auto machinePath = animationPath.string() + ".json";
   const auto vizPath = animationPath.string() + ".naviz";
   EXPECT_TRUE(std::filesystem::exists(machinePath));
   EXPECT_GT(std::filesystem::file_size(machinePath), 0);

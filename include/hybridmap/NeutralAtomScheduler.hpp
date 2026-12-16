@@ -127,7 +127,7 @@ public:
    * qubit.
    * @param verbose If true, prints progress and summary to stdout.
    * @param createAnimationCsv If true, records animation artifacts
-   * (.naviz/.namachine).
+   * (.naviz/.json).
    * @param shuttlingSpeedFactor Factor scaling AOD move/activation durations
    * (1.0 = unchanged).
    * @return SchedulerResults containing makespan, idle time, fidelity metrics,
@@ -140,7 +140,7 @@ public:
                             qc::fp shuttlingSpeedFactor = 1.0);
 
   /**
-   * @brief Retrieve machine/layout description (.namachine content).
+   * @brief Return the architecture as JSON for MQT NAViz playback.
    * @return Machine description string.
    * @note Populated only if schedule() ran with createAnimationCsv=true.
    */
@@ -155,7 +155,7 @@ public:
   [[nodiscard]] std::string getAnimationViz() const { return animation; }
 
   /**
-   * @brief Write animation artifacts (.naviz/.namachine) to disk.
+   * @brief Write animation artifacts (.naviz/.json) to disk.
    * @details Uses the stem of the provided filename to derive target paths for
    * each artifact.
    * @param filename Base filename (its extension is stripped before appending
@@ -170,7 +170,7 @@ public:
     const auto filenameWithoutExtension =
         filename.substr(0, filename.find_last_of('.'));
     const auto filenameViz = filenameWithoutExtension + ".naviz";
-    const auto filenameMachine = filenameWithoutExtension + ".namachine";
+    const auto filenameMachine = filenameWithoutExtension + ".json";
 
     // save animation
     auto file = std::ofstream(filenameViz);

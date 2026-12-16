@@ -24,6 +24,7 @@
 #include "qasm3/Importer.hpp"
 
 #include <cstddef>
+#include <fstream>
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 #include <limits>
@@ -72,22 +73,17 @@ TEST(ZonedCompilerTest, CompileImportedMachine) {
     }
     EXPECT_EQ(partner, 3);
   };
-  check(Architecture::fromJSONFile(TEST_FOUR_ATOMS_JSON), 0, "zone_cz0");
-  const auto machine = Architecture::fromNamachineFile(TEST_FOUR_ATOMS_MACHINE);
+  const auto machine = Architecture::fromFile(TEST_FOUR_ATOMS_MACHINE);
   EXPECT_FALSE(machine.entanglementZones.at(0)->front().entanglementId_);
   check(machine, 0, "interaction_area");
-  auto shifted = machine.toNamachineString();
-  const std::string origin = "origin: (16, 8)";
-  const auto pos = shifted.find(origin);
-  ASSERT_NE(pos, std::string::npos);
-  shifted.replace(pos, origin.size(), "origin: (20.0, 8.0)");
-  check(Architecture::fromNamachineString(shifted), 4, "interaction_area");
+  auto shifted = machine.toJSON();
+  shifted["storage"][0]["origin"][0] = 20;
+  check(Architecture::fromJSON(shifted), 4, "interaction_area");
 }
 
 class NativeGateTest : public ::testing::Test {
 protected:
-  Architecture arch =
-      Architecture::fromJSONFile(TEST_NATIVE_GATES_ARCHITECTURE);
+  Architecture arch = Architecture::fromFile(TEST_NATIVE_GATES_ARCHITECTURE);
   RoutingAgnosticCompiler compiler{arch};
 };
 
@@ -296,8 +292,7 @@ TEST_F(NativeGateTest, ControlledGates) {
                   ::testing::HasSubstr("cz with negative control")));
 
   arch.nativeGates->cz = false;
-  const auto imported =
-      Architecture::fromNamachineString(arch.toNamachineString());
+  const auto imported = Architecture::fromString(arch.toString());
   ASSERT_TRUE(imported.nativeGates);
   EXPECT_EQ(imported.nativeGates->global, arch.nativeGates->global);
   EXPECT_EQ(imported.nativeGates->local, arch.nativeGates->local);
@@ -305,26 +300,6 @@ TEST_F(NativeGateTest, ControlledGates) {
                std::invalid_argument);
 }
 
-constexpr std::string_view architectureSpecification = R"({
-  "name": "compiler_architecture",
-  "storage_zones": [{
-    "zone_id": 0,
-    "slms": [{"id": 0, "site_separation": [3, 3], "r": 20, "c": 20, "location": [0, 0]}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "entanglement_zones": [{
-    "zone_id": 0,
-    "slms": [
-      {"id": 1, "site_separation": [12, 10], "r": 4, "c": 4, "location": [5, 70]},
-      {"id": 2, "site_separation": [12, 10], "r": 4, "c": 4, "location": [7, 70]}
-    ],
-    "offset": [5, 70],
-    "dimension": [50, 40]
-  }],
-  "aods":[{"id": 0, "site_separation": 2, "r": 20, "c": 20}],
-  "rydberg_range": [[[5, 70], [55, 110]]]
-})";
 constexpr std::string_view strictRoutingAgnosticConfiguration = R"({
   "logLevel" : 1,
   "layoutSynthesizerConfig" : {
@@ -411,8 +386,7 @@ constexpr std::string_view fastRelaxedRoutingAwareConfiguration = R"({
 })";
 #define COMPILER_TEST(test_name, compiler_type, config)                        \
   TEST(test_name##Test, ConstructorWithoutConfig) {                            \
-    Architecture architecture(                                                 \
-        Architecture::fromJSONString(architectureSpecification));              \
+    Architecture architecture(Architecture::fromFile(TEST_GRID_MACHINE));      \
     /* expected not to lead to a segfault */                                   \
     [[maybe_unused]] compiler_type compiler(architecture);                     \
   }                                                                            \
@@ -425,8 +399,7 @@ constexpr std::string_view fastRelaxedRoutingAwareConfiguration = R"({
     compiler_type compiler_;                                                   \
     test_name##Test()                                                          \
         : config_(nlohmann::json::parse(config)),                              \
-          architecture_(                                                       \
-              Architecture::fromJSONString(architectureSpecification)),        \
+          architecture_(Architecture::fromFile(TEST_GRID_MACHINE)),            \
           compiler_(architecture_, config_) {}                                 \
     void SetUp() override { circ_ = qasm3::Importer::importf(GetParam()); }    \
   };                                                                           \
@@ -475,70 +448,33 @@ COMPILER_TEST(FastRelaxedRoutingAwareCompiler, RoutingAwareCompiler,
 // Tests that the bug described in issue
 // https://github.com/munich-quantum-toolkit/qmap/issues/727 is fixed.
 constexpr std::string_view architectureSpecification727 = R"({
+  "version": 1,
   "name": "Architecture with one entanglement and one storage zone",
-  "operation_duration": {
-    "rydberg_gate": 0.36,
-    "single_qubit_gate": 52,
-    "atom_transfer": 15
-  },
-  "operation_fidelity": {
-    "rydberg_gate": 0.995,
-    "single_qubit_gate": 0.9997,
-    "atom_transfer": 0.999
-  },
-  "qubit_spec": { "T": 1.5e6 },
-  "storage_zones": [
-    {
-      "zone_id": 0,
-      "slms": [
-        {
-          "id": 0,
-          "site_separation": [3, 3],
-          "r": 5,
-          "c": 10,
-          "location": [42, 30]
-        }
-      ],
-      "offset": [0, 0],
-      "dimension": [297, 57]
-    }
+  "operation_duration": {"rydberg_gate": 0.36, "single_qubit_gate": 52, "atom_transfer": 15},
+  "operation_fidelity": {"rydberg_gate": 0.995, "single_qubit_gate": 0.9997, "atom_transfer": 0.999},
+  "qubit_spec": {"T": 1500000.0},
+  "storage": [
+    {"id": 0, "origin": [42, 30], "rows": 5, "columns": 10, "spacing": [3, 3]}
   ],
-  "entanglement_zones": [
-    {
-      "zone_id": 0,
-      "slms": [
-        {
-          "id": 1,
-          "site_separation": [12, 10],
-          "r": 2,
-          "c": 4,
-          "location": [35, 67]
-        },
-        {
-          "id": 2,
-          "site_separation": [12, 10],
-          "r": 2,
-          "c": 4,
-          "location": [37, 67]
-        }
-      ],
-      "offset": [35, 67],
-      "dimension": [230, 60]
-    }
+  "array_pairs": [
+    {"id": 0, "arrays": [
+      {"id": 1, "origin": [35, 67], "rows": 2, "columns": 4, "spacing": [12, 10]},
+      {"id": 2, "origin": [37, 67], "rows": 2, "columns": 4, "spacing": [12, 10]}
+    ]}
   ],
-  "aods": [{ "id": 0, "site_separation": 2, "r": 100, "c": 100 }],
-  "rydberg_range": [
-    [
-      [30, 62],
-      [80, 82]
-    ]
-  ]
+  "zones": [
+    {"id": "zone_cz0", "role": "cz", "from": [30, 62], "to": [80, 82]}
+  ],
+  "aods": [{"id": 0, "rows": 100, "columns": 100, "spacing": 2}],
+  "movement": {"max_speed": 30},
+  "time": {"load": 1, "store": 1, "ry": 1, "rz": 1, "cz": 1, "unit": "us"},
+  "distance": {"interaction": 10, "unit": "um"}
 })";
 
 TEST(RoutingAwareCompilerTest, Issue727) {
   qc::QuantumComputation circ(50);
   circ.cz(0, 3);
-  const auto arch = Architecture::fromJSONString(architectureSpecification727);
+  const auto arch = Architecture::fromString(architectureSpecification727);
   RoutingAwareCompiler compiler(arch);
   const auto& code = compiler.compile(circ);
   EXPECT_TRUE(code.validate().first);
@@ -547,33 +483,28 @@ TEST(RoutingAwareCompilerTest, Issue727) {
 // Tests that the bug described in issue
 // https://github.com/munich-quantum-toolkit/qmap/issues/792 is fixed.
 constexpr std::string_view architectureSpecification792 = R"({
-    "name": "Architecture with one entanglement and one storage zone",
-    "operation_duration": {"rydberg_gate": 5, "single_qubit_gate": 10, "atom_transfer": 15},
-    "operation_fidelity": {"rydberg_gate": 0.995, "single_qubit_gate": 0.9997, "atom_transfer": 0.999},
-    "qubit_spec": {"T": 1.5e6},
-    "storage_zones": [{
-      "zone_id": 0,
-      "slms": [{"id": 0, "site_separation": [3, 3], "r": 2, "c": 50, "location": [15, 0]}],
-      "offset": [15, 0],
-      "dimension": [260, 3]
-      }],
-    "entanglement_zones": [{
-          "zone_id": 0,
-          "slms": [
-              {"id": 1, "site_separation": [12, 10], "r": 1, "c": 27, "location": [5, 20]},
-              {"id": 2, "site_separation": [12, 10], "r": 1, "c": 27, "location": [7, 20]}
-          ],
-          "offset": [5, 20],
-          "dimension": [290, 10]
-      }],
-      "aods": [{"id": 0, "site_separation": 2, "r": 10, "c": 10}],
-      "rydberg_range": [
-          [
-              [0, 17],
-              [320, 33]
-          ]
-      ]
-  })";
+  "version": 1,
+  "name": "Architecture with one entanglement and one storage zone",
+  "operation_duration": {"rydberg_gate": 5, "single_qubit_gate": 10, "atom_transfer": 15},
+  "operation_fidelity": {"rydberg_gate": 0.995, "single_qubit_gate": 0.9997, "atom_transfer": 0.999},
+  "qubit_spec": {"T": 1500000.0},
+  "storage": [
+    {"id": 0, "origin": [15, 0], "rows": 2, "columns": 50, "spacing": [3, 3]}
+  ],
+  "array_pairs": [
+    {"id": 0, "arrays": [
+      {"id": 1, "origin": [5, 20], "rows": 1, "columns": 27, "spacing": [12, 10]},
+      {"id": 2, "origin": [7, 20], "rows": 1, "columns": 27, "spacing": [12, 10]}
+    ]}
+  ],
+  "zones": [
+    {"id": "zone_cz0", "role": "cz", "from": [0, 17], "to": [320, 33]}
+  ],
+  "aods": [{"id": 0, "rows": 10, "columns": 10, "spacing": 2}],
+  "movement": {"max_speed": 30},
+  "time": {"load": 1, "store": 1, "ry": 1, "rz": 1, "cz": 1, "unit": "us"},
+  "distance": {"interaction": 10, "unit": "um"}
+})";
 
 // this configuration was not used in the original issue. It purposefully
 // deviates from the default by increasing the window size to fix issue 792.
@@ -634,84 +565,34 @@ cz q[49],q[50];
 
 TEST(RoutingAwareCompilerTest, Issue792) {
   const auto qc = qasm3::Importer::imports(circuit792.data());
-  const auto arch = Architecture::fromJSONString(architectureSpecification792);
+  const auto arch = Architecture::fromString(architectureSpecification792);
   const auto config = nlohmann::json::parse(routingAwareConfiguration792);
   RoutingAwareCompiler compiler(arch, config);
   EXPECT_NO_THROW(std::ignore = compiler.compile(qc));
 }
 
 constexpr std::string_view architectureSpecificationGraphstate = R"({
+  "version": 1,
   "name": "full_compute_store_architecture",
-  "operation_duration": {
-    "rydberg_gate": 0.36,
-    "single_qubit_gate": 52,
-    "atom_transfer": 15
-  },
-  "operation_fidelity": {
-    "rydberg_gate": 0.995,
-    "single_qubit_gate": 0.9997,
-    "atom_transfer": 0.999
-  },
-  "qubit_spec": {
-    "T": 1.5e6
-  },
-  "storage_zones": [
-    {
-      "zone_id": 0,
-      "slms": [
-        {
-          "id": 0,
-          "site_separation": [3, 3],
-          "r": 20,
-          "c": 100,
-          "location": [0, 0]
-        }
-      ],
-      "offset": [0, 0],
-      "dimension": [297, 57]
-    }
+  "operation_duration": {"rydberg_gate": 0.36, "single_qubit_gate": 52, "atom_transfer": 15},
+  "operation_fidelity": {"rydberg_gate": 0.995, "single_qubit_gate": 0.9997, "atom_transfer": 0.999},
+  "qubit_spec": {"T": 1500000.0},
+  "storage": [
+    {"id": 0, "origin": [0, 0], "rows": 20, "columns": 100, "spacing": [3, 3]}
   ],
-  "entanglement_zones": [
-    {
-      "zone_id": 0,
-      "slms": [
-        {
-          "id": 1,
-          "site_separation": [12, 10],
-          "r": 7,
-          "c": 20,
-          "location": [35, 67]
-        },
-        {
-          "id": 2,
-          "site_separation": [12, 10],
-          "r": 7,
-          "c": 20,
-          "location": [37, 67]
-        }
-      ],
-      "offset": [35, 67],
-      "dimension": [230, 60]
-    }
+  "array_pairs": [
+    {"id": 0, "arrays": [
+      {"id": 1, "origin": [35, 67], "rows": 7, "columns": 20, "spacing": [12, 10]},
+      {"id": 2, "origin": [37, 67], "rows": 7, "columns": 20, "spacing": [12, 10]}
+    ]}
   ],
-  "aods": [
-    {
-      "id": 0,
-      "site_separation": 2,
-      "r": 100,
-      "c": 100
-    }
+  "zones": [
+    {"id": "zone_cz0", "role": "cz", "from": [30, 62], "to": [270, 132]}
   ],
-  "arch_range": [
-    [0, 0],
-    [297, 162]
-  ],
-  "rydberg_range": [
-    [
-      [30, 62],
-      [270, 132]
-    ]
-  ]
+  "aods": [{"id": 0, "rows": 100, "columns": 100, "spacing": 2}],
+  "movement": {"max_speed": 30},
+  "time": {"load": 1, "store": 1, "ry": 1, "rz": 1, "cz": 1, "unit": "us"},
+  "distance": {"interaction": 10, "unit": "um"}
 })";
 
 constexpr std::string_view circuitGraphstate = R"(OPENQASM 3.0;
@@ -762,7 +643,7 @@ cz q[12], q[19];)";
 TEST(FastRoutingAwareCompilerTest, ImprovedLoadingStoring) {
   const auto qc = qasm3::Importer::imports(circuitGraphstate.data());
   const auto arch =
-      Architecture::fromJSONString(architectureSpecificationGraphstate);
+      Architecture::fromString(architectureSpecificationGraphstate);
   const RoutingAwareCompiler::Config config = {
       .layoutSynthesizerConfig =
           {.placerConfig = HeuristicPlacer::Config::createForMethod(
