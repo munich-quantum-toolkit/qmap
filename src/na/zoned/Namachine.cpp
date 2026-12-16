@@ -103,6 +103,8 @@ auto identifier(std::string_view s) -> bool {
          !s.starts_with("false");
 }
 
+auto readPlayback(std::string_view token, std::string_view key) -> double;
+
 /// Read the zoned subset of the MQT NAViz machine format.
 class MachineReader {
   std::string_view input;
@@ -226,10 +228,9 @@ public:
         const auto token = next();
         if (key == "rows" || key == "columns" || key == "site_separation") {
           value = integer(token);
+        } else if (playback) {
+          value = readPlayback(token, key);
         } else {
-          if (playback) {
-            checkPlaybackRange(token);
-          }
           value = scalar(token);
         }
       }
@@ -273,6 +274,18 @@ auto playbackDecimal(double value) -> std::string {
   auto token = decimal(value);
   checkPlaybackRange(token);
   return token;
+}
+
+auto readPlayback(std::string_view token, std::string_view key) -> double {
+  checkPlaybackRange(token);
+  const auto value = scalar(token).get<double>();
+  try {
+    static_cast<void>(playbackDecimal(value));
+  } catch (const std::invalid_argument&) {
+    throw std::invalid_argument("Rounding '" + std::string(key) +
+                                "' exceeds the MQT NAViz playback range.");
+  }
+  return value;
 }
 
 } // namespace

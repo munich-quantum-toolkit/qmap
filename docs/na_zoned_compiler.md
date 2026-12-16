@@ -268,9 +268,10 @@ of zones with `role: cz`. Both traps of each CZ pair must share a zone and lie
 within the interaction radius. MQT NAViz derives the `global` rotation zone from
 the array bounds.
 
-Machine files require unique array IDs. If you name array pairs or AODs, use a
-unique ID for each pair and a unique ID for each AOD. MQT QMAP preserves native
-gates, AODs and calibration when declared. Omitting `native_gates` has the same
-meaning as in a JSON architecture. Playback times, speed and interaction
-distance are independent of calibration. For older trap-only exports, re-export
+Arrays and AODs require IDs that are unique within each group. Array-pair IDs
+are optional and must be unique when supplied. MQT QMAP preserves native gates,
+AODs and calibration when declared. Omitting `native_gates` has the same meaning
+as in a JSON architecture. Playback times, speed and interaction distance are
+independent of calibration and must stay within the MQT NAViz playback range
+when stored as double-precision numbers. For older trap-only exports, re-export
 the original JSON architecture.

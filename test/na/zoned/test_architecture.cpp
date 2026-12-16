@@ -257,6 +257,8 @@ TEST(ArchitectureTest, RejectUnsupportedNamachine) {
           "share a CZ zone");
   rejects("max_speed: 30", "max_speed: 0.00012345678901234567",
           "playback range");
+  rejects("max_speed: 30", "max_speed: 18446744073709551615",
+          "Rounding 'max_speed' exceeds the MQT NAViz playback range");
   rejects("cz: true", "local: {z,}", "after the comma");
   rejects("unit: \"us\"", "unit: \"ns\"", "time in us");
   rejects("unit: \"um\"", "unit: \"nm\"", "distances in um");

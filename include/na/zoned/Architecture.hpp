@@ -314,8 +314,8 @@ public:
    * @details Preserves array order, CZ zones, native gates, and declared
    * calibration.
    * @throws std::runtime_error If storage or paired arrays are missing.
-   * @throws std::invalid_argument If the machine has ambiguous IDs, invalid
-   * playback settings, or paired sites beyond the interaction radius.
+   * @throws std::invalid_argument If IDs conflict, a CZ pair exceeds the
+   * interaction radius, or MQT NAViz cannot represent a name or value.
    */
   [[nodiscard]] auto toNamachineString() const -> std::string;
   /**
