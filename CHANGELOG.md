@@ -12,8 +12,6 @@ releases may include breaking changes.
 
 ### Added
 
-- ✨ Use MQT NAViz machine files with trap arrays in both zoned compilers
-  ([#1283]) ([**@denialhaag**], [**@burgholzer**])
 - ✨ Allow both zoned compilers to start each qubit in a storage or entanglement
   trap ([#1271], [#1282]) ([**@denialhaag**], [**@burgholzer**])
 - ✨ Allow zoned architectures to declare global and local single-qubit gates
@@ -24,8 +22,8 @@ releases may include breaking changes.
 
 ### Changed
 
-- 💥 Replace the C++ `exportNAVizMachine` overloads with `toNamachineFile` and
-  `toNamachineString` ([#1283]) ([**@denialhaag**], [**@burgholzer**])
+- 💥 Use one `.na-architecture.json` file for zoned compilation and MQT NAViz
+  playback ([#1283], [#1286]) ([**@denialhaag**], [**@burgholzer**])
 - 🐛 Require distinct trap positions, matching dimensions for paired arrays, and
   valid CZ zone coverage when loading a zoned architecture ([#1282])
   ([**@denialhaag**], [**@burgholzer**])
@@ -423,6 +421,7 @@ _📚 Refer to the [GitHub Release Notes] for previous changelogs._
 
 <!-- PR links (sorted by PR number in descending order) -->
 
+[#1286]: https://github.com/munich-quantum-toolkit/qmap/pull/1286
 [#1283]: https://github.com/munich-quantum-toolkit/qmap/pull/1283
 [#1282]: https://github.com/munich-quantum-toolkit/qmap/pull/1282
 [#1279]: https://github.com/munich-quantum-toolkit/qmap/pull/1279

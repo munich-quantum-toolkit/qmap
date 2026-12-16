@@ -17,39 +17,11 @@ class ZonedNeutralAtomArchitecture:
     """Class representing a zoned neutral atom architecture."""
 
     @staticmethod
-    def from_json_file(filename: str) -> ZonedNeutralAtomArchitecture:
-        """Create an architecture from a JSON file.
+    def from_file(filename: str) -> ZonedNeutralAtomArchitecture:
+        """Create an architecture from a `.na-architecture.json` file.
 
         Args:
-            filename: The path to the JSON file
-
-        Returns:
-            The architecture
-
-        Raises:
-            ValueError: if the file does not exist or is not a valid JSON file
-        """
-
-    @staticmethod
-    def from_json_string(json: str) -> ZonedNeutralAtomArchitecture:
-        """Create an architecture from a JSON string.
-
-        Args:
-            json: The JSON string
-
-        Returns:
-            The architecture
-
-        Raises:
-            ValueError: If the string is not a valid JSON string
-        """
-
-    @staticmethod
-    def from_namachine_file(filename: str) -> ZonedNeutralAtomArchitecture:
-        """Create an architecture from an MQT NAViz `.namachine` file.
-
-        Args:
-            filename: Path to the MQT NAViz machine file.
+            filename: Path to the JSON machine file.
 
         Returns:
             The zoned architecture with its declared array order and native gates.
@@ -59,11 +31,11 @@ class ZonedNeutralAtomArchitecture:
         """
 
     @staticmethod
-    def from_namachine_string(machine: str) -> ZonedNeutralAtomArchitecture:
-        """Create an architecture from an MQT NAViz `.namachine` string.
+    def from_string(machine: str) -> ZonedNeutralAtomArchitecture:
+        """Create an architecture from a JSON machine description.
 
         Args:
-            machine: Contents of the MQT NAViz machine file.
+            machine: Contents of the JSON machine file.
 
         Returns:
             The zoned architecture with its declared array order and native gates.
@@ -72,11 +44,11 @@ class ZonedNeutralAtomArchitecture:
             ValueError: If the machine cannot be represented.
         """
 
-    def to_namachine_file(self, filename: str) -> None:
-        """Write the architecture to an MQT NAViz `.namachine` file.
+    def to_file(self, filename: str) -> None:
+        """Write the architecture to a `.na-architecture.json` file.
 
         Args:
-            filename: Path to the MQT NAViz machine file.
+            filename: Path to the JSON machine file.
 
         Raises:
             RuntimeError: If arrays are missing or the file cannot be written.
@@ -84,8 +56,8 @@ class ZonedNeutralAtomArchitecture:
                 or MQT NAViz cannot represent a name or value.
         """
 
-    def to_namachine_string(self) -> str:
-        """Return the architecture as an MQT NAViz `.namachine` string.
+    def to_string(self) -> str:
+        """Return the architecture as a JSON machine description.
 
         Returns:
             The machine description with its declared array order and native gates.

@@ -21,26 +21,6 @@
 #include <vector>
 
 namespace na::zoned {
-constexpr std::string_view architectureJson = R"({
-  "name": "a_star_placer_architecture",
-  "storage_zones": [{
-    "zone_id": 0,
-    "slms": [{"id": 0, "site_separation": [3, 3], "r": 20, "c": 20, "location": [0, 0]}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "entanglement_zones": [{
-    "zone_id": 0,
-    "slms": [
-      {"id": 1, "site_separation": [12, 10], "r": 4, "c": 4, "location": [5, 70]},
-      {"id": 2, "site_separation": [12, 10], "r": 4, "c": 4, "location": [7, 70]}
-    ],
-    "offset": [5, 70],
-    "dimension": [50, 40]
-  }],
-  "aods":[{"id": 0, "site_separation": 2, "r": 20, "c": 20}],
-  "rydberg_range": [[[5, 70], [55, 110]]]
-})";
 constexpr std::string_view configJson = R"({
   "useWindow": true,
   "windowMinWidth": 4,
@@ -58,7 +38,7 @@ protected:
   HeuristicPlacer::Config config;
   HeuristicPlacer placer;
   AStarPlacerPlaceTest()
-      : architecture(Architecture::fromJSONString(architectureJson)),
+      : architecture(Architecture::fromFile(TEST_GRID_MACHINE)),
         config(nlohmann::json::parse(configJson)
                    .template get<HeuristicPlacer::Config>()),
         placer(architecture, config) {}
@@ -211,7 +191,7 @@ TEST_F(AStarPlacerPlaceTest, TwoTwoQubitLayerReuse) {
   EXPECT_EQ(std::get<2>(placement[2][1]), std::get<2>(placement[3][1]));
 }
 TEST(HeuristicPlacerTest, NoSolution) {
-  Architecture architecture(Architecture::fromJSONString(architectureJson));
+  Architecture architecture(Architecture::fromFile(TEST_GRID_MACHINE));
   HeuristicPlacer::Config config = R"({
   "useWindow": true,
   "windowMinWidth": 0,
@@ -231,7 +211,7 @@ TEST(HeuristicPlacerTest, NoSolution) {
                std::runtime_error);
 }
 TEST(HeuristicPlacerTest, QueuedNodeLimit) {
-  Architecture architecture(Architecture::fromJSONString(architectureJson));
+  Architecture architecture(Architecture::fromFile(TEST_GRID_MACHINE));
   HeuristicPlacer placer(architecture, R"({
   "useWindow": true,
   "windowMinWidth": 4,
@@ -291,26 +271,25 @@ TEST_F(AStarPlacerPlaceTest, WindowExpansion) {
 }
 TEST(HeuristicPlacerTest, PlacementForTwoStorageSLMs) {
   const auto architecture = Architecture::fromJSON(R"({
+  "version": 1,
   "name": "a_star_placer_architecture",
-  "storage_zones": [{
-    "zone_id": 0,
-    "slms": [
-      {"id": 0, "site_separation": [3, 3], "r": 2, "c": 20, "location": [0, 0]},
-      {"id": 1, "site_separation": [3, 3], "r": 18, "c": 20, "location": [0, 6]}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "entanglement_zones": [{
-    "zone_id": 0,
-    "slms": [
-      {"id": 1, "site_separation": [12, 10], "r": 4, "c": 4, "location": [5, 70]},
-      {"id": 2, "site_separation": [12, 10], "r": 4, "c": 4, "location": [7, 70]}
-    ],
-    "offset": [5, 70],
-    "dimension": [50, 40]
-  }],
-  "aods":[{"id": 0, "site_separation": 2, "r": 20, "c": 20}],
-  "rydberg_range": [[[5, 70], [55, 110]]]
+  "storage": [
+    {"id": 0, "origin": [0, 0], "rows": 2, "columns": 20, "spacing": [3, 3]},
+    {"id": 1, "origin": [0, 6], "rows": 18, "columns": 20, "spacing": [3, 3]}
+  ],
+  "array_pairs": [
+    {"id": 0, "arrays": [
+      {"id": 3, "origin": [5, 70], "rows": 4, "columns": 4, "spacing": [12, 10]},
+      {"id": 2, "origin": [7, 70], "rows": 4, "columns": 4, "spacing": [12, 10]}
+    ]}
+  ],
+  "zones": [
+    {"id": "zone_cz0", "role": "cz", "from": [5, 70], "to": [55, 110]}
+  ],
+  "aods": [{"id": 0, "rows": 20, "columns": 20, "spacing": 2}],
+  "movement": {"max_speed": 30},
+  "time": {"load": 1, "store": 1, "ry": 1, "rz": 1, "cz": 1, "unit": "us"},
+  "distance": {"interaction": 10, "unit": "um"}
 })"_json);
   auto config =
       nlohmann::json::parse(configJson).get<HeuristicPlacer::Config>();

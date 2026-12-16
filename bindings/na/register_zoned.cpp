@@ -125,39 +125,12 @@ void registerZoned(const nb::module_& m) {
       m, "ZonedNeutralAtomArchitecture",
       "Class representing a zoned neutral atom architecture.");
 
-  architecture.def_static("from_json_file",
-                          &na::zoned::Architecture::fromJSONFile, "filename"_a,
-                          R"pb(Create an architecture from a JSON file.
-
-Args:
-    filename: The path to the JSON file
-
-Returns:
-    The architecture
-
-Raises:
-    ValueError: if the file does not exist or is not a valid JSON file)pb");
-
-  architecture.def_static("from_json_string",
-                          &na::zoned::Architecture::fromJSONString, "json"_a,
-                          R"pb(Create an architecture from a JSON string.
-
-Args:
-    json: The JSON string
-
-Returns:
-    The architecture
-
-Raises:
-    ValueError: If the string is not a valid JSON string)pb");
-
   architecture.def_static(
-      "from_namachine_file", &na::zoned::Architecture::fromNamachineFile,
-      "filename"_a,
-      R"pb(Create an architecture from an MQT NAViz `.namachine` file.
+      "from_file", &na::zoned::Architecture::fromFile, "filename"_a,
+      R"pb(Create an architecture from a `.na-architecture.json` file.
 
 Args:
-    filename: Path to the MQT NAViz machine file.
+    filename: Path to the JSON machine file.
 
 Returns:
     The zoned architecture with its declared array order and native gates.
@@ -166,12 +139,11 @@ Raises:
     ValueError: If the file cannot be read or the machine cannot be represented.)pb");
 
   architecture.def_static(
-      "from_namachine_string", &na::zoned::Architecture::fromNamachineString,
-      "machine"_a,
-      R"pb(Create an architecture from an MQT NAViz `.namachine` string.
+      "from_string", &na::zoned::Architecture::fromString, "machine"_a,
+      R"pb(Create an architecture from a JSON machine description.
 
 Args:
-    machine: Contents of the MQT NAViz machine file.
+    machine: Contents of the JSON machine file.
 
 Returns:
     The zoned architecture with its declared array order and native gates.
@@ -180,21 +152,19 @@ Raises:
     ValueError: If the machine cannot be represented.)pb");
 
   architecture.def(
-      "to_namachine_file", &na::zoned::Architecture::toNamachineFile,
-      "filename"_a,
-      R"pb(Write the architecture to an MQT NAViz `.namachine` file.
+      "to_file", &na::zoned::Architecture::toFile, "filename"_a,
+      R"pb(Write the architecture to a `.na-architecture.json` file.
 
 Args:
-    filename: Path to the MQT NAViz machine file.
+    filename: Path to the JSON machine file.
 
 Raises:
     RuntimeError: If arrays are missing or the file cannot be written.
     ValueError: If IDs are ambiguous, a CZ pair exceeds the interaction radius,
         or MQT NAViz cannot represent a name or value.)pb");
 
-  architecture.def(
-      "to_namachine_string", &na::zoned::Architecture::toNamachineString,
-      R"pb(Return the architecture as an MQT NAViz `.namachine` string.
+  architecture.def("to_string", &na::zoned::Architecture::toString,
+                   R"pb(Return the architecture as a JSON machine description.
 
 Returns:
     The machine description with its declared array order and native gates.

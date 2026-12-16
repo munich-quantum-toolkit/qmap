@@ -34,6 +34,11 @@ repos:
   - repo: https://github.com/python-jsonschema/check-jsonschema
     rev: 0.40.0
     hooks:
+      - id: check-jsonschema
+        name: Check neutral-atom architectures
+        files: '\.na-architecture\.json$'
+        args: [--schemafile, json/na/na-architecture.schema.json]
+        priority: 0
       - id: check-codecov
         priority: 0
       - id: check-github-workflows

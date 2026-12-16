@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <fstream>
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 #include <memory>
@@ -38,26 +39,6 @@ auto makeSingleOpLayer(Args&&... args) {
   layers.emplace_back(std::move(layer));
   return layers;
 }
-constexpr std::string_view architectureJson = R"({
-  "name": "code_generator_architecture",
-  "storage_zones": [{
-    "zone_id": 0,
-    "slms": [{"id": 0, "site_separation": [3, 3], "r": 20, "c": 20, "location": [0, 0]}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "entanglement_zones": [{
-    "zone_id": 0,
-    "slms": [
-      {"id": 1, "site_separation": [12, 10], "r": 4, "c": 4, "location": [5, 70]},
-      {"id": 2, "site_separation": [12, 10], "r": 4, "c": 4, "location": [7, 70]}
-    ],
-    "offset": [5, 70],
-    "dimension": [50, 40]
-  }],
-  "aods":[{"id": 0, "site_separation": 2, "r": 20, "c": 20}],
-  "rydberg_range": [[[5, 70], [55, 110]]]
-})";
 constexpr std::string_view configJson = R"({
   "warnUnsupportedGates" : true
 })";
@@ -67,7 +48,7 @@ protected:
   nlohmann::json config;
   CodeGenerator codeGenerator;
   CodeGeneratorGenerateTest()
-      : architecture(Architecture::fromJSONString(architectureJson)),
+      : architecture(Architecture::fromFile(TEST_GRID_MACHINE)),
         config(nlohmann::json::parse(configJson)),
         codeGenerator(architecture, config) {}
 };
@@ -642,11 +623,11 @@ TEST(CodeGeneratorTest, TransfersAcrossIrregularEntanglementGrids) {
        {std::tuple{71, 10, 12, 1U}, {70, 11, 12, 1U}, {70, 10, 3, 2U}}) {
     SCOPED_TRACE(::testing::PrintToString(geometry));
     const auto [rightY, rightRowPitch, columnPitch, rightRow] = geometry;
-    auto spec = nlohmann::json::parse(architectureJson);
-    auto& slms = spec["entanglement_zones"][0]["slms"];
-    slms[0]["site_separation"][0] = columnPitch;
-    slms[1]["site_separation"] = {columnPitch, rightRowPitch};
-    slms[1]["location"][1] = rightY;
+    auto spec = nlohmann::json::parse(std::ifstream(TEST_GRID_MACHINE));
+    auto& slms = spec["array_pairs"][0]["arrays"];
+    slms[0]["spacing"][0] = columnPitch;
+    slms[1]["spacing"] = {columnPitch, rightRowPitch};
+    slms[1]["origin"][1] = rightY;
     const auto arch = Architecture::fromJSON(spec);
     const auto& storage = *arch.storageZones.front();
     const auto& [left, right] = *arch.entanglementZones.front();

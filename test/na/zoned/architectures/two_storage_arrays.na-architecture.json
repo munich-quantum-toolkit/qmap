@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "name": "Two storage arrays",
+  "storage": [
+    { "id": 0, "origin": [2, 8], "rows": 2, "columns": 4, "spacing": [3, 3] },
+    { "id": 1, "origin": [18, 4], "rows": 2, "columns": 2, "spacing": [4, 2] }
+  ],
+  "array_pairs": [
+    {
+      "id": 7,
+      "arrays": [
+        {
+          "id": 2,
+          "origin": [3, 26],
+          "rows": 1,
+          "columns": 2,
+          "spacing": [12, 10]
+        },
+        {
+          "id": 3,
+          "origin": [5, 26],
+          "rows": 1,
+          "columns": 2,
+          "spacing": [12, 10]
+        }
+      ]
+    }
+  ],
+  "zones": [
+    { "id": "zone_cz0", "role": "cz", "from": [1, 24], "to": [21, 28] }
+  ],
+  "aods": [{ "id": 0, "rows": 4, "columns": 4, "spacing": 2 }],
+  "movement": { "max_speed": 30 },
+  "time": { "load": 1, "store": 1, "ry": 1, "rz": 1, "cz": 1, "unit": "us" },
+  "distance": { "interaction": 10, "unit": "um" }
+}

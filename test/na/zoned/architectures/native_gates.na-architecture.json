@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "name": "Native gate example",
+  "native_gates": {
+    "global": ["h", "ry"],
+    "local": ["rz", "r", "v", "vdg"],
+    "cz": true
+  },
+  "storage": [
+    { "id": 0, "origin": [8, 8], "rows": 2, "columns": 3, "spacing": [8, 8] }
+  ],
+  "array_pairs": [
+    {
+      "id": 0,
+      "arrays": [
+        {
+          "id": 1,
+          "origin": [8, 40],
+          "rows": 2,
+          "columns": 2,
+          "spacing": [18, 12]
+        },
+        {
+          "id": 2,
+          "origin": [11, 40],
+          "rows": 2,
+          "columns": 2,
+          "spacing": [18, 12]
+        }
+      ]
+    }
+  ],
+  "zones": [
+    { "id": "zone_cz0", "role": "cz", "from": [6, 38], "to": [33, 55] }
+  ],
+  "aods": [{ "id": 0, "rows": 3, "columns": 4, "spacing": 2 }],
+  "movement": { "max_speed": 30 },
+  "time": { "load": 1, "store": 1, "ry": 1, "rz": 1, "cz": 1, "unit": "us" },
+  "distance": { "interaction": 10, "unit": "um" }
+}

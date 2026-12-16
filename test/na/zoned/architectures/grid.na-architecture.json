@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "name": "Storage and entanglement grids",
+  "storage": [
+    { "id": 0, "origin": [0, 0], "rows": 20, "columns": 20, "spacing": [3, 3] }
+  ],
+  "array_pairs": [
+    {
+      "id": 0,
+      "arrays": [
+        {
+          "id": 1,
+          "origin": [5, 70],
+          "rows": 4,
+          "columns": 4,
+          "spacing": [12, 10]
+        },
+        {
+          "id": 2,
+          "origin": [7, 70],
+          "rows": 4,
+          "columns": 4,
+          "spacing": [12, 10]
+        }
+      ]
+    }
+  ],
+  "zones": [
+    { "id": "zone_cz0", "role": "cz", "from": [5, 70], "to": [55, 110] }
+  ],
+  "aods": [{ "id": 0, "rows": 20, "columns": 20, "spacing": 2 }],
+  "movement": { "max_speed": 30 },
+  "time": { "load": 1, "store": 1, "ry": 1, "rz": 1, "cz": 1, "unit": "us" },
+  "distance": { "interaction": 10, "unit": "um" }
+}

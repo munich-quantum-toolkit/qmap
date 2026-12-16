@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "name": "full_compute_store_architecture",
+  "operation_duration": {
+    "rydberg_gate": 0.36,
+    "single_qubit_gate": 52,
+    "atom_transfer": 15
+  },
+  "operation_fidelity": {
+    "rydberg_gate": 0.995,
+    "single_qubit_gate": 0.9997,
+    "atom_transfer": 0.999
+  },
+  "qubit_spec": { "T": 1500000.0 },
+  "storage": [
+    { "id": 0, "origin": [0, 0], "rows": 73, "columns": 101, "spacing": [4, 4] }
+  ],
+  "array_pairs": [
+    {
+      "id": 0,
+      "arrays": [
+        {
+          "id": 1,
+          "origin": [1, 309],
+          "rows": 10,
+          "columns": 34,
+          "spacing": [12, 10]
+        },
+        {
+          "id": 2,
+          "origin": [3, 309],
+          "rows": 10,
+          "columns": 34,
+          "spacing": [12, 10]
+        }
+      ]
+    }
+  ],
+  "zones": [
+    { "id": "zone_cz0", "role": "cz", "from": [0, 308], "to": [400, 400] }
+  ],
+  "aods": [{ "id": 0, "rows": 100, "columns": 100, "spacing": 2 }],
+  "movement": { "max_speed": 30 },
+  "time": { "load": 1, "store": 1, "ry": 1, "rz": 1, "cz": 1, "unit": "us" },
+  "distance": { "interaction": 10, "unit": "um" }
+}

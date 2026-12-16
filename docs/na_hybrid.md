@@ -212,13 +212,12 @@ to accelerate the shuttling speed for better visualization by setting
 # Re-run scheduling with animation output enabled
 _ = mapper.schedule(verbose=False, create_animation_csv=True, shuttling_speed_factor=100)
 
-# Save the files; the method writes `.naviz` and `.namachine` files
-# next to the given base name
+# Save the program and architecture with the same base name.
 mapper.save_animation_files("ghz8_hyrona_animation")
 ```
 
-This creates `.namachine` and `.naviz` files which can then be imported into MQT
-NAViz for visualization.
+This creates `.na-architecture.json` and `.naviz` files which can then be
+imported into MQT NAViz for visualization.
 
 ![Animation](images/hybrid_shuttling.gif)
 

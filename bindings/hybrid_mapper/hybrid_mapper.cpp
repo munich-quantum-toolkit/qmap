@@ -206,7 +206,8 @@ NB_MODULE(MQT_QMAP_MODULE_NAME, m) {
           "Schedule the mapped circuit.", "verbose"_a = false,
           "create_animation_csv"_a = false, "shuttling_speed_factor"_a = 1.0)
       .def("save_animation_files", &na::NeutralAtomMapper::saveAnimationFiles,
-           "Saves the animation files (.naviz and .namachine) for the "
+           "Saves the animation files (.naviz and .na-architecture.json) for "
+           "the "
            "scheduling.",
            "filename"_a)
       .def("get_animation_viz", &na::NeutralAtomMapper::getAnimationViz,

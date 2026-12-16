@@ -276,53 +276,41 @@ std::string NeutralAtomArchitecture::getAnimationMachine(
         "Shuttling speed factor must be positive, but is " +
         std::to_string(shuttlingSpeedFactor));
   }
-  std::string animationMachine = "name: \"Hybrid_" + name + "\"\n";
-
-  animationMachine += "movement {\n\tmax_speed: " +
-                      std::to_string(getShuttlingTime(NAOpType::AodMove) *
-                                     shuttlingSpeedFactor) +
-                      "\n}\n";
-
-  animationMachine += "time {\n\tload: " +
-                      std::to_string(getShuttlingTime(NAOpType::AodActivate) /
-                                     shuttlingSpeedFactor) +
-                      "\n\tstore: " +
-                      std::to_string(getShuttlingTime(NAOpType::AodDeactivate) /
-                                     shuttlingSpeedFactor) +
-                      "\n\trz: " + std::to_string(getGateTime("x")) +
-                      "\n\try: " + std::to_string(getGateTime("x")) +
-                      "\n\tcz: " + std::to_string(getGateTime("cz")) +
-                      "\n\tunit: \"us\"\n}\n";
-
-  animationMachine +=
-      "distance {\n\tinteraction: " +
-      std::to_string(getInteractionRadius() * getInterQubitDistance()) +
-      "\n\tunit: \"um\"\n}\n";
-  const auto zoneStart = -getInterQubitDistance();
-  const auto zoneEndX =
-      getNcolumns() * getInterQubitDistance() + getInterQubitDistance();
-  const auto zoneEndY =
-      getNrows() * getInterQubitDistance() + getInterQubitDistance();
-  animationMachine += "zone hybrid {\n\tfrom: (" + std::to_string(zoneStart) +
-                      ", " + std::to_string(zoneStart) + ")\n\tto: (" +
-                      std::to_string(zoneEndX) + ", " +
-                      std::to_string(zoneEndY) + ") \n}\n";
-
-  for (size_t colIdx = 0; colIdx < getNcolumns(); colIdx++) {
-    for (size_t rowIdx = 0; rowIdx < getNrows(); rowIdx++) {
-      const auto coordIdx = colIdx + (rowIdx * getNcolumns());
-      animationMachine += "trap trap" + std::to_string(coordIdx) +
-                          " {\n\tposition: (" +
-                          std::to_string(static_cast<qc::fp>(colIdx) *
-                                         getInterQubitDistance()) +
-                          ", " +
-                          std::to_string(static_cast<qc::fp>(rowIdx) *
-                                         getInterQubitDistance()) +
-                          ")\n}\n";
+  const auto spacing = getInterQubitDistance();
+  const auto speed = getShuttlingTime(NAOpType::AodMove) * shuttlingSpeedFactor;
+  const auto load =
+      getShuttlingTime(NAOpType::AodActivate) / shuttlingSpeedFactor;
+  const auto store =
+      getShuttlingTime(NAOpType::AodDeactivate) / shuttlingSpeedFactor;
+  const nlohmann::json zone = {
+      {"id", "hybrid"},
+      {"from", {-spacing, -spacing}},
+      {"to", {(getNcolumns() + 1) * spacing, (getNrows() + 1) * spacing}}};
+  nlohmann::json machine = {
+      {"version", 1},
+      {"name", "Hybrid_" + name},
+      {"movement", {{"max_speed", speed}}},
+      {"time",
+       {{"load", load},
+        {"store", store},
+        {"rz", getGateTime("x")},
+        {"ry", getGateTime("x")},
+        {"cz", getGateTime("cz")},
+        {"unit", "us"}}},
+      {"distance",
+       {{"interaction", getInteractionRadius() * spacing}, {"unit", "um"}}},
+      {"zones", {zone}},
+      {"traps", nlohmann::json::array()}};
+  for (size_t col = 0; col < getNcolumns(); ++col) {
+    for (size_t row = 0; row < getNrows(); ++row) {
+      const auto index = col + (row * getNcolumns());
+      machine["traps"].push_back({{"id", "trap" + std::to_string(index)},
+                                  {"position",
+                                   {static_cast<qc::fp>(col) * spacing,
+                                    static_cast<qc::fp>(row) * spacing}}});
     }
   }
-
-  return animationMachine;
+  return machine.dump(2) + "\n";
 }
 
 qc::fp NeutralAtomArchitecture::getOpTime(const qc::Operation* op) const {
