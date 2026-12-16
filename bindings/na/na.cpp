@@ -18,12 +18,14 @@ void registerStatePreparation(nb::module_& m);
 void registerZoned(const nb::module_& m);
 
 NB_MODULE(MQT_QMAP_MODULE_NAME, m) {
+  m.doc() = "Neutral-atom mapping and state preparation.";
   auto qdmi = m.def_submodule("qdmi");
   registerQdmi(qdmi);
 
   auto statePreparation = m.def_submodule("state_preparation");
   registerStatePreparation(statePreparation);
 
-  const auto zoned = m.def_submodule("zoned");
+  const auto zoned = m.def_submodule(
+      "zoned", "Zoned neutral-atom architectures and compilers.");
   registerZoned(zoned);
 }

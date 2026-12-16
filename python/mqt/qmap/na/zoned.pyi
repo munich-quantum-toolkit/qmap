@@ -6,6 +6,8 @@
 #
 # Licensed under the MIT License
 
+"""Zoned neutral-atom architectures and compilers."""
+
 import enum
 from collections.abc import Sequence
 
