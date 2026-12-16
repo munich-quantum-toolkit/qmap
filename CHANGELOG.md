@@ -13,8 +13,7 @@ releases may include breaking changes.
 ### Added
 
 - ✨ Allow both zoned compilers to start each qubit in a storage or entanglement
-  trap. Independent moves can run in parallel when a CZ partner changes
-  ([#1271], [#1282]) ([**@denialhaag**], [**@burgholzer**])
+  trap ([#1271], [#1282]) ([**@denialhaag**], [**@burgholzer**])
 - ✨ Allow zoned architectures to declare global and local single-qubit gates
   and CZ ([#1272]) ([**@denialhaag**], [**@burgholzer**])
 - ✨ Support R rotations in both zoned compilers with or without a native gate
@@ -23,6 +22,9 @@ releases may include breaking changes.
 
 ### Changed
 
+- 🐛 Require distinct trap positions, matching dimensions for paired arrays, and
+  valid CZ zone coverage when loading a zoned architecture ([#1282])
+  ([**@denialhaag**], [**@burgholzer**])
 - 💥 Change the first argument of the C++ `place` and `synthesize` methods from
   a qubit count to a `Placement` ([#1271]) ([**@denialhaag**],
   [**@burgholzer**])
@@ -37,11 +39,6 @@ releases may include breaking changes.
 
 ### Fixed
 
-- 🐛 Expand the storage search when returning atoms compete for the same traps
-  in the routing-aware compiler ([#1282]) ([**@denialhaag**], [**@burgholzer**])
-- 🐛 Reject overlapping traps, mismatched array pairs, and Rydberg ranges that
-  miss a CZ pair or cover storage traps in zoned architectures ([#1282])
-  ([**@denialhaag**], [**@burgholzer**])
 - 🐛 Fill storage arrays in order during automatic placement in both zoned
   compilers. After a CZ gate, atoms can return to another array when the nearest
   storage array is full ([#1269]) ([**@denialhaag**], [**@burgholzer**])
@@ -61,11 +58,11 @@ releases may include breaking changes.
 - 🐛 Make greedy placement and layer splitting in the superconducting heuristic
   mapper independent of the iteration order of the two-qubit gate counts
   ([#1241]) ([**@burgholzer**])
-- 🐛 Preserve global Hadamards and other supported single-qubit gates in zoned
-  neutral-atom compilation ([#1240]) ([**@burgholzer**])
-- 🐛 Select the nearest free storage column in constant time during zoned
-  neutral-atom placement, including on arrays that share column coordinates
-  ([#1238]) ([**@burgholzer**])
+- 🐛 Preserve global Hadamards and other supported single-qubit gates in both
+  zoned compilers ([#1240]) ([**@burgholzer**])
+- 🐛 Let the routing-aware compiler find the nearest free storage column in
+  constant time, including on arrays that share column coordinates ([#1238])
+  ([**@burgholzer**])
 - 🐛 Clarify when the zoned neutral-atom A* placer reaches its queue limit
   ([#1237]) ([**@burgholzer**])
 - 🐛 Preserve controlled and native two-qubit gates in both superconducting
