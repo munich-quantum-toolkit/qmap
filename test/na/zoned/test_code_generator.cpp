@@ -15,10 +15,12 @@
 #include "na/ir/NAComputation.hpp"
 #include "na/ir/operations/NAComputationGlobalRYOperation.hpp"
 #include "na/ir/operations/NAComputationLoadOperation.hpp"
+#include "na/ir/operations/NAComputationMoveOperation.hpp"
 #include "na/ir/operations/NAComputationStoreOperation.hpp"
 #include "na/zoned/Types.hpp"
 #include "na/zoned/code_generator/CodeGenerator.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
@@ -683,6 +685,14 @@ TEST_F(CodeGeneratorGenerateTest, DisplacedPartnerPreservesParallelTransfers) {
               ::testing::ElementsAre(1, 2, 2, 1));
   EXPECT_THAT(shuttlingBatchSizes<NAComputationStoreOperation>(code),
               ::testing::ElementsAre(1, 2, 2, 1));
+  const auto* displaced = code.getAtoms()[4].get();
+  const auto moves = std::ranges::count_if(code, [&](const auto& op) {
+    const auto* move =
+        dynamic_cast<const NAComputationMoveOperation*>(op.get());
+    return move != nullptr &&
+           std::ranges::count(move->getAtoms(), displaced) > 0;
+  });
+  EXPECT_EQ(moves, 2); // One move out and one move back.
 }
 
 TEST_F(CodeGeneratorGenerateTest, RelaxedRouting) {

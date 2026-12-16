@@ -700,24 +700,27 @@ auto CodeGenerator::appendRearrangement(
       assert(horizontalMoves.at(source.x) == target.x &&
              verticalMoves.at(source.y) == target.y);
     }
-    if (movements.empty()) {
-      return;
+    if (movements.size() == 1) {
+      const auto q = movements.begin()->first;
+      transferAtom(arch, atoms[q], targetPlacement[q], code);
+    } else if (movements.size() > 1) {
+      const bool loadColumns =
+          horizontalMoves.size() < verticalMoves.size() &&
+          std::ranges::is_sorted(verticalMoves | std::views::values);
+      const bool storeRows =
+          verticalMoves.size() < horizontalMoves.size() &&
+          std::ranges::is_sorted(horizontalMoves | std::views::values);
+      const auto& [sourceY, targetY] = *verticalMoves.begin();
+      const auto sign = sourceY < targetY ? 1 : -1;
+      const auto& sourceSlm = std::get<0>(startPlacement[qubits.front()]).get();
+      const auto& targetSlm =
+          std::get<0>(targetPlacement[qubits.front()]).get();
+      RearrangementGenerator generator(movements, atoms, code);
+      generator.transfer(Transfer::Load, loadColumns ? Axis::Column : Axis::Row,
+                         sourceSlm, sign, pairSeparation(sourceSlm));
+      generator.transfer(Transfer::Store, storeRows ? Axis::Row : Axis::Column,
+                         targetSlm, -sign, pairSeparation(targetSlm));
     }
-    const bool loadColumns =
-        horizontalMoves.size() < verticalMoves.size() &&
-        std::ranges::is_sorted(verticalMoves | std::views::values);
-    const bool storeRows =
-        verticalMoves.size() < horizontalMoves.size() &&
-        std::ranges::is_sorted(horizontalMoves | std::views::values);
-    const auto& [sourceY, targetY] = *verticalMoves.begin();
-    const auto sign = sourceY < targetY ? 1 : -1;
-    const auto& sourceSlm = std::get<0>(startPlacement[qubits.front()]).get();
-    const auto& targetSlm = std::get<0>(targetPlacement[qubits.front()]).get();
-    RearrangementGenerator generator(movements, atoms, code);
-    generator.transfer(Transfer::Load, loadColumns ? Axis::Column : Axis::Row,
-                       sourceSlm, sign, pairSeparation(sourceSlm));
-    generator.transfer(Transfer::Store, storeRows ? Axis::Row : Axis::Column,
-                       targetSlm, -sign, pairSeparation(targetSlm));
     // A transfer can unblock a chain of earlier moves. Only its last
     // vacancy is available to subsequent groups.
     for (const auto q : movements | std::views::keys) {
