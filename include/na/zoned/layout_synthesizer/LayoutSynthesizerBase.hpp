@@ -32,9 +32,10 @@ public:
     std::vector<Routing> routing;     ///< The routing of the qubits
   };
   /**
-   * @brief Place and route the qubits from their starting storage sites.
-   * @param initialPlacement Distinct storage traps from this architecture, in
-   * qubit order.
+   * @brief Place and route the qubits from their starting sites.
+   * @details Qubits can start in storage or entanglement traps.
+   * @param initialPlacement Distinct sites from this architecture, in qubit
+   * order.
    * @param twoQubitGateLayers Two-qubit gates grouped by layer.
    * @param reuseQubits Qubits eligible for reuse between consecutive layers.
    * @return The placements and the routes between them.

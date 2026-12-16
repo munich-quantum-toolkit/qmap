@@ -27,8 +27,9 @@ public:
 
   /**
    * @brief Place the qubits for each gate layer.
-   * @param initialPlacement Distinct storage traps from this architecture, in
-   * qubit order.
+   * @details Qubits can start in storage or entanglement traps.
+   * @param initialPlacement Distinct sites from this architecture, in qubit
+   * order.
    * @param twoQubitGateLayers Two-qubit gates grouped by layer.
    * @param reuseQubits Qubits eligible for reuse between consecutive layers.
    * @return The initial placement and the placements during and after each

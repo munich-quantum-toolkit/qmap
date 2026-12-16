@@ -271,6 +271,23 @@ TEST_F(AStarPlacerPlaceTest, WindowExpansion) {
     const auto& gates = placement[1];
     EXPECT_EQ(SiteSet(gates.begin(), gates.end()).size(), 4U);
   }
+
+  // Five of six atoms must return to storage. Only four vacancies are
+  // near the three pairs. The fifth is on the opposite side of the array.
+  auto initial = architecture.makeInitialPlacement(399);
+  initial.erase(initial.begin(), initial.begin() + 4);
+  const auto& pair = *architecture.entanglementZones.front();
+  for (size_t row = 0; row < 3; ++row) {
+    initial.emplace_back(pair.front(), row, 0);
+    initial.emplace_back(pair.back(), row, 0);
+  }
+  HeuristicPlacer defaults(architecture, {});
+  const auto result = defaults.place(
+      std::move(initial), {{{395, 396}, {397, 398}, {399, 400}}}, {});
+  const auto& final = result.back();
+  EXPECT_EQ(SiteSet(final.begin(), final.end()).size(), 401U);
+  EXPECT_THAT(final, ::testing::Contains(
+                         Site{*architecture.storageZones.front(), 0, 19}));
 }
 TEST(HeuristicPlacerTest, PlacementForTwoStorageSLMs) {
   const auto architecture = Architecture::fromJSON(R"({

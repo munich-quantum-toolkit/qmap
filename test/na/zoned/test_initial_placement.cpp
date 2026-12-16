@@ -12,11 +12,14 @@
 #include "na/ir/NAComputation.hpp"
 #include "na/ir/entities/Location.hpp"
 #include "na/ir/operations/NAComputationGlobalCZOperation.hpp"
+#include "na/ir/operations/NAComputationLoadOperation.hpp"
 #include "na/ir/operations/NAComputationOperation.hpp"
+#include "na/ir/operations/NAComputationStoreOperation.hpp"
 #include "na/zoned/Architecture.hpp"
 #include "na/zoned/Compiler.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <fstream>
 #include <gmock/gmock-matchers.h>
@@ -124,6 +127,75 @@ TYPED_TEST(InitialPlacementTest, ReturnsAtomsWhenNearestArrayIsFull) {
   }
 }
 
+TYPED_TEST(InitialPlacementTest, ChangesPartnerWithThreeStorageTraps) {
+  auto spec = nlohmann::json::parse(std::ifstream(TEST_TWO_STORAGE_ARRAYS));
+  auto& storage = spec["storage_zones"][0]["slms"];
+  storage.erase(1);
+  storage[0].update({{"r", 1}, {"c", 3}});
+  for (auto& slm : spec["entanglement_zones"][0]["slms"]) {
+    slm["c"] = 1;
+  }
+  const auto arch = Architecture::fromJSON(spec);
+  const std::set<Location> storageTraps{{2, 8}, {5, 8}, {8, 8}};
+  const std::set<Location> pair{{3, 26}, {5, 26}};
+  const std::vector<SiteAddress> sites{
+      {3, 0, 0}, {2, 0, 0}, {0, 0, 1}, {0, 0, 0}};
+  const std::vector<Location> initial{{5, 26}, {3, 26}, {5, 8}, {2, 8}};
+
+  // The reverse order displaces one of the atoms before the first CZ.
+  for (const auto partners : {std::array{1U, 2U}, std::array{2U, 1U}}) {
+    qc::QuantumComputation circuit(4);
+    for (const auto partner : partners) {
+      circuit.cz(0, partner);
+    }
+    const auto check = [&](const NAComputation& program) {
+      const auto [valid, reason] = program.validate();
+      ASSERT_TRUE(valid) << reason;
+      ASSERT_EQ(program.getAtomsSize(), initial.size());
+      size_t layer = 0;
+      size_t loaded = 0;
+      for (const auto& op : program) {
+        if (op->is<NAComputationLoadOperation>()) {
+          loaded += op->as<NAComputationLoadOperation>().getAtoms().size();
+        } else if (op->is<NAComputationStoreOperation>()) {
+          loaded -= op->as<NAComputationStoreOperation>().getAtoms().size();
+        } else if (op->is<NAComputationGlobalCZOperation>()) {
+          ASSERT_LT(layer, partners.size());
+          EXPECT_EQ(loaded, 0U);
+          const auto& zones =
+              op->as<NAComputationGlobalCZOperation>().getZones();
+          ASSERT_EQ(zones.size(), 1U);
+          for (size_t q = 0; q < initial.size(); ++q) {
+            const bool active = q == 0 || q == partners[layer];
+            const auto position = program.getLocationOfAtomAfterOperation(
+                *program.getAtoms()[q], *op);
+            EXPECT_EQ(zones.front()->contains(position), active);
+            EXPECT_THAT(active ? pair : storageTraps,
+                        ::testing::Contains(position))
+                << "CZ layer " << layer << ", qubit " << q;
+          }
+          ++layer;
+        }
+      }
+      ASSERT_EQ(layer, partners.size());
+      EXPECT_EQ(loaded, 0U);
+      for (size_t q = 0; q < initial.size(); ++q) {
+        const auto& atom = *program.getAtoms()[q];
+        EXPECT_EQ(program.getInitialLocations().at(&atom), initial[q]);
+        const auto end = program.getLocationOfAtomAfterOperation(
+            atom, **std::prev(program.end()));
+        EXPECT_TRUE(storageTraps.contains(end) || pair.contains(end)) << end;
+      }
+    };
+    check(TypeParam(arch).compile(circuit, sites));
+    if constexpr (std::is_same_v<TypeParam, RoutingAgnosticCompiler>) {
+      typename TypeParam::Config config;
+      config.layoutSynthesizerConfig.placerConfig.dynamicPlacement = false;
+      check(TypeParam(arch, config).compile(circuit, sites));
+    }
+  }
+}
+
 TYPED_TEST(InitialPlacementTest, ParallelGatesAcrossZones) {
   // Both gates prefer the left pair. The other pair is 255 columns away.
   auto spec = nlohmann::json::parse(std::ifstream(TEST_TWO_STORAGE_ARRAYS));
@@ -150,26 +222,31 @@ TYPED_TEST(InitialPlacementTest, ParallelGatesAcrossZones) {
   qc::QuantumComputation circuit(4);
   circuit.cz(0, 1);
   circuit.cz(2, 3);
-  const std::vector<SiteAddress> sites{
+  const std::vector<SiteAddress> stored{
       {0, 0, 3}, {0, 1, 4}, {0, 1, 2}, {0, 0, 2}};
-  const auto program = TypeParam(arch, config).compile(circuit, sites);
-  const auto [valid, reason] = program.validate();
-  ASSERT_TRUE(valid) << reason;
-  const auto cz = std::ranges::find_if(program, [](const auto& op) {
-    return op->template is<NAComputationGlobalCZOperation>();
-  });
-  ASSERT_NE(cz, program.end());
-  const auto location = [&](size_t q) {
-    return program.getLocationOfAtomAfterOperation(*program.getAtoms()[q],
-                                                   **cz);
-  };
-  EXPECT_EQ(location(0).y, location(1).y);
-  EXPECT_EQ(location(2).y, location(3).y);
-  const std::set<Location> targets{location(0), location(1), location(2),
-                                   location(3)};
-  EXPECT_THAT(targets,
-              ::testing::ElementsAre(Location{3, 26}, Location{5, 26},
-                                     Location{768, 28}, Location{770, 28}));
+  // Both pairs are occupied, with the wrong partners on opposite arrays.
+  const std::vector<SiteAddress> crossed{
+      {2, 0, 0}, {4, 0, 0}, {3, 0, 0}, {5, 0, 0}};
+  for (const auto& sites : {stored, crossed}) {
+    const auto program = TypeParam(arch, config).compile(circuit, sites);
+    const auto [valid, reason] = program.validate();
+    ASSERT_TRUE(valid) << reason;
+    const auto cz = std::ranges::find_if(program, [](const auto& op) {
+      return op->template is<NAComputationGlobalCZOperation>();
+    });
+    ASSERT_NE(cz, program.end());
+    const auto location = [&](size_t q) {
+      return program.getLocationOfAtomAfterOperation(*program.getAtoms()[q],
+                                                     **cz);
+    };
+    EXPECT_EQ(location(0).y, location(1).y);
+    EXPECT_EQ(location(2).y, location(3).y);
+    const std::set<Location> targets{location(0), location(1), location(2),
+                                     location(3)};
+    EXPECT_THAT(targets,
+                ::testing::ElementsAre(Location{3, 26}, Location{5, 26},
+                                       Location{768, 28}, Location{770, 28}));
+  }
 }
 
 TEST(InitialStoragePlacementTest, InvalidFillings) {
@@ -191,8 +268,16 @@ TEST(InitialStoragePlacementTest, InvalidFillings) {
   rejects({{0, 0, 0}, {99, 0, 0}}, "Unknown SLM ID 99");
   rejects({{0, 0, 0}, {0, 2, 0}}, "outside SLM 0");
   rejects({{0, 0, 0}, {17, 0, 2}}, "outside SLM 17");
-  rejects({{0, 0, 0}, {2, 0, 0}}, "entanglement zone");
+  rejects({{2, 1, 0}, {0, 0, 0}}, "outside SLM 2");
+  rejects({{2, 0, 0}, {2, 0, 0}}, "Multiple qubits occupy");
   rejects({{0, 0, 0}, {0, 0, 0}}, "Multiple qubits occupy");
+
+  const std::vector<SiteAddress> stored{{17, 0, 0}};
+  const std::vector<SiteAddress> entangling{{2, 0, 0}};
+  EXPECT_EQ(arch.resolveStoragePlacement(stored),
+            arch.resolveInitialPlacement(stored));
+  EXPECT_THROW((void)arch.resolveStoragePlacement(entangling),
+               std::invalid_argument);
 }
 
 TEST(InitialStoragePlacementTest, OnlyReferencedIDsMustBeUnique) {

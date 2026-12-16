@@ -12,9 +12,8 @@ releases may include breaking changes.
 
 ### Added
 
-- ✨ Allow callers to choose the starting storage trap for each qubit in both
-  zoned compilers. In Python, pass `(slm_id, row, column)` tuples in qubit order
-  with `initial_placement` ([#1271]) ([**@denialhaag**], [**@burgholzer**])
+- ✨ Allow both zoned compilers to start each qubit in a storage or entanglement
+  trap ([#1271], [#1282]) ([**@denialhaag**], [**@burgholzer**])
 - ✨ Allow zoned architectures to declare global and local single-qubit gates
   and CZ ([#1272]) ([**@denialhaag**], [**@burgholzer**])
 - ✨ Support R rotations in both zoned compilers with or without a native gate
@@ -23,6 +22,9 @@ releases may include breaking changes.
 
 ### Changed
 
+- 🐛 Require distinct trap positions, matching dimensions for paired arrays, and
+  valid CZ zone coverage when loading a zoned architecture ([#1282])
+  ([**@denialhaag**], [**@burgholzer**])
 - 💥 Change the first argument of the C++ `place` and `synthesize` methods from
   a qubit count to a `Placement` ([#1271]) ([**@denialhaag**],
   [**@burgholzer**])
@@ -56,11 +58,11 @@ releases may include breaking changes.
 - 🐛 Make greedy placement and layer splitting in the superconducting heuristic
   mapper independent of the iteration order of the two-qubit gate counts
   ([#1241]) ([**@burgholzer**])
-- 🐛 Preserve global Hadamards and other supported single-qubit gates in zoned
-  neutral-atom compilation ([#1240]) ([**@burgholzer**])
-- 🐛 Select the nearest free storage column in constant time during zoned
-  neutral-atom placement, including on arrays that share column coordinates
-  ([#1238]) ([**@burgholzer**])
+- 🐛 Preserve global Hadamards and other supported single-qubit gates in both
+  zoned compilers ([#1240]) ([**@burgholzer**])
+- 🐛 Let the routing-aware compiler find the nearest free storage column in
+  constant time, including on arrays that share column coordinates ([#1238])
+  ([**@burgholzer**])
 - 🐛 Clarify when the zoned neutral-atom A* placer reaches its queue limit
   ([#1237]) ([**@burgholzer**])
 - 🐛 Preserve controlled and native two-qubit gates in both superconducting
@@ -419,6 +421,7 @@ _📚 Refer to the [GitHub Release Notes] for previous changelogs._
 
 <!-- PR links (sorted by PR number in descending order) -->
 
+[#1282]: https://github.com/munich-quantum-toolkit/qmap/pull/1282
 [#1279]: https://github.com/munich-quantum-toolkit/qmap/pull/1279
 [#1272]: https://github.com/munich-quantum-toolkit/qmap/pull/1272
 [#1271]: https://github.com/munich-quantum-toolkit/qmap/pull/1271

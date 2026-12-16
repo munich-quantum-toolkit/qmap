@@ -71,7 +71,8 @@ public:
     /**
      * @brief Target number of options per job as a fraction of the job count.
      * @details The window grows until it reaches this target or covers the
-     * array.
+     * array. For positive shares, the placer can expand a storage window
+     * further when returning atoms compete for the same traps.
      */
     double windowShare = 0.8;
     /// Enum of available heuristic methods used for the search.
@@ -743,47 +744,33 @@ private:
       -> std::pair<RowColumnMap<size_t>, RowColumnMap<size_t>>;
 
   /**
-   * @brief This function places the atoms corresponding to gates in the
-   * entanglement zone.
-   * @details After this placement has been performed, the activation of the
-   * Rydberg beam will execute the gates in the given layer. Afterward, the
-   * next placement for moving (non-reuse) qubits back to the storage zone is
-   * determined by @ref placeAtomsInStorageZone.
-   * @param previousPlacement is a reference to the previous placement of the
-   * atoms
-   * @param reuseQubits is a reference to the atoms that may have been reused,
-   * i.e., they have remained in the entanglement zone and do not need to be
-   * considered for the current placement.
-   * @param twoQubitGates is a list of all two-qubit gates that must be placed
-   * in the current layer.
-   * @param nextReuseQubits is a reference to the atoms that can be reused for
-   * the next layer. Those atoms are taken into account when calculating the
-   * lookahead for gates with reuse atoms.
-   * @param nextTwoQubitGates is a list of all two-qubit gates in the next
-   * two-qubit gate layer used to calculate the lookahead.
-   * @return the placement of the atoms for the current two-qubit gate layer.
+   * @brief Place the current CZ layer in entanglement traps.
+   * @details If an operand already occupies an available entanglement pair,
+   * keep it in place. Assign the remaining gates to free pairs.
+   * @param previousPlacement Atom sites before the CZ layer.
+   * @param twoQubitGates Gates to place in this layer.
+   * @param nextReuseQubits Qubits eligible for reuse in the next CZ layer.
+   * @param nextTwoQubitGates Gates used to estimate the distance to each
+   * reused qubit's next partner.
+   * @return Atom sites during the CZ layer.
    */
   [[nodiscard]] auto placeGatesInEntanglementZone(
       const Placement& previousPlacement,
-      const std::unordered_set<qc::Qubit>& reuseQubits,
       const TwoQubitGateLayer& twoQubitGates,
       const std::unordered_set<qc::Qubit>& nextReuseQubits,
       const TwoQubitGateLayer& nextTwoQubitGates) -> Placement;
 
   /**
-   * @brief This function places qubits from the entanglement zone in the
-   * storage zone after a rydberg gate has been performed.
-   * @param previousPlacement is a reference to the previous placement of the
-   * atoms.
-   * @param reuseQubits is a reference to the atoms that can be reused, i.e.,
-   * remain in the entanglement zone for the next two-qubit gate layer.
-   * @param twoQubitGates is a list of all two-qubit gates that have been
-   * executed in the previous two-qubit gate layer. Those atoms are located in
-   * the entanglement zone and must be moved back to the storage zone except
-   * those that are reused.
-   * @param nextTwoQubitGates is a list of all two-qubit gates in the next
-   * two-qubit gate layer used to calculate the lookahead.
-   * @return the placement of the atoms for the current single-qubit gate layer.
+   * @brief Place atoms after the current CZ layer.
+   * @details Atoms can remain in entanglement traps for reuse or when there
+   * are too few storage traps.
+   * @param previousPlacement Atom sites during the CZ layer.
+   * @param reuseQubits Qubits eligible to stay in the entanglement zone for
+   * the next CZ layer.
+   * @param twoQubitGates Gates that have just executed.
+   * @param nextTwoQubitGates Gates used to estimate the distance to the next
+   * interaction.
+   * @return Atom sites after the CZ layer.
    */
   auto placeAtomsInStorageZone(const Placement& previousPlacement,
                                const std::unordered_set<qc::Qubit>& reuseQubits,

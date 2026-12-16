@@ -52,12 +52,9 @@ public:
     size_t windowSize = 10;
 
     /**
-     * This flag indicates whether the placement between gates is dynamic.
-     * @details If this flag is true, then the next placement in the storage
-     * zone is computed via the minimal vertex matching algorithm. If this
-     * flag is false, then the initial placement for the placement in the
-     * storage through all layers and only the placement in the entanglement
-     * zone is computed via the minimal vertex matching algorithm.
+     * @brief Choose new storage sites between CZ layers.
+     * @details If disabled, atoms return to their initial sites unless reused
+     * for the next CZ layer.
      */
     bool dynamicPlacement = true;
     NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(Config, useWindow, windowSize,

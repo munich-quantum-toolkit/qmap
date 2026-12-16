@@ -101,7 +101,7 @@ class RoutingAgnosticCompiler:
             max_filling_factor: The maximum filling factor for the entanglement zone, i.e., it sets the limit for the maximum number of entangling gates that are scheduled in parallel
             use_window: Whether to use a window for the placer
             window_size: The size of the window for the placer
-            dynamic_placement: Whether to use dynamic placement for the placer
+            dynamic_placement: Whether to choose new storage sites between CZ layers. If false, atoms return to their initial sites unless reused.
             routing_method: The routing method that should be used for the independent set router
             prefer_split: The threshold factor for group merging decisions during routing.
             warn_unsupported_gates: Whether to warn about unsupported gates in the code generator
@@ -129,7 +129,7 @@ class RoutingAgnosticCompiler:
 
         Args:
             qc: The quantum circuit.
-            initial_placement: Storage traps in qubit order.
+            initial_placement: Storage or entanglement traps in qubit index order.
                 Each entry is an (SLM ID, row, column) tuple with zero-based row and
                 column indices. Omit this argument for automatic placement.
 
@@ -138,7 +138,8 @@ class RoutingAgnosticCompiler:
 
         Raises:
             ValueError: If the number of sites differs from the number of qubits,
-                a site is invalid, or two qubits occupy the same position.
+                a site is invalid, two qubits occupy the same position, or there are
+                too few free traps for a rearrangement.
         """
 
     def stats(self) -> dict[str, float]:
@@ -217,7 +218,7 @@ class RoutingAwareCompiler:
 
         Args:
             qc: The quantum circuit.
-            initial_placement: Storage traps in qubit order.
+            initial_placement: Storage or entanglement traps in qubit index order.
                 Each entry is an (SLM ID, row, column) tuple with zero-based row and
                 column indices. Omit this argument for automatic placement.
 
@@ -226,7 +227,8 @@ class RoutingAwareCompiler:
 
         Raises:
             ValueError: If the number of sites differs from the number of qubits,
-                a site is invalid, or two qubits occupy the same position.
+                a site is invalid, two qubits occupy the same position, or there are
+                too few free traps for a rearrangement.
         """
 
     def stats(self) -> dict[str, float]:
