@@ -29,6 +29,7 @@
 #include "na/zoned/Types.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -178,7 +179,33 @@ auto CodeGenerator::appendTwoQubitGates(
 namespace {
 enum class Axis { Row, Column };
 enum class Transfer { Load, Store };
-enum class SiteKind { Storage, Left, Right };
+enum class SiteKind { Unpaired, Left, Right };
+
+auto pairSeparation(const SLM& slm) -> int64_t {
+  if (const auto* pair = slm.entanglementZone_) {
+    return std::abs(static_cast<int64_t>(pair->back().location.first) -
+                    static_cast<int64_t>(pair->front().location.first));
+  }
+  return 0;
+}
+
+/// Paired transfers park AOD lines between consecutive pairs of columns.
+auto pairedGrid(const SLM& slm) -> const std::array<SLM, 2>* {
+  const auto* pair = slm.entanglementZone_;
+  if (pair == nullptr) {
+    return nullptr;
+  }
+  const auto& [first, second] = *pair;
+  if (first.location.second != second.location.second ||
+      first.siteSeparation != second.siteSeparation) {
+    return nullptr;
+  }
+  const auto pitch = static_cast<int64_t>(first.siteSeparation.first);
+  const auto gap = pitch - pairSeparation(slm);
+  // Column transfers divide the gap into thirds. Row transfers park each
+  // column a quarter pitch toward its neighbor.
+  return gap / 3 > 0 && gap > 2 * (pitch / 4) ? pair : nullptr;
+}
 
 struct Position {
   int64_t x;
@@ -190,8 +217,8 @@ auto getPosition(const Architecture& architecture, const Site& site)
     -> Position {
   const auto& [slm, row, col] = site;
   const auto [x, y] = architecture.exactSLMLocation(slm, row, col);
-  auto kind = SiteKind::Storage;
-  if (const auto* zone = slm.get().entanglementZone_) {
+  auto kind = SiteKind::Unpaired;
+  if (const auto* zone = pairedGrid(slm.get())) {
     const auto& left =
         zone->front().location.first < zone->back().location.first
             ? zone->front()
@@ -210,10 +237,10 @@ struct Movement {
   }
 };
 
-/// The first column selects storage or paired spacing for the whole batch.
+/// The first column selects regular or paired spacing for the whole batch.
 auto batchKind(SiteKind first, SiteKind candidate) -> SiteKind {
-  if (first == SiteKind::Storage) {
-    return SiteKind::Storage;
+  if (first == SiteKind::Unpaired) {
+    return SiteKind::Unpaired;
   }
   return candidate == SiteKind::Left ? SiteKind::Left : SiteKind::Right;
 }
@@ -228,7 +255,7 @@ struct LineSpacing {
   int64_t pairSeparation;
 
   [[nodiscard]] auto paired(SiteKind kind) const -> bool {
-    return axis == Axis::Column && kind != SiteKind::Storage;
+    return axis == Axis::Column && kind != SiteKind::Unpaired;
   }
   /// Divide the space between entanglement pairs into three gaps.
   [[nodiscard]] auto pairOffset() const -> int64_t {
@@ -530,7 +557,7 @@ public:
       } else {
         const auto dx = static_cast<int64_t>(slm.siteSeparation.first);
         auto shift = dx / 2;
-        if (site.kind != SiteKind::Storage) {
+        if (site.kind != SiteKind::Unpaired) {
           shift = site.kind == SiteKind::Left ? -dx / 4 : dx / 4;
         }
         perpendicular[move.source.x] = site.x + (offset ? shift : 0);
@@ -686,18 +713,11 @@ auto CodeGenerator::appendRearrangement(
     const auto sign = sourceY < targetY ? 1 : -1;
     const auto& sourceSlm = std::get<0>(startPlacement[qubits.front()]).get();
     const auto& targetSlm = std::get<0>(targetPlacement[qubits.front()]).get();
-    const auto separation = [](const SLM& slm) -> int64_t {
-      if (const auto* pair = slm.entanglementZone_) {
-        return std::abs(static_cast<int64_t>(pair->back().location.first) -
-                        static_cast<int64_t>(pair->front().location.first));
-      }
-      return 0;
-    };
     RearrangementGenerator generator(movements, atoms, code);
     generator.transfer(Transfer::Load, loadColumns ? Axis::Column : Axis::Row,
-                       sourceSlm, sign, separation(sourceSlm));
+                       sourceSlm, sign, pairSeparation(sourceSlm));
     generator.transfer(Transfer::Store, storeRows ? Axis::Row : Axis::Column,
-                       targetSlm, -sign, separation(targetSlm));
+                       targetSlm, -sign, pairSeparation(targetSlm));
     // A transfer can unblock a chain of earlier moves. Only its last
     // vacancy is available to subsequent groups.
     for (const auto q : movements | std::views::keys) {
@@ -705,11 +725,10 @@ auto CodeGenerator::appendRearrangement(
     }
   };
 
-  // Parking AOD lines uses the pitch and origin of one grid at each end.
-  // The two SLMs of an entanglement zone form one grid of paired traps.
   const auto grid = [](const Site& site) {
     const auto& slm = std::get<0>(site).get();
-    return slm.isStorage() ? &slm : &slm.entanglementZone_->front();
+    const auto* pair = pairedGrid(slm);
+    return pair == nullptr ? &slm : &pair->front();
   };
   const auto grids = [&](qc::Qubit q) {
     return std::pair{grid(startPlacement.at(q)), grid(targetPlacement.at(q))};
