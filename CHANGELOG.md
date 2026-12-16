@@ -12,7 +12,7 @@ releases may include breaking changes.
 
 ### Added
 
-- ✨ Compile zoned circuits from MQT NAViz machine files with trap arrays
+- ✨ Use MQT NAViz machine files with trap arrays in both zoned compilers
   ([#1283]) ([**@denialhaag**], [**@burgholzer**])
 - ✨ Allow both zoned compilers to start each qubit in a storage or entanglement
   trap ([#1271], [#1282]) ([**@denialhaag**], [**@burgholzer**])
@@ -25,8 +25,7 @@ releases may include breaking changes.
 ### Changed
 
 - 💥 Replace the C++ `exportNAVizMachine` overloads with `toNamachineFile` and
-  `toNamachineString`. Store each CZ zone's name and bounds together in
-  `Architecture::rydbergZones` ([#1283]) ([**@denialhaag**], [**@burgholzer**])
+  `toNamachineString` ([#1283]) ([**@denialhaag**], [**@burgholzer**])
 - 🐛 Require distinct trap positions, matching dimensions for paired arrays, and
   valid CZ zone coverage when loading a zoned architecture ([#1282])
   ([**@denialhaag**], [**@burgholzer**])
@@ -45,14 +44,12 @@ releases may include breaking changes.
 ### Fixed
 
 - 🐛 Fill storage arrays in order during automatic placement in both zoned
-  compilers. After a CZ gate, atoms can return to another array when the nearest
-  storage array is full ([#1269]) ([**@denialhaag**], [**@burgholzer**])
+  compilers ([#1269], [#1283]) ([**@denialhaag**], [**@burgholzer**])
 - 🐛 Correct the direction of $V$ and $V^\dagger$ rotations in both zoned
   compilers ([#1272]) ([**@burgholzer**])
-- 🐛 Export the global rotation zone for MQT NAViz so rotations reach atoms in
-  both storage and entanglement arrays. Match CZ zone names to the compiled
-  program even when entanglement zone IDs differ from Rydberg range indices
-  ([#1258]) ([**@denialhaag**], [**@burgholzer**])
+- 🐛 Export the global Y rotation zone and match CZ zone names to the compiled
+  program so MQT NAViz can resolve both targets ([#1258], [#1283])
+  ([**@denialhaag**], [**@burgholzer**])
 - 🐛 Restore the initial atom placement for each hybrid mapping run. Preserve
   abstract routing operations during native conversion. Use the current atom
   placement for synthesis adjacency and score buffered operations in circuit
