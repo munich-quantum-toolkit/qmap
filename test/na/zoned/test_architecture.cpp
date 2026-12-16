@@ -20,6 +20,10 @@
 #include <nlohmann/json.hpp>
 #include <sstream>
 #include <stdexcept>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <utility>
 
 namespace na::zoned {
 constexpr std::string_view architectureJson = R"({
@@ -143,24 +147,140 @@ TEST(ArchitectureTest, NearestSitesAcrossArrays) {
 }
 TEST_F(TwoZoneArchitectureTest, FailedExportPreservesMachineFile) {
   const auto path = arch.name + ".namachine";
-  ASSERT_NO_THROW(arch.exportNAVizMachine(path));
-  EXPECT_THROW(Architecture{}.exportNAVizMachine(path), std::runtime_error);
+  const auto original = arch.toNamachineString();
+  ASSERT_NO_THROW(arch.toNamachineFile(path));
+  const auto id = arch.storageZones.front()->id;
+  arch.storageZones.front()->id = arch.entanglementZones.front()->front().id;
+  EXPECT_THROW(arch.toNamachineFile(path), std::invalid_argument);
+  arch.storageZones.front()->id = id;
+  arch.playback.interaction = 1;
+  EXPECT_THROW(arch.toNamachineFile(path), std::invalid_argument);
+  arch.playback.interaction = 10;
+  arch.playback.maxSpeed = 1e-20;
+  EXPECT_THROW(arch.toNamachineFile(path), std::invalid_argument);
+  arch.playback.maxSpeed = 30;
+  arch.operationDurations->timeRydbergGate =
+      std::numeric_limits<double>::infinity();
+  EXPECT_THROW(arch.toNamachineFile(path), std::invalid_argument);
   std::ostringstream contents;
   contents << std::ifstream(path).rdbuf();
-  EXPECT_EQ(contents.str(), arch.exportNAVizMachine());
+  EXPECT_EQ(contents.str(), original);
   std::filesystem::remove(path);
 }
+TEST_F(TwoZoneArchitectureTest, MachineFileErrors) {
+  const auto path =
+      (std::filesystem::path(TEST_FOUR_ATOMS_MACHINE) / "missing").string();
+  EXPECT_THAT([&] { return Architecture::fromNamachineFile(path); },
+              ::testing::ThrowsMessage<std::invalid_argument>(
+                  ::testing::HasSubstr(path)));
+  EXPECT_THAT(
+      [&] { arch.toNamachineFile(path); },
+      ::testing::ThrowsMessage<std::runtime_error>(::testing::HasSubstr(path)));
+}
 TEST(ArchitectureTest, ExportEmptyArchitecture) {
-  EXPECT_THROW(Architecture{}.exportNAVizMachine(), std::runtime_error);
+  EXPECT_THROW(std::ignore = Architecture{}.toNamachineString(),
+               std::runtime_error);
 }
 TEST(ArchitectureTest, ExportMultipleRangesForOneEntanglementZone) {
   auto spec = nlohmann::json::parse(architectureJson);
   spec["rydberg_range"] = {{{0, 58}, {65, 85}}, {{0, 86}, {65, 105}}};
-  const auto machine = Architecture::fromJSON(spec).exportNAVizMachine();
+  const auto machine = Architecture::fromJSON(spec).toNamachineString();
   EXPECT_THAT(machine,
-              ::testing::HasSubstr(
-                  "zone zone_cz1 {\n    from: (0, 86)\n    to: (65, 105)\n}"));
+              ::testing::HasSubstr("zone zone_cz1 {\n    role: cz\n    from: "
+                                   "(0, 86)\n    to: (65, 105)\n}"));
 }
+TEST_F(TwoZoneArchitectureTest, ImportCompilerSettings) {
+  arch.operationDurations->timeRydbergGate = 1e-8;
+  const auto imported =
+      Architecture::fromNamachineString(arch.toNamachineString());
+  ASSERT_TRUE(imported.operationDurations);
+  EXPECT_EQ(imported.operationDurations->timeRydbergGate, 1e-8);
+  EXPECT_EQ(imported.operationDurations->timeSingleQubitGate, 52);
+  EXPECT_EQ(imported.operationDurations->timeAtomTransfer, 15);
+  ASSERT_TRUE(imported.operationFidelities);
+  EXPECT_EQ(imported.operationFidelities->fidelityRydbergGate, 0.995);
+  EXPECT_EQ(imported.qubitT1, 1.5e6);
+  ASSERT_EQ(imported.aods.size(), 1);
+  EXPECT_EQ(imported.aods.front()->nRows, 20);
+  EXPECT_FALSE(imported.nativeGates);
+}
+
+TEST(ArchitectureTest, ImportOrderedArraysAndZoneIds) {
+  auto original = Architecture::fromJSONFile(TEST_TWO_STORAGE_ARRAYS);
+  original.playback.maxSpeed = 17.5;
+  std::swap(original.storageZones[0], original.storageZones[1]);
+  const auto machine = original.toNamachineString();
+  EXPECT_THAT(machine,
+              ::testing::HasSubstr("zone zone_cz0 {\n    role: cz\n    from: "
+                                   "(1, 24)\n    to: (21, 28)\n}"));
+  const auto imported = Architecture::fromNamachineString(machine);
+  EXPECT_EQ(imported.playback.maxSpeed, 17.5);
+  ASSERT_EQ(imported.storageZones.size(), 2);
+  EXPECT_EQ(imported.storageZones[0]->id, original.storageZones[0]->id);
+  EXPECT_EQ(imported.storageZones[1]->id, original.storageZones[1]->id);
+  ASSERT_EQ(imported.entanglementZones.size(), 1);
+  EXPECT_EQ(imported.entanglementZones.front()->front().entanglementId_, 7);
+  EXPECT_EQ(imported.rydbergZones, original.rydbergZones);
+  EXPECT_FALSE(imported.operationDurations);
+  EXPECT_FALSE(imported.operationFidelities);
+  EXPECT_FALSE(imported.qubitT1);
+}
+
+TEST(ArchitectureTest, RejectUnsupportedNamachine) {
+  std::ostringstream machine;
+  machine << std::ifstream(TEST_FOUR_ATOMS_MACHINE).rdbuf();
+  ASSERT_TRUE(machine);
+  const auto rejects = [&](std::string_view from, std::string_view to,
+                           const char* message) {
+    auto edited = machine.str();
+    const auto pos = edited.find(from);
+    ASSERT_NE(pos, std::string::npos) << from;
+    edited.replace(pos, from.size(), to);
+    EXPECT_THAT([&] { return Architecture::fromNamachineString(edited); },
+                ::testing::ThrowsMessage<std::invalid_argument>(
+                    ::testing::HasSubstr(message)));
+  };
+  rejects("storage {", "trap legacy {", "Individual traps");
+  rejects("cz: true", "cz: false cz: true", "Duplicate machine property: cz");
+  rejects("array 2", "array 1", "Duplicate array ID");
+  rejects("columns: 1", "columns: 2", "matching row and column counts");
+  rejects("from: (6, 36)", "", "'from'");
+  rejects("to: (18, 44)", "to: (12, 44)", "share a CZ zone");
+  rejects("zone interaction_area", "zone atom0",
+          "reserved or duplicate CZ zone name");
+  rejects("role: cz", "role: storage", "requires CZ zones");
+  rejects("origin: (16, 8)", "origin: (16.5, 8)", "nonnegative integer");
+  rejects("origin: (14, 40)", "origin: (8, 40)", "share site");
+  rejects("from: (6, 36)", "from: (6, 8)", "Storage traps");
+  rejects("to: (18, 44)",
+          "to: (10, 44) } zone other { role: cz from: (12, 36) to: (18, 44)",
+          "share a CZ zone");
+  rejects("max_speed: 30", "max_speed: 0.00012345678901234567",
+          "playback range");
+  rejects("max_speed: 30", "max_speed: 18446744073709551615",
+          "Rounding 'max_speed' exceeds the MQT NAViz playback range");
+  rejects("cz: true", "local: {z,}", "after the comma");
+  rejects("unit: \"us\"", "unit: \"ns\"", "time in us");
+  rejects("unit: \"um\"", "unit: \"nm\"", "distances in um");
+  rejects("cz: true", "cnot: true", "Unsupported machine property: cnot");
+  rejects("interaction: 10.0", "interaction: 5.0", "interaction radius");
+}
+
+TEST(ArchitectureTest, ExportInteractionRadius) {
+  auto spec = nlohmann::json::parse(architectureJson);
+  auto& pair = spec["entanglement_zones"][0]["slms"];
+  // The maximum x and y offsets occur at different ends of their axes.
+  pair[1]["location"] = {7, 78};
+  pair[1]["site_separation"] = {14, 8};
+  auto arch = Architecture::fromJSON(spec);
+  EXPECT_THROW((void)arch.toNamachineString(), std::invalid_argument);
+  arch.playback.interaction = 12;
+  EXPECT_NO_THROW(
+      (void)Architecture::fromNamachineString(arch.toNamachineString()));
+  spec["native_gates"] = {{"cz", false}};
+  EXPECT_NO_THROW((void)Architecture::fromJSON(spec).toNamachineString());
+}
+
 TEST(ArchitectureTest, InvalidName) {
   nlohmann::json spec = R"({
   "name": 42

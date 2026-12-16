@@ -6,6 +6,8 @@
 #
 # Licensed under the MIT License
 
+"""Zoned neutral-atom architectures and compilers."""
+
 import enum
 from collections.abc import Sequence
 
@@ -42,18 +44,56 @@ class ZonedNeutralAtomArchitecture:
             ValueError: If the string is not a valid JSON string
         """
 
-    def to_namachine_file(self, filename: str) -> None:
-        """Write the architecture to a .namachine file.
+    @staticmethod
+    def from_namachine_file(filename: str) -> ZonedNeutralAtomArchitecture:
+        """Create an architecture from an MQT NAViz `.namachine` file.
 
         Args:
-            filename: The path to the .namachine file
+            filename: Path to the MQT NAViz machine file.
+
+        Returns:
+            The zoned architecture with its declared array order and native gates.
+
+        Raises:
+            ValueError: If the file cannot be read or the machine cannot be represented.
+        """
+
+    @staticmethod
+    def from_namachine_string(machine: str) -> ZonedNeutralAtomArchitecture:
+        """Create an architecture from an MQT NAViz `.namachine` string.
+
+        Args:
+            machine: Contents of the MQT NAViz machine file.
+
+        Returns:
+            The zoned architecture with its declared array order and native gates.
+
+        Raises:
+            ValueError: If the machine cannot be represented.
+        """
+
+    def to_namachine_file(self, filename: str) -> None:
+        """Write the architecture to an MQT NAViz `.namachine` file.
+
+        Args:
+            filename: Path to the MQT NAViz machine file.
+
+        Raises:
+            RuntimeError: If arrays are missing or the file cannot be written.
+            ValueError: If IDs are ambiguous, a CZ pair exceeds the interaction radius,
+                or MQT NAViz cannot represent a name or value.
         """
 
     def to_namachine_string(self) -> str:
-        """Get the architecture as a .namachine string.
+        """Return the architecture as an MQT NAViz `.namachine` string.
 
         Returns:
-            The architecture as a .namachine string
+            The machine description with its declared array order and native gates.
+
+        Raises:
+            RuntimeError: If storage or paired arrays are missing.
+            ValueError: If IDs are ambiguous, a CZ pair exceeds the interaction radius,
+                or MQT NAViz cannot represent a name or value.
         """
 
 class PlacementMethod(enum.Enum):

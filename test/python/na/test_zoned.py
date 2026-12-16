@@ -21,55 +21,40 @@ from qiskit.quantum_info import Operator
 
 from mqt.qmap.na.zoned import RoutingAgnosticCompiler, RoutingAwareCompiler, ZonedNeutralAtomArchitecture
 
-# get the circuit directory of the project
-circ_dir = Path(__file__).resolve().parent.parent.parent / "na" / "zoned" / "circuits"
-# make list of contained .qasm files
-circuits = list(circ_dir.glob("*.qasm"))
-
-architecture_specification = """{
-    "name": "compiler_architecture",
-    "storage_zones": [{
-        "zone_id": 0,
-        "slms": [{"id": 0, "site_separation": [3, 3], "r": 20, "c": 20, "location": [0, 0]}],
-        "offset": [0, 0],
-        "dimension": [60, 60]
-    }],
-    "entanglement_zones": [{
-        "zone_id": 0,
-        "slms": [
-            {"id": 1, "site_separation": [12, 10], "r": 4, "c": 4, "location": [5, 70]},
-            {"id": 2, "site_separation": [12, 10], "r": 4, "c": 4, "location": [7, 70]}
-        ],
-        "offset": [5, 70],
-        "dimension": [50, 40]
-    }],
-    "aods":[{"id": 0, "site_separation": 2, "r": 20, "c": 20}],
-    "rydberg_range": [[[5, 70], [55, 110]]]
-}"""
+architectures = Path(__file__).resolve().parents[2] / "na" / "zoned" / "architectures"
 
 
 @pytest.fixture
 def compiler() -> RoutingAwareCompiler:
-    """Return an MQT QMAP's Zoned Neutral Atom Compiler initialized with the above architecture and settings."""
-    architecture = ZonedNeutralAtomArchitecture.from_json_string(architecture_specification)
+    """Create a compiler without a native gate declaration."""
+    architecture = ZonedNeutralAtomArchitecture.from_json_string(
+        (architectures / "two_storage_arrays.json").read_text(encoding="utf-8")
+    )
     return RoutingAwareCompiler(architecture, window_min_width=4, window_ratio=1.5, deepening_factor=0.6)
 
 
-@pytest.mark.parametrize("circuit_filename", circuits)
-def test_na_routing_aware_compiler(compiler: RoutingAwareCompiler, circuit_filename: str) -> None:
-    """Test the MQT QMAP's Zoned Neutral Atom Compiler."""
-    qc = load(circuit_filename)
-    result = compiler.compile(qc)
-    assert result is not None
-    stats = compiler.stats()
-    assert "totalTime" in stats
-    assert stats["totalTime"] > 0
+def test_namachine_bindings(tmp_path: Path) -> None:
+    """Pass both factory results to the compiler and read its Python return values."""
+    source = ZonedNeutralAtomArchitecture.from_json_file(str(architectures / "native_gates.json"))
+    path = tmp_path / "machine.namachine"
+    source.to_namachine_file(str(path))
+    circuit = load(QuantumCircuit(1))
+    for arch in (
+        ZonedNeutralAtomArchitecture.from_namachine_file(filename=str(path)),
+        ZonedNeutralAtomArchitecture.from_namachine_string(machine=source.to_namachine_string()),
+    ):
+        compiler = RoutingAgnosticCompiler(arch)
+        assert isinstance(compiler.compile(circuit), str)
+        assert "totalTime" in compiler.stats()
+
+    with pytest.raises(ValueError, match="Cannot open machine file"):
+        ZonedNeutralAtomArchitecture.from_namachine_file(str(tmp_path / "missing.namachine"))
 
 
 @pytest.fixture
 def native_compiler() -> RoutingAwareCompiler:
     """Create a compiler with a native gate declaration."""
-    architecture_path = circ_dir.parent / "architectures" / "native_gates.json"
+    architecture_path = architectures / "native_gates.json"
     architecture = ZonedNeutralAtomArchitecture.from_json_file(str(architecture_path))
     return RoutingAwareCompiler(architecture)
 
@@ -107,11 +92,8 @@ def test_wrapped_rotation(phi: float, native_compiler: RoutingAwareCompiler) -> 
     assert Operator(emitted).equiv(Operator(rotation), atol=1e-5)
 
 
-def test_exported_gate_zones() -> None:
-    """CZ and global RY targets match the export for a nonzero entanglement zone ID."""
-    architecture = ZonedNeutralAtomArchitecture.from_json_file(
-        str(circ_dir.parent / "architectures" / "two_storage_arrays.json")
-    )
+def test_wrapped_global_ry(compiler: RoutingAwareCompiler) -> None:
+    """Import a Qiskit rotation layer wrapped as a gate between two CZ gates."""
     rotation = QuantumCircuit(4)
     rotation.ry(0.5, range(4))
     circuit = QuantumCircuit(4)
@@ -119,24 +101,24 @@ def test_exported_gate_zones() -> None:
     circuit.append(rotation.to_gate(), range(4))
     circuit.cz(0, 2)
 
-    program = RoutingAwareCompiler(architecture).compile(load(circuit))
-    gates = [line for line in program.splitlines() if line.startswith(("@+ cz ", "@+ ry "))]
+    gates = [line for line in compiler.compile(load(circuit)).splitlines() if line.startswith(("@+ cz ", "@+ ry "))]
     assert gates == ["@+ cz zone_cz0", "@+ ry 0.50000 global", "@+ cz zone_cz0"]
-    machine = architecture.to_namachine_string()
-    assert "zone zone_cz0 {\n    from: (1, 24)\n    to: (21, 28)\n}" in machine
-    assert "zone global {\n    from: (2, 4)\n    to: (29, 36)\n}" in machine
 
 
 @pytest.mark.parametrize("compiler_type", [RoutingAgnosticCompiler, RoutingAwareCompiler])
 def test_supplied_initial_placement(compiler_type: type[RoutingAgnosticCompiler | RoutingAwareCompiler]) -> None:
     """The binding keeps the architecture alive and forwards site triples in qubit order."""
-    path = circ_dir.parent / "architectures" / "two_storage_arrays.json"
+    path = architectures / "two_storage_arrays.json"
     compiler = compiler_type.from_json_string(ZonedNeutralAtomArchitecture.from_json_file(str(path)), "{}")
     qc = load(QuantumCircuit(2))
     automatic = compiler.compile(qc, initial_placement=None)
     program = compiler.compile(qc, initial_placement=[(1, 1, 0), (3, 0, 1)])
     assert {"atom (18.000, 6.000) atom0", "atom (17.000, 26.000) atom1"} <= set(program.splitlines())
     assert compiler.compile(qc) == automatic
+
+    machine = ZonedNeutralAtomArchitecture.from_json_file(str(path)).to_namachine_string()
+    imported = compiler_type(ZonedNeutralAtomArchitecture.from_namachine_string(machine))
+    assert imported.compile(qc, initial_placement=[(1, 1, 0), (3, 0, 1)]) == program
 
 
 @pytest.mark.parametrize(

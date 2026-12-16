@@ -6,6 +6,8 @@
 #
 # Licensed under the MIT License
 
+"""Neutral-atom mapping and state preparation."""
+
 from mqt.qmap.na import qdmi as qdmi
 from mqt.qmap.na import state_preparation as state_preparation
 from mqt.qmap.na import zoned as zoned

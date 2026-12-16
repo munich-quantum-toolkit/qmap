@@ -150,25 +150,59 @@ Returns:
 
 Raises:
     ValueError: If the string is not a valid JSON string)pb");
-  architecture.def(
-      "to_namachine_file",
-      [](na::zoned::Architecture& self, const std::string& filename) -> void {
-        self.exportNAVizMachine(filename);
-      },
-      "filename"_a, R"pb(Write the architecture to a .namachine file.
+
+  architecture.def_static(
+      "from_namachine_file", &na::zoned::Architecture::fromNamachineFile,
+      "filename"_a,
+      R"pb(Create an architecture from an MQT NAViz `.namachine` file.
 
 Args:
-    filename: The path to the .namachine file)pb");
-
-  architecture.def(
-      "to_namachine_string",
-      [](na::zoned::Architecture& self) -> std::string {
-        return self.exportNAVizMachine();
-      },
-      R"pb(Get the architecture as a .namachine string.
+    filename: Path to the MQT NAViz machine file.
 
 Returns:
-    The architecture as a .namachine string)pb");
+    The zoned architecture with its declared array order and native gates.
+
+Raises:
+    ValueError: If the file cannot be read or the machine cannot be represented.)pb");
+
+  architecture.def_static(
+      "from_namachine_string", &na::zoned::Architecture::fromNamachineString,
+      "machine"_a,
+      R"pb(Create an architecture from an MQT NAViz `.namachine` string.
+
+Args:
+    machine: Contents of the MQT NAViz machine file.
+
+Returns:
+    The zoned architecture with its declared array order and native gates.
+
+Raises:
+    ValueError: If the machine cannot be represented.)pb");
+
+  architecture.def(
+      "to_namachine_file", &na::zoned::Architecture::toNamachineFile,
+      "filename"_a,
+      R"pb(Write the architecture to an MQT NAViz `.namachine` file.
+
+Args:
+    filename: Path to the MQT NAViz machine file.
+
+Raises:
+    RuntimeError: If arrays are missing or the file cannot be written.
+    ValueError: If IDs are ambiguous, a CZ pair exceeds the interaction radius,
+        or MQT NAViz cannot represent a name or value.)pb");
+
+  architecture.def(
+      "to_namachine_string", &na::zoned::Architecture::toNamachineString,
+      R"pb(Return the architecture as an MQT NAViz `.namachine` string.
+
+Returns:
+    The machine description with its declared array order and native gates.
+
+Raises:
+    RuntimeError: If storage or paired arrays are missing.
+    ValueError: If IDs are ambiguous, a CZ pair exceeds the interaction radius,
+        or MQT NAViz cannot represent a name or value.)pb");
 
   //===--------------------------------------------------------------------===//
   // Placement Method Enum

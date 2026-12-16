@@ -34,11 +34,28 @@ architecture, add `native_gates` to its JSON file.
 Both zoned compilers now emit $V$ and $V^\dagger$ in the correct direction.
 Earlier versions interchanged the two gates.
 
-MQT QMAP now includes the `global` rotation zone in exported `.namachine` files.
-It also names CZ zones by their zero-based index in `rydberg_range`, matching
-the compiled program. Earlier exports omitted `global` and used the entanglement
-`zone_id` for CZ zones, so MQT NAViz could miss gate targets. Re-export the
-machine file for existing zoned `.naviz` programs.
+MQT QMAP now reads and writes MQT NAViz machine files with `storage` and
+`array_pair` blocks. Older trap-only exports lack the array spacing, pairing and
+native gate information needed for compilation. To compile from an older export,
+re-export its original JSON architecture. For playback of a new export, use an
+MQT NAViz build that supports array blocks. It derives the `global` rotation
+zone from the arrays. Re-export older machines if global rotations or CZ gates
+miss their targets. JSON architectures use `zone_cz0`, `zone_cz1`, and so on in
+`rydberg_range` order. Machine files keep their declared CZ zone names.
+
+Give each array a unique ID before exporting. Pair IDs and AOD IDs must also be
+unique within each group. When CZ is enabled, paired traps must be within the
+playback interaction radius. The default radius for JSON exports is 10 µm. MQT
+QMAP checks these conditions before it opens the output file.
+
+The C++ zoned architecture replaces the `exportNAVizMachine` overloads with
+separate file and string methods. Use `arch.toNamachineFile(filename)` to write
+a file, `arch.toNamachineString()` to get its contents, or
+`stream << arch.toNamachineString()` to write to a stream.
+
+In C++, replace the separate `rydbergRangeMinX`, `rydbergRangeMinY`,
+`rydbergRangeMaxX`, and `rydbergRangeMaxY` vectors with `arch.rydbergZones`.
+Each entry has a `name` and inclusive `minX`, `minY`, `maxX`, and `maxY` bounds.
 
 Regenerate compiled circuits that apply a Hadamard or another supported
 single-qubit gate to every atom in a custom gate. MQT QMAP emits a global Y

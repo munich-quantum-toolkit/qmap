@@ -131,9 +131,12 @@ not involved in a cz-gate are stored.
 :align: center
 ```
 
-To find an optimized sequence of target-specific instructions, we use one of the
-zoned neutral atom compilers. Each compiler requires first a specification of
-the architecture.
+Both compilers take a
+{py:class}`~mqt.qmap.na.zoned.ZonedNeutralAtomArchitecture`. Load a JSON
+specification as shown below, or load an MQT NAViz machine with
+{py:meth}`~mqt.qmap.na.zoned.ZonedNeutralAtomArchitecture.from_namachine_file`
+or
+{py:meth}`~mqt.qmap.na.zoned.ZonedNeutralAtomArchitecture.from_namachine_string`.
 
 ```{code-cell} ipython3
 from mqt.qmap.na.zoned import ZonedNeutralAtomArchitecture
@@ -190,9 +193,10 @@ compiler = RoutingAwareCompiler(arch)
 # compiler = RoutingAgnosticCompiler(arch)
 ```
 
-Compile the circuit to a `.naviz` program. To visualize it in
-[MQT NAViz](https://github.com/munich-quantum-toolkit/naviz), export the
-matching architecture with `arch.to_namachine_file("ghz8.namachine")`.
+The compiler returns a `.naviz` program. Export its matching machine with
+{py:meth}`~mqt.qmap.na.zoned.ZonedNeutralAtomArchitecture.to_namachine_file` and
+follow the
+[MQT NAViz playback instructions](https://mqt.readthedocs.io/projects/naviz/stable/usage.html).
 
 ```{code-cell} ipython3
 from mqt.core import load
@@ -237,3 +241,37 @@ circ = load(qc)
 code = compiler.compile(circ)
 print(code)
 ```
+
+## Compile from a machine file
+
+The four-atom example starts in storage and uses one pair of entanglement traps.
+Move the storage array by changing its `origin` and rerun the example to see the
+new starting positions.
+
+```{code-cell} ipython3
+from pathlib import Path
+from mqt.core.ir import QuantumComputation
+
+path = Path("../test/na/zoned/architectures/four_atoms.namachine")
+machine = ZonedNeutralAtomArchitecture.from_namachine_file(str(path))
+circuit = QuantumComputation(4)
+for partner in (1, 2, 3):
+    circuit.cz(0, partner)
+program = RoutingAgnosticCompiler(machine).compile(circuit)
+_ = Path("four_atoms.naviz").write_text(program, encoding="utf-8")
+```
+
+MQT QMAP reads rectangular storage arrays and pairs of equally sized arrays in
+declaration order. Array origins and spacings use nonnegative integer
+micrometers, with positive spacing on both axes. CZ instructions use the names
+of zones with `role: cz`. Both traps of each CZ pair must share a zone and lie
+within the interaction radius. MQT NAViz derives the `global` rotation zone from
+the array bounds.
+
+Arrays and AODs require IDs that are unique within each group. Array-pair IDs
+are optional and must be unique when supplied. MQT QMAP preserves native gates,
+AODs and calibration when declared. Omitting `native_gates` has the same meaning
+as in a JSON architecture. Playback times, speed and interaction distance are
+independent of calibration and must stay within the MQT NAViz playback range
+when stored as double-precision numbers. For older trap-only exports, re-export
+the original JSON architecture.
