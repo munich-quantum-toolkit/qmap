@@ -14,7 +14,7 @@ import pytest
 
 from mqt.qmap.ph.graph import (
     bar_fidelity,
-    construct_photon_graph,
+    construct_routing_graph,
     cross_fidelity,
     determine_routing_fidelities,
 )
@@ -148,20 +148,16 @@ class TestDetermineRoutingFidelities:
 
 def _edges(routing_graph) -> dict[tuple[int, int, int], float]:
     """Map ``(boundary, mode, next mode)`` to the edge weight between routing-region boundaries."""
-    graph, layers = routing_graph.graph, routing_graph.layers
-    position = {
-        node: (boundary, mode) for boundary, nodes in enumerate(layers[1:-1]) for mode, node in enumerate(nodes)
+    return {
+        (layer, mode, dest): cost
+        for layer, modes in enumerate(routing_graph.layers)
+        for mode, edges in enumerate(modes)
+        for dest, cost in edges
     }
-    edges = {}
-    for source, target, weight in graph.weighted_edge_list():
-        if source in position and target in position:
-            boundary, mode = position[source]
-            edges[boundary, mode, position[target][1]] = weight
-    return edges
 
 
-class TestConstructPhotonGraph:
-    """Tests for construct_photon_graph."""
+class TestConstructRoutingGraph:
+    """Tests for construct_routing_graph."""
 
     @staticmethod
     @pytest.mark.parametrize(("chip_dim", "target_dim"), [(4, 2), (6, 2), (8, 4)])
@@ -169,7 +165,7 @@ class TestConstructPhotonGraph:
         """Every mode has a bar edge and an MZI cross edge with ``-log`` fidelity weights."""
         reflectivities = [0.3 + 0.4 * (i % 7) / 7 for i in range(chip_dim * (chip_dim - 1))]
         bar, cross = determine_routing_fidelities(reflectivities, chip_dim)
-        routing_graph = construct_photon_graph(chip_dim, target_dim, 0, [0], set(), bar, cross)
+        routing_graph = construct_routing_graph(chip_dim, target_dim, bar, cross)
         expected = {}
         index = 0
         for layer in range(chip_dim - target_dim):
@@ -184,27 +180,21 @@ class TestConstructPhotonGraph:
         assert _edges(routing_graph) == pytest.approx(expected)
 
     @staticmethod
-    def test_source_and_sink_connect_only_port_and_exits(ideal_bs_chip4) -> None:
-        """The source reaches only the input port and only the exit modes reach the sink."""
-        bar, cross = determine_routing_fidelities(ideal_bs_chip4, 4)
-        routing_graph = construct_photon_graph(4, 2, 3, [1, 2], set(), bar, cross)
-        graph, layers = routing_graph.graph, routing_graph.layers
-        assert [layers[1].index(node) for node in graph.successor_indices(layers[0][0])] == [3]
-        assert sorted(layers[-2].index(node) for node in graph.predecessor_indices(layers[-1][0])) == [1, 2]
-
-    @staticmethod
-    def test_blocked_mzis_have_no_edges(ideal_bs_chip4) -> None:
-        """A blocked MZI removes all four edges of its two modes in that layer."""
-        bar, cross = determine_routing_fidelities(ideal_bs_chip4, 4)
-        edges = _edges(construct_photon_graph(4, 2, 0, [0], {(1, 1)}, bar, cross))
-        assert not any(layer == 1 and mode in {1, 2} for layer, mode, _ in edges)
-        assert edges[1, 0, 0] == edges[1, 3, 3] == pytest.approx(0.0)
+    def test_route_respects_endpoints_and_blocked_mzis(ideal_bs_chip4) -> None:
+        """Only mode 2 can reach mode 1 from the lower pair in the last layer."""
+        graph = construct_routing_graph(4, 2, *determine_routing_fidelities(ideal_bs_chip4, 4))
+        assert graph.route(3, [0, 1], set()) == ([3, 2, 1], 0.0)
+        assert graph.route(3, [0, 1], {(1, 1)}) == ([], math.inf)
+        assert graph.route(3, [3], {(1, 1)}) == ([3, 3, 3], 0.0)
+        late = construct_routing_graph(4, 2, *determine_routing_fidelities(ideal_bs_chip4, 4), lateness_weight=0.1)
+        assert late.route(3, [1, 3], set()) == ([3, 3, 3], 0.0)
+        assert late.route(3, [1], set()) == ([3, 2, 1], 0.1)
 
     @staticmethod
     def test_zero_fidelity_steps_have_no_edges() -> None:
         """Zero reflectivities give a lossless bar and no cross, so the graph has no cross edge."""
         bar, cross = determine_routing_fidelities([0.0, 0.0] * 6, 4)
-        edges = _edges(construct_photon_graph(4, 2, 0, [0], set(), bar, cross))
+        edges = _edges(construct_routing_graph(4, 2, bar, cross))
         assert edges
         assert all(mode == next_mode for _, mode, next_mode in edges)
 
@@ -213,8 +203,8 @@ class TestConstructPhotonGraph:
         """A cross in layer ``l`` costs ``lateness_weight`` extra per later routing layer; bars cost nothing extra."""
         reflectivities = [0.45, 0.55] * 30
         bar, cross = determine_routing_fidelities(reflectivities, 6)
-        plain = _edges(construct_photon_graph(6, 2, 0, [0], set(), bar, cross))
-        late = _edges(construct_photon_graph(6, 2, 0, [0], set(), bar, cross, lateness_weight=0.1))
+        plain = _edges(construct_routing_graph(6, 2, bar, cross))
+        late = _edges(construct_routing_graph(6, 2, bar, cross, lateness_weight=0.1))
         for (layer, mode, next_mode), weight in late.items():
             extra = 0.1 * (3 - layer) if mode != next_mode else 0.0
             assert weight == pytest.approx(plain[layer, mode, next_mode] + extra)

@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 import torch
 
-from .routing import infer_input_and_output_ports, route_photons, route_to_movement_mask
+from . import routing
 from .unitary_to_phase_compilation import optimize_unitary_subcircuit_parameters
 
 
@@ -237,7 +237,7 @@ def compile_subcircuit(
     target_dim = int(target_unitary.shape[0])
 
     start = time.perf_counter()
-    routing = route_photons(
+    placement = routing.route_photons(
         chip_dim,
         target_dim,
         input_transmissions,
@@ -246,8 +246,8 @@ def compile_subcircuit(
         cross_weight=config.routing_cross_weight,
         lateness_weight=config.routing_lateness_weight,
     )
-    movement_mask = route_to_movement_mask(routing, chip_dim, target_dim)
-    input_ports, output_ports = infer_input_and_output_ports(routing, target_dim)
+    movement_mask = routing.route_to_movement_mask(placement, chip_dim, target_dim)
+    input_ports, output_ports = routing.infer_input_and_output_ports(placement, target_dim)
 
     result = optimize_unitary_subcircuit_parameters(
         target_unitary=target_unitary,

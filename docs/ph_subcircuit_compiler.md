@@ -40,21 +40,21 @@ four steps:
    computation zone, and $w$ is the expected transmission of one cross. Two
    photons never enter the same MZI of the first layer.
 3. The photons are routed one at a time, from the upper photon to the lower
-   photon. Each route is the shortest path through a layered directed acyclic
-   graph (DAG) of one photon. Each MZI adds a bar edge and a cross edge with
-   weight $-\log(\text{fidelity})$, so the shortest path maximizes the product
-   of the routing fidelities. The graph of each photon excludes the MZIs of the
-   earlier photons, so no two photons share an MZI. The upper photon may enter
-   the computation zone on its first or second mode. This choice fixes every
-   second mode of the zone as the entry of the next photons. An earlier route
-   can block every route of a later photon. The router then routes again, and
-   each photon keeps the lowest feasible route of the next photon free. A photon
-   cannot pass another photon without sharing an MZI, so these lowest routes
-   leave room for all lower photons. An MZI without a bar or a cross step can
-   break this argument. If the second pass fails, an A\* search over the modes
-   of all photons finds the MZI-disjoint routes with the lowest total cost. This
-   search finds such routes whenever they exist, but its run time can grow
-   exponentially with the number of photons.
+   photon. Each route is a shortest path through a shared layered directed
+   acyclic graph (DAG). Each step costs $-\log(\text{fidelity})$. By default,
+   early crosses incur an additional cost. Set `routing_lateness_weight=0.0` to
+   route by loss alone. The search excludes previously used MZIs, so no two
+   photons share an MZI. The upper photon may enter the computation zone on its
+   first or second mode. This choice fixes every second mode of the zone as the
+   entry of the next photons. An earlier route can block every route of a later
+   photon. The router then routes again, and each photon keeps the lowest
+   feasible route of the next photon free. A photon cannot pass another photon
+   without sharing an MZI, so these lowest routes leave room for all lower
+   photons. An MZI without a bar or a cross step can break this argument. If the
+   second pass fails, an A\* search over the modes of all photons finds the
+   MZI-disjoint routes with the lowest total cost. This search finds such routes
+   whenever they exist, but its run time can grow exponentially with the number
+   of photons.
 4. A gradient-based optimizer (Adam) tunes the phase-shifter parameters to
    compile the target unitary into the computation zone.
 

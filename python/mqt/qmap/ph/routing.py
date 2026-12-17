@@ -18,10 +18,9 @@ import statistics
 from dataclasses import dataclass
 from enum import IntEnum
 
-import rustworkx as rx
 import torch
 
-from .graph import RoutingGraph, construct_photon_graph, determine_routing_fidelities
+from .graph import RoutingGraph, construct_routing_graph, determine_routing_fidelities
 from .mesh import mzi_top_mode, mzi_top_modes
 
 
@@ -38,49 +37,6 @@ class MaskState(IntEnum):
     CROSS = 2  # Routing: swaps ports (0, 0)
     TOP_ONLY = 3  # Virtual PS: top is param, bottom is top + pi
     BOT_ONLY = 4  # Virtual PS: bottom is param, top is bottom + pi
-
-
-def get_best_route(
-    graph: rx.PyDiGraph,
-    layers: list,
-) -> tuple[list[int], float]:
-    """Find the minimum-cost route through the layered photonic DAG.
-
-    The routing graph carries all photonic semantics in its edge weights
-    (``-log`` fidelities set during :func:`graph.construct_photon_graph`), so
-    finding the route is a plain shortest-path problem. Edge weights are ``>= 0`` but
-    include ``-log(1.0) == -0.0``, which Dijkstra's non-negativity check rejects,
-    so Bellman-Ford is used.
-
-    Args:
-        graph: Weighted directed acyclic graph as produced by
-            :func:`graph.construct_photon_graph`.
-        layers: Per-layer node index arrays as returned by
-            :func:`graph.construct_photon_graph`.
-
-    Returns:
-        A tuple ``(relative_path_indices, final_cost)`` where
-        *relative_path_indices* is the list of within-layer positions of each
-        chosen node and *final_cost* is the total accumulated path cost. Returns
-        ``([], inf)`` if the sink is unreachable from the source.
-    """
-    source_node = layers[0][0]
-    sink_node = layers[-1][0]
-
-    paths = rx.digraph_bellman_ford_shortest_paths(graph, source_node, target=sink_node, weight_fn=float)
-    if sink_node not in paths:
-        return [], float("inf")
-
-    absolute_path_nodes = list(paths[sink_node])
-    cost = sum(itertools.starmap(graph.get_edge_data, itertools.pairwise(absolute_path_nodes)))
-    if not math.isfinite(cost):
-        return [], math.inf
-
-    relative_path_indices = [
-        list(layers[layer_idx]).index(node_id) for layer_idx, node_id in enumerate(absolute_path_nodes)
-    ]
-
-    return relative_path_indices, cost
 
 
 def _log(value: float) -> float:
@@ -214,57 +170,13 @@ class _RoutingProblem:
     """Chip, ports, and costs shared by all routing passes of one compilation."""
 
     chip_dim: int
-    target_dim: int
     input_ports: list[int]
-    bar: list[float]
-    cross: list[float]
-    lateness_weight: float
-
-    def graph(self, photon: int, exit_modes: list[int], blocked: set[tuple[int, int]]) -> RoutingGraph:
-        """Return the routing DAG of one photon."""
-        return construct_photon_graph(
-            self.chip_dim,
-            self.target_dim,
-            self.input_ports[photon],
-            exit_modes,
-            blocked,
-            self.bar,
-            self.cross,
-            self.lateness_weight,
-        )
+    graph: RoutingGraph
 
     def mzis(self, route: list[int]) -> set[tuple[int, int]]:
         """Return ``(layer, upper mode)`` of every MZI that a route passes."""
         entries = ((layer, mzi_top_mode(self.chip_dim, layer, mode)) for layer, mode in enumerate(route[:-1]))
         return {(layer, top) for layer, top in entries if top is not None}
-
-
-def _lowest_route(routing_graph: RoutingGraph) -> list[int]:
-    """Return the route that stays on the highest mode indices.
-
-    The route takes the highest mode at each layer boundary from which the
-    sink stays reachable.
-
-    Args:
-        routing_graph: Routing DAG of one photon.
-
-    Returns:
-        Mode of the route at every layer boundary, or ``[]`` if the sink is
-        unreachable.
-    """
-    graph, layers = routing_graph.graph, routing_graph.layers
-    node, sink = layers[0][0], layers[-1][0]
-    reaches_sink = rx.ancestors(graph, sink) | {sink}
-    if node not in reaches_sink:
-        return []
-
-    route = []
-    for layer in layers[1:-1]:
-        successors = reaches_sink.intersection(graph.successor_indices(node))
-        mode = max(mode for mode, candidate in enumerate(layer) if candidate in successors)
-        route.append(mode)
-        node = layer[mode]
-    return route
 
 
 def _route_in_order(
@@ -292,11 +204,10 @@ def _route_in_order(
     for photon in range(len(problem.input_ports)):
         exit_modes = first_exit_modes if photon == 0 else [routes[0][-1] + 2 * photon]
         keep_free = corridors[photon] if corridors is not None else set()
-        routing_graph = problem.graph(photon, exit_modes, blocked | keep_free)
-        route, cost = get_best_route(routing_graph.graph, routing_graph.layers)
+        route, cost = problem.graph.route(problem.input_ports[photon], exit_modes, blocked | keep_free)
         if not route:
             return None
-        routes.append(route[1:-1])
+        routes.append(route)
         total_cost += cost
         blocked |= problem.mzis(routes[-1])
     return routes, total_cost
@@ -325,7 +236,7 @@ def _lower_corridors(problem: _RoutingProblem, first_exit: int) -> list[set[tupl
     below: set[tuple[int, int]] = set()
     for photon in reversed(range(len(problem.input_ports))):
         corridors[photon] = below
-        route = _lowest_route(problem.graph(photon, [first_exit + 2 * photon], below))
+        route, _ = problem.graph.route(problem.input_ports[photon], [first_exit + 2 * photon], below, lowest=True)
         if not route:
             return None
         below = problem.mzis(route)
@@ -340,7 +251,7 @@ def _route_jointly(problem: _RoutingProblem, first_exit: int) -> tuple[list[list
     without sharing an MZI, so the modes of a state ascend, and only
     neighboring photons can meet in an MZI. A state is valid if no two
     neighboring photons enter the same MZI of the next layer. Each photon moves along the edges
-    of its own routing DAG, so the search finds MZI-disjoint routes whenever
+    of the shared routing DAG, so the search finds MZI-disjoint routes whenever
     such routes exist.
 
     The search is an A* search over the states. Its estimate of the remaining
@@ -359,14 +270,10 @@ def _route_jointly(problem: _RoutingProblem, first_exit: int) -> tuple[list[list
         The routes and their total cost, or ``None`` if no MZI-disjoint routes
         exist.
     """
-    routing_layers = problem.chip_dim - problem.target_dim
+    routing_layers = len(problem.graph.layers)
     num_photons = len(problem.input_ports)
     exits = [first_exit + 2 * photon for photon in range(num_photons)]
-    graphs = [problem.graph(photon, [exits[photon]], set()) for photon in range(num_photons)]
-
-    def moves(photon: int, layer: int, mode: int) -> list[tuple[int, float]]:
-        graph, node = graphs[photon].graph, graphs[photon].layers[layer + 1][mode]
-        return [(graph[target], cost) for _, target, cost in graph.out_edges(node) if graph[target] != "sink"]
+    moves = problem.graph.layers
 
     def separated(boundary: int, upper: int, lower: int) -> bool:
         if boundary == routing_layers:
@@ -381,7 +288,7 @@ def _route_jointly(problem: _RoutingProblem, first_exit: int) -> tuple[list[list
         for layer in reversed(range(routing_layers)):
             for mode in range(problem.chip_dim):
                 remaining[photon][layer][mode] = min(
-                    (cost + remaining[photon][layer + 1][successor] for successor, cost in moves(photon, layer, mode)),
+                    (cost + remaining[photon][layer + 1][successor] for successor, cost in moves[layer][mode]),
                     default=math.inf,
                 )
     if any(remaining[photon][0][mode] == math.inf for photon, mode in enumerate(problem.input_ports)):
@@ -395,8 +302,8 @@ def _route_jointly(problem: _RoutingProblem, first_exit: int) -> tuple[list[list
             for a, b in itertools.combinations(range(problem.chip_dim), 2):
                 if separated(layer, a, b) and any(
                     (next_a, next_b) in alive[layer + 1]
-                    for next_a, _ in moves(upper, layer, a)
-                    for next_b, _ in moves(upper + 1, layer, b)
+                    for next_a, _ in moves[layer][a]
+                    for next_b, _ in moves[layer][b]
                 ):
                     alive[layer].add((a, b))
         pair_alive.append(alive)
@@ -423,11 +330,11 @@ def _route_jointly(problem: _RoutingProblem, first_exit: int) -> tuple[list[list
             return [list(route) for route in zip(*reversed(states), strict=True)], cost
         # Extend the successor photon by photon and drop partial states early.
         partial: list[tuple[tuple[int, ...], float]] = [((), cost)]
-        for photon, mode in enumerate(state):
+        for mode in state:
             partial = [
                 ((*modes, successor), partial_cost + step_cost)
                 for modes, partial_cost in partial
-                for successor, step_cost in moves(photon, layer, mode)
+                for successor, step_cost in moves[layer][mode]
                 if not modes or separated(layer + 1, modes[-1], successor)
             ]
         for successor_state, successor_cost in partial:
@@ -457,7 +364,7 @@ def route_photons(
     The output window with the highest transmission defines the computation
     zone. :func:`select_input_ports` selects one input port per photon. The
     photons are then routed one at a time, from the upper photon to the lower
-    photon. Each route is a shortest path through a graph that excludes the
+    photon. Each route is a shortest path through the shared mesh, skipping the
     MZIs of the earlier routes. The upper photon may enter the zone on its
     first or second mode, and this choice fixes every other second zone mode
     as the entry of the next photon.
@@ -485,7 +392,7 @@ def route_photons(
         cross_weight: Expected transmission of one cross for the input port
             selection. ``None`` uses the mean cross fidelity of the chip.
         lateness_weight: Extra cost of a cross per remaining routing layer, see
-            :func:`graph.construct_photon_graph`.
+            :func:`graph.construct_routing_graph`.
 
     Returns:
         The routes and the upper mode of the computation zone.
@@ -499,7 +406,8 @@ def route_photons(
         cross_weight = statistics.fmean(cross)
     zone_start = select_output_window(output_transmission, target_dim)
     input_ports = select_input_ports(input_transmission, target_dim // 2, zone_start, target_dim, cross_weight)
-    problem = _RoutingProblem(chip_dim, target_dim, input_ports, bar, cross, lateness_weight)
+    graph = construct_routing_graph(chip_dim, target_dim, bar, cross, lateness_weight)
+    problem = _RoutingProblem(chip_dim, input_ports, graph)
 
     result = _route_in_order(problem, [zone_start, zone_start + 1])
     if result is None:

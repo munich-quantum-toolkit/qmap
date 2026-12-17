@@ -9,20 +9,16 @@
 """Tests for the photonic MZI-mesh routing module."""
 
 import itertools
-import math
 
 import pytest
 
 torch = pytest.importorskip("torch")
 
-import rustworkx as rx
-
-from mqt.qmap.ph.graph import construct_photon_graph, determine_routing_fidelities
+from mqt.qmap.ph.graph import construct_routing_graph, determine_routing_fidelities
 from mqt.qmap.ph.mesh import mzi_top_modes
 from mqt.qmap.ph.routing import (
     MaskState,
     PhotonRouting,
-    get_best_route,
     infer_input_and_output_ports,
     input_port_score,
     route_photons,
@@ -201,22 +197,20 @@ class TestRoutePhotons:
 
     @staticmethod
     def test_later_photon_avoids_mzis_of_earlier_photon() -> None:
-        """The lower photon detours when its cheapest route shares an MZI with the upper photon.
-
-        Only the MZIs on modes 6 and 7 in layer 2 and on modes 5 and 6 in layer
-        3 cross without loss.
-        """
+        """The lower photon detours when its cheapest route shares an MZI with the upper photon."""
         chip_dim, target_dim = 8, 4
-        reflectivities = _grid_chip(chip_dim, ["bbbb", "bbb", "bbbc", "bbc"])
+        reflectivities = _grid_chip(chip_dim, ["bccb", "bbb", "bbcc", "cbb"])
         input_transmission = [0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0]
         output_transmission = [0.5] * 4 + [1.0] * 4
-        routing = route_photons(chip_dim, target_dim, input_transmission, output_transmission, reflectivities, 1.0)
+        routing = route_photons(
+            chip_dim, target_dim, input_transmission, output_transmission, reflectivities, 1.0, lateness_weight=0.001
+        )
         _assert_valid_routing(routing, chip_dim, target_dim)
         upper, lower = routing.routes
 
         bar, cross = determine_routing_fidelities(reflectivities, chip_dim)
-        free_graph = construct_photon_graph(chip_dim, target_dim, lower[0], [lower[-1]], set(), bar, cross, 0.001)
-        free_route = get_best_route(free_graph.graph, free_graph.layers)[0][1:-1]
+        free_graph = construct_routing_graph(chip_dim, target_dim, bar, cross, 0.001)
+        free_route = free_graph.route(lower[0], [lower[-1]], set())[0]
         assert _route_mzis(free_route, chip_dim) & _route_mzis(upper, chip_dim)
         assert not _route_mzis(lower, chip_dim) & _route_mzis(upper, chip_dim)
 
@@ -242,17 +236,19 @@ class TestRoutePhotons:
         with the cheapest route of the upper photon.
         """
         chip_dim, target_dim = 10, 4
-        reflectivities = _grid_chip(chip_dim, ["bcbcb", "bcbc", "bbbbb", "cbbb", "ccbcc", "cbbb"])
+        reflectivities = _grid_chip(chip_dim, ["bbbcb", "bcbc", "bcbcb", "ccbc", "cbbcc", "cbbb"])
         input_transmission = [1.0 if mode in {6, 9} else 0.0 for mode in range(chip_dim)]
         output_transmission = [1.0 if 5 <= mode < 9 else 0.5 for mode in range(chip_dim)]
         bar, cross = determine_routing_fidelities(reflectivities, chip_dim)
+        upper_graph = construct_routing_graph(chip_dim, target_dim, bar, cross, 0.001)
         for first_exit in (5, 6):
-            upper_graph = construct_photon_graph(chip_dim, target_dim, 6, [first_exit], set(), bar, cross)
-            upper = get_best_route(upper_graph.graph, upper_graph.layers)[0][1:-1]
+            upper = upper_graph.route(6, [first_exit], set())[0]
             lower_routes = _all_routes(chip_dim, target_dim, 9, first_exit + 2)
             assert all(_route_mzis(route, chip_dim) & _route_mzis(upper, chip_dim) for route in lower_routes)
 
-        routing = route_photons(chip_dim, target_dim, input_transmission, output_transmission, reflectivities, 1.0)
+        routing = route_photons(
+            chip_dim, target_dim, input_transmission, output_transmission, reflectivities, 1.0, lateness_weight=0.001
+        )
         assert routing.zone_start == 5
         assert [route[0] for route in routing.routes] == [6, 9]
         _assert_valid_routing(routing, chip_dim, target_dim)
@@ -283,10 +279,10 @@ class TestRoutePhotons:
         assert [route[0] for route in routing.routes] == [0, 5, 6]
         _assert_valid_routing(routing, chip_dim, target_dim)
         bar, cross = determine_routing_fidelities(reflectivities, chip_dim)
+        graph = construct_routing_graph(chip_dim, target_dim, bar, cross)
         for route in routing.routes:
-            graph = construct_photon_graph(chip_dim, target_dim, route[0], [route[-1]], set(), bar, cross)
-            nodes = [graph.layers[boundary + 1][mode] for boundary, mode in enumerate(route)]
-            assert all(itertools.starmap(graph.graph.has_edge, itertools.pairwise(nodes)))
+            for layer, (mode, dest) in enumerate(itertools.pairwise(route)):
+                assert dest in dict(graph.layers[layer][mode])
 
     @staticmethod
     @pytest.mark.parametrize(("chip_dim", "target_dim"), [(6, 4), (8, 4), (10, 4), (10, 6)])
@@ -349,9 +345,9 @@ class TestRoutePhotons:
         input_transmission = [1.0 if mode in {1, 3} else 0.0 for mode in range(chip_dim)]
         output_transmission = [1.0] * 4 + [0.5] * 4
         bar, cross = determine_routing_fidelities(reflectivities, chip_dim)
+        graph = construct_routing_graph(chip_dim, target_dim, bar, cross)
         for photon, port in enumerate([1, 3]):
-            graph = construct_photon_graph(chip_dim, target_dim, port, [1 + 2 * photon], set(), bar, cross)
-            assert get_best_route(graph.graph, graph.layers)[0]
+            assert graph.route(port, [1 + 2 * photon], set())[0]
         with pytest.raises(ValueError, match="No MZI-disjoint routes with nonzero transmission"):
             route_photons(chip_dim, target_dim, input_transmission, output_transmission, reflectivities, 1.0)
 
@@ -362,31 +358,6 @@ class TestRoutePhotons:
             route_photons(
                 4, 2, [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.0], _uniform_chip(4, NO_CROSS), cross_weight=1.0
             )
-
-
-class TestGetBestRoute:
-    """Tests for get_best_route."""
-
-    @staticmethod
-    def test_returns_relative_indices_and_cost() -> None:
-        """The cheapest path is returned as positions within each layer."""
-        graph = rx.PyDiGraph()
-        source, a, b, sink = graph.add_nodes_from(["source", 0, 1, "sink"])
-        graph.add_edges_from([(source, a, 0.5), (source, b, 0.2), (a, sink, 0.0), (b, sink, 0.1)])
-        route, cost = get_best_route(graph, [[source], [a, b], [sink]])
-        assert route == [0, 1, 0]
-        assert cost == pytest.approx(0.3)
-
-    @staticmethod
-    def test_unreachable_sink_returns_empty_route() -> None:
-        """A sink without a finite path yields no route."""
-        graph = rx.PyDiGraph()
-        source, middle, sink = graph.add_nodes_from(["source", 0, "sink"])
-        graph.add_edge(source, middle, 0.0)
-        edge = graph.add_edge(middle, sink, math.inf)
-        assert get_best_route(graph, [[source], [middle], [sink]]) == ([], math.inf)
-        graph.remove_edge_from_index(edge)
-        assert get_best_route(graph, [[source], [middle], [sink]]) == ([], math.inf)
 
 
 class TestRouteToMovementMask:

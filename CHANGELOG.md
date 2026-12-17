@@ -35,7 +35,7 @@ releases may include breaking changes.
   a qubit count to a `Placement` ([#1271]) ([**@denialhaag**],
   [**@burgholzer**])
 - 💥 Route each photon of the photonic subcircuit compiler on its own path
-  ([#1284]) ([**@tobi-forster**])
+  ([#1284]) ([**@tobi-forster**], [**@burgholzer**])
 - 🔧 Change the defaults of the photonic subcircuit compiler ([#1284])
   ([**@tobi-forster**], [**@burgholzer**])
 - ⬆️ Update [munich-quantum-toolkit/workflows] to `v3.0.0` ([#1244])

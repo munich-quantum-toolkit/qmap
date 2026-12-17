@@ -14,12 +14,10 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-import rustworkx as rx
-
-from .mesh import mzi_top_mode, mzi_top_modes
+from .mesh import mzi_top_modes
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Sequence
 
 
 def bar_fidelity(r: Sequence[float]) -> float:
@@ -64,91 +62,71 @@ def determine_routing_fidelities(
     return [bar_fidelity(pair) for pair in pairs], [cross_fidelity(pair) for pair in pairs]
 
 
-def _loss_cost(fidelities: Iterable[float]) -> float:
-    """Sum negative log probabilities, with infinite cost for a blocked path.
-
-    Summing logs avoids underflow in products of small probabilities. Clamping
-    to one removes roundoff above one from the MZI fidelity calculation.
-    """
-    return sum(-math.log(min(value, 1.0)) if value > 0 else math.inf for value in fidelities)
+def _loss_cost(fidelity: float) -> float:
+    """Clamp roundoff above one and exclude steps with zero probability."""
+    return -math.log(min(fidelity, 1.0)) if fidelity > 0 else math.inf
 
 
 @dataclass
 class RoutingGraph:
-    """Routing DAG of one photon and its per-layer node indices.
+    """Weighted transitions indexed by routing layer and input mode."""
 
-    ``layers`` holds the source, one node per mode for each layer boundary of
-    the routing region, and the sink.
-    """
+    layers: list[list[list[tuple[int, float]]]]
 
-    graph: rx.PyDiGraph
-    layers: list[list[int]]
+    def route(
+        self, port: int, exits: list[int], blocked: set[tuple[int, int]], *, lowest: bool = False
+    ) -> tuple[list[int], float]:
+        """Find a shortest route, or the lowest feasible route to reserve a corridor.
+
+        Work backwards from the exits. Each mode only needs the cost of its
+        successors in the next layer. For a corridor, prefer the larger mode
+        at each boundary as long as it can still reach an exit.
+        """
+        width = len(self.layers[0])
+        costs = [math.inf] * width
+        for mode in exits:
+            costs[mode] = 0.0
+        steps = []
+        for layer in reversed(range(len(self.layers))):
+            previous = [math.inf] * width
+            successors = [-1] * width
+            for mode, edges in enumerate(self.layers[layer]):
+                for dest, weight in edges:
+                    cost = weight + costs[dest]
+                    if cost == math.inf:
+                        continue
+                    prefer = dest > successors[mode] if lowest else cost < previous[mode]
+                    if prefer:
+                        previous[mode] = cost
+                        successors[mode] = dest
+            for top in mzi_top_modes(width, layer):
+                if (layer, top) in blocked:
+                    previous[top] = previous[top + 1] = math.inf
+            steps.append(successors)
+            costs = previous
+
+        if costs[port] == math.inf:
+            return [], math.inf
+        route = [port]
+        for successors in reversed(steps):
+            route.append(successors[route[-1]])
+        return route, costs[port]
 
 
-def _mzi_offsets(chip_dim: int) -> list[int]:
-    """Return the index of the first MZI of each layer in layer and MZI order."""
-    offsets = [0]
-    for layer in range(chip_dim - 1):
-        offsets.append(offsets[-1] + len(mzi_top_modes(chip_dim, layer)))
-    return offsets
-
-
-def construct_photon_graph(
-    chip_dim: int,
-    target_dim: int,
-    input_port: int,
-    exit_modes: list[int],
-    blocked_mzis: set[tuple[int, int]],
-    bar_fidelities: list[float],
-    cross_fidelities: list[float],
-    lateness_weight: float = 0.0,
+def construct_routing_graph(
+    chip_dim: int, target_dim: int, bar: list[float], cross: list[float], lateness_weight: float = 0.0
 ) -> RoutingGraph:
-    """Construct the routing DAG of one photon through the routing region.
-
-    The source connects to the input port. Each MZI adds a bar edge and a cross
-    edge with weight ``-log`` of its fidelity. A step with zero fidelity has no
-    edge. An uncoupled edge mode passes without loss. Blocked MZIs have no
-    edges, so the photon cannot share an MZI with an earlier photon. The exit
-    modes connect to the sink.
-
-    Args:
-        chip_dim: Total number of spatial modes on the chip.
-        target_dim: Width of the computation zone.
-        input_port: Spatial mode where the photon enters.
-        exit_modes: Computation-zone modes the photon may reach.
-        blocked_mzis: ``(layer, upper mode)`` of MZIs used by earlier photons.
-        bar_fidelities: Bar probabilities in layer and MZI order.
-        cross_fidelities: Cross probabilities in layer and MZI order.
-        lateness_weight: Extra cost of a cross per remaining routing layer. A
-            positive value moves crosses toward the computation zone.
-
-    Returns:
-        Weighted directed acyclic graph and its layer indices.
-    """
-    routing_layers = chip_dim - target_dim
-    offsets = _mzi_offsets(chip_dim)
-    graph = rx.PyDiGraph()
-    layers = [list(graph.add_nodes_from(["source"]))]
-    layers.extend(list(graph.add_nodes_from(range(chip_dim))) for _ in range(routing_layers + 1))
-    layers.append(list(graph.add_nodes_from(["sink"])))
-
-    graph.add_edge(layers[0][0], layers[1][input_port], 0.0)
-    for layer in range(routing_layers):
-        tops = mzi_top_modes(chip_dim, layer)
-        sources, targets = layers[layer + 1], layers[layer + 2]
-        lateness = lateness_weight * (routing_layers - 1 - layer)
-        for mode in range(chip_dim):
-            top = mzi_top_mode(chip_dim, layer, mode)
-            if top is None:
-                graph.add_edge(sources[mode], targets[mode], 0.0)
-            elif (layer, top) not in blocked_mzis:
-                index = offsets[layer] + tops.index(top)
-                partner = 2 * top + 1 - mode
-                if bar_fidelities[index] > 0:
-                    graph.add_edge(sources[mode], targets[mode], _loss_cost([bar_fidelities[index]]))
-                if cross_fidelities[index] > 0:
-                    graph.add_edge(sources[mode], targets[partner], _loss_cost([cross_fidelities[index]]) + lateness)
-    for mode in exit_modes:
-        graph.add_edge(layers[-2][mode], layers[-1][0], 0.0)
-
-    return RoutingGraph(graph=graph, layers=layers)
+    """Build the weighted mesh once for all photons, including uncoupled edge modes."""
+    layers = []
+    index = 0
+    for layer in range(chip_dim - target_dim):
+        edges = [[(mode, 0.0)] for mode in range(chip_dim)]
+        lateness = lateness_weight * (chip_dim - target_dim - 1 - layer)
+        for top in mzi_top_modes(chip_dim, layer):
+            straight = _loss_cost(bar[index])
+            swap = _loss_cost(cross[index]) + lateness
+            for mode, partner in ((top, top + 1), (top + 1, top)):
+                edges[mode] = [(dest, cost) for dest, cost in ((mode, straight), (partner, swap)) if cost < math.inf]
+            index += 1
+        layers.append(edges)
+    return RoutingGraph(layers)
