@@ -14,9 +14,10 @@ releases may include breaking changes.
 
 - ✨ Return the trained output phases of the photonic subcircuit compiler
   ([#1284]) ([**@tobi-forster**])
-- ✨ Allow callers to choose the starting storage trap for each qubit in both
-  zoned compilers. In Python, pass `(slm_id, row, column)` tuples in qubit order
-  with `initial_placement` ([#1271]) ([**@denialhaag**], [**@burgholzer**])
+- ✨ Use MQT NAViz machine files with trap arrays in both zoned compilers
+  ([#1283]) ([**@denialhaag**], [**@burgholzer**])
+- ✨ Allow both zoned compilers to start each qubit in a storage or entanglement
+  trap ([#1271], [#1282]) ([**@denialhaag**], [**@burgholzer**])
 - ✨ Allow zoned architectures to declare global and local single-qubit gates
   and CZ ([#1272]) ([**@denialhaag**], [**@burgholzer**])
 - ✨ Support R rotations in both zoned compilers with or without a native gate
@@ -25,6 +26,11 @@ releases may include breaking changes.
 
 ### Changed
 
+- 💥 Replace the C++ `exportNAVizMachine` overloads with `toNamachineFile` and
+  `toNamachineString` ([#1283]) ([**@denialhaag**], [**@burgholzer**])
+- 🐛 Require distinct trap positions, matching dimensions for paired arrays, and
+  valid CZ zone coverage when loading a zoned architecture ([#1282])
+  ([**@denialhaag**], [**@burgholzer**])
 - 💥 Change the first argument of the C++ `place` and `synthesize` methods from
   a qubit count to a `Placement` ([#1271]) ([**@denialhaag**],
   [**@burgholzer**])
@@ -44,14 +50,12 @@ releases may include breaking changes.
 ### Fixed
 
 - 🐛 Fill storage arrays in order during automatic placement in both zoned
-  compilers. After a CZ gate, atoms can return to another array when the nearest
-  storage array is full ([#1269]) ([**@denialhaag**], [**@burgholzer**])
+  compilers ([#1269], [#1283]) ([**@denialhaag**], [**@burgholzer**])
 - 🐛 Correct the direction of $V$ and $V^\dagger$ rotations in both zoned
   compilers ([#1272]) ([**@burgholzer**])
-- 🐛 Export the global rotation zone for MQT NAViz so rotations reach atoms in
-  both storage and entanglement arrays. Match CZ zone names to the compiled
-  program even when entanglement zone IDs differ from Rydberg range indices
-  ([#1258]) ([**@denialhaag**], [**@burgholzer**])
+- 🐛 Export the global Y rotation zone and match CZ zone names to the compiled
+  program so MQT NAViz can resolve both targets ([#1258], [#1283])
+  ([**@denialhaag**], [**@burgholzer**])
 - 🐛 Restore the initial atom placement for each hybrid mapping run. Preserve
   abstract routing operations during native conversion. Use the current atom
   placement for synthesis adjacency and score buffered operations in circuit
@@ -62,11 +66,11 @@ releases may include breaking changes.
 - 🐛 Make greedy placement and layer splitting in the superconducting heuristic
   mapper independent of the iteration order of the two-qubit gate counts
   ([#1241]) ([**@burgholzer**])
-- 🐛 Preserve global Hadamards and other supported single-qubit gates in zoned
-  neutral-atom compilation ([#1240]) ([**@burgholzer**])
-- 🐛 Select the nearest free storage column in constant time during zoned
-  neutral-atom placement, including on arrays that share column coordinates
-  ([#1238]) ([**@burgholzer**])
+- 🐛 Preserve global Hadamards and other supported single-qubit gates in both
+  zoned compilers ([#1240]) ([**@burgholzer**])
+- 🐛 Let the routing-aware compiler find the nearest free storage column in
+  constant time, including on arrays that share column coordinates ([#1238])
+  ([**@burgholzer**])
 - 🐛 Clarify when the zoned neutral-atom A* placer reaches its queue limit
   ([#1237]) ([**@burgholzer**])
 - 🐛 Preserve controlled and native two-qubit gates in both superconducting
@@ -426,6 +430,8 @@ _📚 Refer to the [GitHub Release Notes] for previous changelogs._
 <!-- PR links (sorted by PR number in descending order) -->
 
 [#1284]: https://github.com/munich-quantum-toolkit/qmap/pull/1284
+[#1283]: https://github.com/munich-quantum-toolkit/qmap/pull/1283
+[#1282]: https://github.com/munich-quantum-toolkit/qmap/pull/1282
 [#1279]: https://github.com/munich-quantum-toolkit/qmap/pull/1279
 [#1272]: https://github.com/munich-quantum-toolkit/qmap/pull/1272
 [#1271]: https://github.com/munich-quantum-toolkit/qmap/pull/1271

@@ -34,11 +34,28 @@ architecture, add `native_gates` to its JSON file.
 Both zoned compilers now emit $V$ and $V^\dagger$ in the correct direction.
 Earlier versions interchanged the two gates.
 
-MQT QMAP now includes the `global` rotation zone in exported `.namachine` files.
-It also names CZ zones by their zero-based index in `rydberg_range`, matching
-the compiled program. Earlier exports omitted `global` and used the entanglement
-`zone_id` for CZ zones, so MQT NAViz could miss gate targets. Re-export the
-machine file for existing zoned `.naviz` programs.
+MQT QMAP now reads and writes MQT NAViz machine files with `storage` and
+`array_pair` blocks. Older trap-only exports lack the array spacing, pairing and
+native gate information needed for compilation. To compile from an older export,
+re-export its original JSON architecture. For playback of a new export, use an
+MQT NAViz build that supports array blocks. It derives the `global` rotation
+zone from the arrays. Re-export older machines if global rotations or CZ gates
+miss their targets. JSON architectures use `zone_cz0`, `zone_cz1`, and so on in
+`rydberg_range` order. Machine files keep their declared CZ zone names.
+
+Give each array a unique ID before exporting. Pair IDs and AOD IDs must also be
+unique within each group. When CZ is enabled, paired traps must be within the
+playback interaction radius. The default radius for JSON exports is 10 µm. MQT
+QMAP checks these conditions before it opens the output file.
+
+The C++ zoned architecture replaces the `exportNAVizMachine` overloads with
+separate file and string methods. Use `arch.toNamachineFile(filename)` to write
+a file, `arch.toNamachineString()` to get its contents, or
+`stream << arch.toNamachineString()` to write to a stream.
+
+In C++, replace the separate `rydbergRangeMinX`, `rydbergRangeMinY`,
+`rydbergRangeMaxX`, and `rydbergRangeMaxY` vectors with `arch.rydbergZones`.
+Each entry has a `name` and inclusive `minX`, `minY`, `maxX`, and `maxY` bounds.
 
 Regenerate compiled circuits that apply a Hadamard or another supported
 single-qubit gate to every atom in a custom gate. MQT QMAP emits a global Y
@@ -46,16 +63,16 @@ rotation for Y and RY, and local RZ or U3 operations for the other gates.
 
 ### Zoned neutral-atom placement
 
-Both zoned compilers accept an optional starting trap for each qubit. In Python,
-pass `compile(circuit, initial_placement=sites)`. Entry `q` is the
+Both zoned compilers can start qubits in storage and entanglement traps.
+Circuits can use more atoms than storage traps if each CZ layer has room in
+storage for its idle atoms. In Python, pass
+`compile(circuit, initial_placement=sites)`. Entry `q` is the
 `(slm_id, row, column)` for qubit `q`. Rows and columns start at zero, and each
 trap can hold one atom. C++ callers can pass a vector of `SiteAddress` values in
 the same order. Omit the placement for automatic filling.
 
-Architecture files now require nonnegative integer SLM IDs. If a supplied
-placement references an ID, that ID must identify exactly one SLM, and the SLM
-must be in a storage zone. Rename conflicting IDs before using them in a
-placement.
+Architecture files now require nonnegative integer SLM IDs. If a placement
+references an ID shared by multiple arrays, give those arrays distinct IDs.
 
 The C++ `place` and `synthesize` methods now take the starting `Placement` as
 their first argument. Update custom overrides to accept
@@ -71,10 +88,14 @@ same row direction on every array. After a CZ gate, atoms can return to a free
 trap on another array. Earlier versions could skip traps or emit moves that
 split or cross AOD lines. Recompile circuits that use multiple storage arrays.
 
-The architecture loader now requires distinct physical coordinates for storage
-traps and positive integer row counts, column counts, and site spacings for each
-SLM. Adjust any architecture files that violate these requirements. If you
-enable windowing in the routing-aware placer, use a finite, positive
+Use nonnegative integer coordinates for array origins and Rydberg ranges. Give
+every trap a distinct position. Use positive integer row counts, column counts,
+and site spacings. Match the dimensions of each pair of entanglement arrays. If
+the architecture supports CZ, put both traps at each matching index in a common
+Rydberg range. Keep storage traps outside these ranges, including their
+boundaries.
+
+If you enable windowing in the routing-aware placer, use a finite, positive
 `window_ratio`.
 
 When a preferred storage column is full, the routing-aware placer uses the

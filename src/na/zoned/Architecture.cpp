@@ -16,18 +16,15 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
-#include <fstream>
+#include <cstdint>
 #include <functional>
-#include <iostream>
-#include <istream>
-#include <iterator>
 #include <limits>
 #include <memory>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <spdlog/spdlog.h>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -36,6 +33,15 @@
 #include <utility>
 
 namespace na::zoned {
+namespace {
+auto isPosition(const nlohmann::json& point) -> bool {
+  return point.is_array() && point.size() == 2 &&
+         std::ranges::all_of(point, [](const auto& value) {
+           return value.is_number_integer() && value >= 0;
+         });
+}
+} // namespace
+
 auto AOD::fromJSON(nlohmann::json aodSpec) -> AOD {
   AOD aod;
   if (aodSpec.contains("id")) {
@@ -109,17 +115,22 @@ auto SLM::fromJSON(const nlohmann::json& slmSpec) -> SLM {
   }
   slm.nRows = slmSpec["r"];
   slm.nCols = slmSpec["c"];
-  if (slmSpec.contains("location")) {
-    if (slmSpec["location"].is_array() && slmSpec["location"].size() == 2 &&
-        slmSpec["location"][0].is_number() &&
-        slmSpec["location"][1].is_number()) {
-      slm.location = slmSpec["location"];
-    } else {
-      throw std::invalid_argument(
-          "SLM location must be a 2D number array in architecture spec");
-    }
-  } else {
-    throw std::invalid_argument("SLM location is missed in architecture spec");
+  if (!slmSpec.contains("location") || !isPosition(slmSpec["location"])) {
+    throw std::invalid_argument(
+        "SLM location requires two nonnegative integers.");
+  }
+  slm.location = slmSpec["location"];
+  // The global zone extends one pitch past the last trap. Routing uses
+  // signed coordinates for offsets between traps.
+  constexpr auto limit =
+      static_cast<size_t>(std::numeric_limits<int64_t>::max());
+  const auto fits = [](size_t origin, size_t count, size_t pitch) {
+    return origin <= limit && pitch <= (limit - origin) / count;
+  };
+  if (!fits(slm.location.first, slm.nCols, slm.siteSeparation.first) ||
+      !fits(slm.location.second, slm.nRows, slm.siteSeparation.second) ||
+      slm.nRows > limit / slm.nCols) {
+    throw std::invalid_argument("SLM dimensions exceed the coordinate range.");
   }
   return slm;
 }
@@ -153,196 +164,75 @@ auto SLM::operator==(const SLM& other) const -> bool {
   return true;
 }
 
+void Architecture::readSettings(const nlohmann::json& spec) {
+  if (!spec.contains("name") || !spec["name"].is_string()) {
+    throw std::invalid_argument("The architecture requires a name.");
+  }
+  name = spec["name"];
+  if (spec.contains("native_gates")) {
+    nativeGates = NativeGates::fromJSON(spec["native_gates"]);
+  }
+  const auto number = [&](const char* block, const char* field) {
+    const auto& values = spec.at(block);
+    if (!values.contains(field) || !values[field].is_number()) {
+      throw std::invalid_argument(std::string(block) + "." + field +
+                                  " must be a number.");
+    }
+    return values[field].get<double>();
+  };
+  if (spec.contains("operation_duration")) {
+    operationDurations = OperationDurations{
+        .timeAtomTransfer = number("operation_duration", "atom_transfer"),
+        .timeRydbergGate = number("operation_duration", "rydberg_gate"),
+        .timeSingleQubitGate =
+            number("operation_duration", "single_qubit_gate")};
+  } else {
+    SPDLOG_WARN("The architecture does not specify operation durations.");
+  }
+  if (spec.contains("operation_fidelity")) {
+    operationFidelities = OperationFidelities{
+        .fidelityRydbergGate = number("operation_fidelity", "rydberg_gate"),
+        .fidelitySingleQubitGate =
+            number("operation_fidelity", "single_qubit_gate"),
+        .fidelityAtomTransfer = number("operation_fidelity", "atom_transfer")};
+  } else {
+    SPDLOG_WARN("The architecture does not specify operation fidelities.");
+  }
+  if (spec.contains("qubit_spec")) {
+    qubitT1 = number("qubit_spec", "T");
+  } else {
+    SPDLOG_WARN("The architecture does not specify a qubit T1 time.");
+  }
+}
+
+void Architecture::addPair(SLM left, SLM right,
+                           const std::optional<std::size_t> id) {
+  auto& pair =
+      *entanglementZones.emplace_back(std::make_unique<std::array<SLM, 2>>(
+          std::array<SLM, 2>{std::move(left), std::move(right)}));
+  for (auto& slm : pair) {
+    slm.entanglementId_ = id;
+    slm.entanglementZone_ = &pair;
+  }
+}
+
 auto Architecture::fromJSON(const nlohmann::json& json) -> Architecture {
   Architecture arch;
-  // check if the name exists and is a string, otherwise throw an error
-  // JSON Example:
-  // "name": "My Super Cool Architecture"
-  if (json.contains("name")) {
-    if (json["name"].is_string()) {
-      arch.name = json["name"];
-    } else {
-      throw std::invalid_argument("Architecture name must be a string");
-    }
-  } else {
-    throw std::invalid_argument("Architecture name is missed in architecture "
-                                "spec");
+  arch.readSettings(json);
+  if (!json.contains("rydberg_range") || !json["rydberg_range"].is_array() ||
+      json["rydberg_range"].empty()) {
+    throw std::invalid_argument("Specify at least one Rydberg range.");
   }
-  if (json.contains("native_gates")) {
-    arch.nativeGates = NativeGates::fromJSON(json["native_gates"]);
-  }
-  // check if the operation's duration exists, otherwise print a warning
-  // throw an error if the specification is invalid
-  // JSON Example:
-  // "operation_duration": {
-  //   "rydberg_gate": 0.36,
-  //   "single_qubit_gate": 52,
-  //   "atom_transfer": 15
-  // }
-  if (json.contains("operation_duration")) {
-    if (json["operation_duration"].is_object()) {
-      arch.operationDurations = OperationDurations{};
-      if (json["operation_duration"].contains("rydberg_gate")) {
-        if (json["operation_duration"]["rydberg_gate"].is_number()) {
-          arch.operationDurations->timeRydbergGate =
-              json["operation_duration"]["rydberg_gate"];
-        } else {
-          throw std::invalid_argument(
-              "Rydberg duration must be a number in architecture spec");
-        }
-      } else {
-        throw std::invalid_argument(
-            "Operation duration must contain data for 'rydberg_gate'");
-      }
-      if (json["operation_duration"].contains("atom_transfer")) {
-        if (json["operation_duration"]["atom_transfer"].is_number()) {
-          arch.operationDurations->timeAtomTransfer =
-              json["operation_duration"]["atom_transfer"];
-        } else {
-          throw std::invalid_argument(
-              "Atom transfer duration must be a number in architecture spec");
-        }
-      } else {
-        throw std::invalid_argument(
-            "Operation duration must contain data for 'atom_transfer'");
-      }
-      if (json["operation_duration"].contains("single_qubit_gate")) {
-        if (json["operation_duration"]["single_qubit_gate"].is_number()) {
-          arch.operationDurations->timeSingleQubitGate =
-              json["operation_duration"]["single_qubit_gate"];
-        } else {
-          throw std::invalid_argument(
-              "One qubit gate duration must be a number in architecture spec");
-        }
-      } else {
-        throw std::invalid_argument(
-            "Operation duration must contain data for 'single_qubit_gate'");
-      }
-    } else {
+  for (const auto& range : json["rydberg_range"]) {
+    if (!range.is_array() || range.size() != 2 || !isPosition(range[0]) ||
+        !isPosition(range[1]) || range[0][0] > range[1][0] ||
+        range[0][1] > range[1][1]) {
       throw std::invalid_argument(
-          "Operation duration must be a dict in architecture spec");
+          "Each Rydberg range requires minimum and maximum coordinates.");
     }
-  } else {
-    SPDLOG_WARN("Operation's duration is missed in architecture spec. "
-                "Using default values.");
-  }
-  // check if the operation's fidelity exists, otherwise print a warning
-  // throw an error if the specification is invalid
-  // "operation_fidelity": {
-  //   "rydberg_gate": 0.995,
-  //   "single_qubit_gate": 0.9997,
-  //   "atom_transfer": 0.999
-  // }
-  if (json.contains("operation_fidelity")) {
-    if (json["operation_fidelity"].is_object()) {
-      arch.operationFidelities = OperationFidelities{};
-      if (json["operation_fidelity"].contains("rydberg_gate")) {
-        if (json["operation_fidelity"]["rydberg_gate"].is_number()) {
-          arch.operationFidelities->fidelityRydbergGate =
-              json["operation_fidelity"]["rydberg_gate"];
-        } else {
-          throw std::invalid_argument("Two qubit gate fidelity must be a float "
-                                      "in architecture spec");
-        }
-      } else {
-        throw std::invalid_argument("Operation fidelity must contain data for "
-                                    "'rydberg_gate'");
-      }
-      if (json["operation_fidelity"].contains("atom_transfer")) {
-        if (json["operation_fidelity"]["atom_transfer"].is_number()) {
-          arch.operationFidelities->fidelityAtomTransfer =
-              json["operation_fidelity"]["atom_transfer"];
-        } else {
-          throw std::invalid_argument("Atom transfer fidelity must be a float "
-                                      "in architecture spec");
-        }
-      } else {
-        throw std::invalid_argument("Operation fidelity must contain data for "
-                                    "'atom_transfer'");
-      }
-      if (json["operation_fidelity"].contains("single_qubit_gate")) {
-        if (json["operation_fidelity"]["single_qubit_gate"].is_number()) {
-          arch.operationFidelities->fidelitySingleQubitGate =
-              json["operation_fidelity"]["single_qubit_gate"];
-        } else {
-          throw std::invalid_argument("One qubit gate fidelity must be a float "
-                                      "in architecture spec");
-        }
-      } else {
-        throw std::invalid_argument("Operation fidelity must contain data for "
-                                    "'single_qubit_gate'");
-      }
-    } else {
-      throw std::invalid_argument(
-          "Operation fidelities must be a dict in architecture spec");
-    }
-  } else {
-    SPDLOG_WARN("Operation's fidelity is missed in architecture spec. "
-                "Using default values.");
-  }
-  // check if the qubit's T1 time exists, otherwise print a warning
-  // throw an error if the time is not a number
-  // JSON Example:
-  // "qubit_spec": {
-  //   "T": 1.5e6
-  // }
-  if (json.contains("qubit_spec")) {
-    if (json["qubit_spec"].is_object()) {
-      if (json["qubit_spec"].contains("T")) {
-        if (json["qubit_spec"]["T"].is_number()) {
-          arch.qubitT1 = json["qubit_spec"]["T"];
-        } else {
-          throw std::invalid_argument("The qubit's T1 time must be a number in "
-                                      "architecture spec");
-        }
-      } else {
-        throw std::invalid_argument("The qubit spec must contain T1 time");
-      }
-    } else {
-      throw std::invalid_argument(
-          "The qubit spec must be a dict in architecture spec");
-    }
-  } else {
-    SPDLOG_WARN(
-        "The qubit spec is missed in architecture spec. Using default values.");
-  }
-  // check if the rydberg range exists and is valid, otherwise throw an error
-  // JSON Example:
-  // "rydberg_range": [
-  //   [
-  //     [
-  //       0,
-  //       57
-  //     ],
-  //     [
-  //       65,
-  //       105
-  //     ]
-  //   ]
-  // ]
-  if (json.contains("rydberg_range")) {
-    if (json["rydberg_range"].is_array() && !json["rydberg_range"].empty()) {
-      for (const auto& rydbergRange : json["rydberg_range"]) {
-        if (rydbergRange.is_array() && rydbergRange.size() == 2 &&
-            rydbergRange[0].is_array() && rydbergRange[0].size() == 2 &&
-            rydbergRange[1].is_array() && rydbergRange[1].size() == 2 &&
-            rydbergRange[0][0].is_number() && rydbergRange[0][1].is_number() &&
-            rydbergRange[1][0].is_number() && rydbergRange[1][1].is_number()) {
-          arch.rydbergRangeMinX.emplace_back(rydbergRange[0][0]);
-          arch.rydbergRangeMinY.emplace_back(rydbergRange[0][1]);
-          arch.rydbergRangeMaxX.emplace_back(rydbergRange[1][0]);
-          arch.rydbergRangeMaxY.emplace_back(rydbergRange[1][1]);
-        } else {
-          throw std::invalid_argument("Rydberg range must be a Nx2x2 number "
-                                      "array in architecture spec, N > 1");
-        }
-      }
-    } else {
-      throw std::invalid_argument("Rydberg range must be a Nx2x2 number array "
-                                  "in architecture spec, N > 1");
-    }
-  } else {
-    throw std::invalid_argument("Rydberg range is missed in architecture spec");
+    arch.rydbergZones.push_back({getRydbergZoneName(arch.rydbergZones.size()),
+                                 range[0][0], range[0][1], range[1][0],
+                                 range[1][1]});
   }
   if (!json.contains("storage_zones") || !json["storage_zones"].is_array()) {
     throw std::invalid_argument(
@@ -358,129 +248,35 @@ auto Architecture::fromJSON(const nlohmann::json& json) -> Architecture {
           std::make_unique<SLM>(SLM::fromJSON(spec)));
     }
   }
-  if (arch.storageZones.empty()) {
-    throw std::invalid_argument(
-        "The architecture requires at least one storage array.");
+  if (!json.contains("entanglement_zones") ||
+      !json["entanglement_zones"].is_array()) {
+    throw std::invalid_argument("Entanglement zones must be an array.");
   }
-  if (arch.storageZones.size() > 1) {
-    std::unordered_set<std::pair<size_t, size_t>> positions;
-    for (const auto& slm : arch.storageZones) {
-      for (size_t r = 0; r < slm->nRows; ++r) {
-        for (size_t c = 0; c < slm->nCols; ++c) {
-          const auto position = arch.exactSLMLocation(*slm, r, c);
-          if (!positions.insert(position).second) {
-            throw std::invalid_argument("Storage arrays share site (" +
-                                        std::to_string(position.first) + ", " +
-                                        std::to_string(position.second) + ").");
-          }
-        }
-      }
+  for (const auto& zone : json["entanglement_zones"]) {
+    if (!zone.contains("slms") || !zone["slms"].is_array() ||
+        zone["slms"].size() != 2) {
+      throw std::invalid_argument("An entanglement zone requires two arrays.");
     }
-  }
-  // check if the entanglement zones exist and are valid, otherwise throw an
-  // error
-  // JSON Example:
-  // "entanglement_zones": [
-  //   {
-  //     "zone_id": 0,
-  //     "slms": [
-  //       {
-  //         "id": 1,
-  //         "site_separation": [
-  //           12,
-  //           10
-  //         ],
-  //         "r": 4,
-  //         "c": 4,
-  //         "location": [
-  //           5,
-  //           70
-  //         ]
-  //       },
-  //       {
-  //         "id": 2,
-  //         "site_separation": [
-  //           12,
-  //           10
-  //         ],
-  //         "r": 4,
-  //         "c": 4,
-  //         "location": [
-  //           7,
-  //           70
-  //         ]
-  //       }
-  //     ],
-  //     "offset": [
-  //       5,
-  //       70
-  //      ],
-  //     "dimension": [
-  //       50,
-  //       40
-  //     ]
-  //   }
-  // ]
-  if (json.contains("entanglement_zones")) {
-    if (json["entanglement_zones"].is_array()) {
-      if (!json["entanglement_zones"].empty()) {
-        for (const auto& zone : json["entanglement_zones"]) {
-          if (zone.contains("slms") && zone["slms"].is_array()) {
-            if (zone["slms"].size() != 2) {
-              throw std::invalid_argument("entanglement zone must contain two "
-                                          "slms in architecture spec");
-            }
-            auto& slmPair = *arch.entanglementZones.emplace_back(
-                std::make_unique<std::array<SLM, 2>>(
-                    std::array<SLM, 2>{SLM::fromJSON(zone["slms"].front()),
-                                       SLM::fromJSON(zone["slms"].back())}));
-            for (auto& slm : slmPair) {
-              slm.entanglementId_ = zone["zone_id"];
-              slm.entanglementZone_ = &slmPair;
-            }
-          } else {
-            throw std::invalid_argument("Entanglement zone configuration must "
-                                        "contain an array of slms");
-          }
-        }
-      } else {
-        throw std::invalid_argument("Entanglement zone configuration must "
-                                    "contain at least one zone in architecture "
-                                    "spec");
+    std::optional<std::size_t> id;
+    if (zone.contains("zone_id")) {
+      const auto& value = zone["zone_id"];
+      if (!value.is_number_integer() || value < 0) {
+        throw std::invalid_argument(
+            "Entanglement zone ID must be a nonnegative integer.");
       }
-    } else {
-      throw std::invalid_argument(
-          "Entanglement zone configuration must be an array in architecture "
-          "spec");
+      id = value.get<std::size_t>();
     }
-  } else {
-    throw std::invalid_argument(
-        "Entanglement zone configuration is missed in architecture spec");
+    const auto& arrays = zone["slms"];
+    arch.addPair(SLM::fromJSON(arrays.front()), SLM::fromJSON(arrays.back()),
+                 id);
   }
-  // check if the AODs exist and are valid, otherwise throw an error
-  // JSON Example:
-  // "aods": [
-  //   {
-  //     "id": 0,
-  //     "site_separation": 2,
-  //     "r": 20,
-  //     "c": 20
-  //   }
-  // ]
-  if (json.contains("aods")) {
-    if (json["aods"].is_array()) {
-      for (const auto& aodSpec : json["aods"]) {
-        arch.aods.emplace_back(std::make_unique<AOD>(AOD::fromJSON(aodSpec)));
-      }
-    } else {
-      throw std::invalid_argument(
-          "AOD configuration must be an array in architecture spec");
-    }
-  } else {
-    throw std::invalid_argument("AOD is missed in architecture spec");
+  if (!json.contains("aods") || !json["aods"].is_array()) {
+    throw std::invalid_argument("AOD configuration must be an array.");
   }
-  // preprocess the created architecture, i.e., calculate the nearest sites for
-  // entanglement and storage zones
+  for (const auto& aod : json["aods"]) {
+    arch.aods.emplace_back(std::make_unique<AOD>(AOD::fromJSON(aod)));
+  }
+  arch.validateGeometry();
   arch.preprocessing();
   return arch;
 }
@@ -512,51 +308,12 @@ auto Architecture::getGlobalZone() const -> GlobalZone {
   return bounds;
 }
 
-auto Architecture::exportNAVizMachine() const -> std::string {
-  std::stringstream ss;
-  ss << "name: \"" << name << "\"\n";
-  ss << "movement {\n    max_speed: 30\n}\n";
-  ss << "time {\n    load: 1\n    store: 1\n    ry: 1\n    rz: 1\n    cz: 1\n  "
-        "  unit: \"us\"\n}\n";
-  ss << "distance {\n    interaction: 10\n    unit: \"um\"\n}\n";
-  const auto writeZone = [&ss](const auto& zoneName, std::size_t minX,
-                               std::size_t minY, std::size_t maxX,
-                               std::size_t maxY) {
-    ss << "zone " << zoneName << " {\n    from: (" << minX << ", " << minY
-       << ")\n    to: (" << maxX << ", " << maxY << ")\n}\n";
-  };
-  for (std::size_t i = 0; i < rydbergRangeMinX.size(); ++i) {
-    writeZone(getRydbergZoneName(i), rydbergRangeMinX.at(i),
-              rydbergRangeMinY.at(i), rydbergRangeMaxX.at(i),
-              rydbergRangeMaxY.at(i));
-  }
-  const auto [minX, minY, maxX, maxY] = getGlobalZone();
-  writeZone(GlobalZone::name, minX, minY, maxX, maxY);
-  // Generate traps for storage slms
+auto Architecture::getStorageCapacity() const -> size_t {
+  size_t capacity = 0;
   for (const auto& slm : storageZones) {
-    for (std::size_t row = 0; row < slm->nRows; ++row) {
-      for (std::size_t col = 0; col < slm->nCols; ++col) {
-        const auto& [x, y] = exactSLMLocation(*slm, row, col);
-        ss << "trap trap" << slm->id << "_" << row << "_" << col << " {\n";
-        ss << "    position: (" << x << ", " << y << ")\n";
-        ss << "}\n";
-      }
-    }
+    capacity += slm->nRows * slm->nCols;
   }
-  // do the same for entanglement slms
-  for (const auto& zone : entanglementZones) {
-    for (const auto& slm : *zone) {
-      for (std::size_t row = 0; row < slm.nRows; ++row) {
-        for (std::size_t col = 0; col < slm.nCols; ++col) {
-          const auto& [x, y] = exactSLMLocation(slm, row, col);
-          ss << "trap trap" << slm.id << "_" << row << "_" << col << " {\n";
-          ss << "    position: (" << x << ", " << y << ")\n";
-          ss << "}\n";
-        }
-      }
-    }
-  }
-  return ss.str();
+  return capacity;
 }
 
 auto Architecture::makeInitialPlacement(const size_t nQubits) const
@@ -564,10 +321,7 @@ auto Architecture::makeInitialPlacement(const size_t nQubits) const
   if (nQubits == 0) {
     return {};
   }
-  size_t capacity = 0;
-  for (const auto& slm : storageZones) {
-    capacity += slm->nRows * slm->nCols;
-  }
+  const auto capacity = getStorageCapacity();
   if (nQubits > capacity) {
     throw std::invalid_argument("Cannot place " + std::to_string(nQubits) +
                                 " qubits on " + std::to_string(capacity) +
@@ -591,7 +345,7 @@ auto Architecture::makeInitialPlacement(const size_t nQubits) const
   return placement;
 }
 
-auto Architecture::resolveStoragePlacement(
+auto Architecture::resolveInitialPlacement(
     std::span<const SiteAddress> addresses) const -> Placement {
   std::unordered_map<size_t, const SLM*> slms;
   const auto registerSLM = [&slms](const SLM& slm) {
@@ -623,11 +377,6 @@ auto Architecture::resolveStoragePlacement(
                                   ".");
     }
     const auto& slm = *it->second;
-    if (!slm.isStorage()) {
-      throw std::invalid_argument(
-          "Initial placement requires storage sites. SLM " +
-          std::to_string(id) + " is in an entanglement zone.");
-    }
     if (!isValidSLMPosition(slm, row, column)) {
       throw std::invalid_argument("Site (" + std::to_string(row) + ", " +
                                   std::to_string(column) + ") is outside SLM " +
@@ -635,11 +384,24 @@ auto Architecture::resolveStoragePlacement(
     }
     const auto position = exactSLMLocation(slm, row, column);
     if (!occupied.insert(position).second) {
-      throw std::invalid_argument("Multiple qubits occupy storage position (" +
+      throw std::invalid_argument("Multiple qubits occupy position (" +
                                   std::to_string(position.first) + ", " +
                                   std::to_string(position.second) + ").");
     }
     placement.emplace_back(slm, row, column);
+  }
+  return placement;
+}
+
+auto Architecture::resolveStoragePlacement(
+    std::span<const SiteAddress> addresses) const -> Placement {
+  auto placement = resolveInitialPlacement(addresses);
+  for (const auto& [slm, row, col] : placement) {
+    if (slm.get().isEntanglement()) {
+      throw std::invalid_argument(
+          "Initial placement requires storage sites. SLM " +
+          std::to_string(slm.get().id) + " is in an entanglement zone.");
+    }
   }
   return placement;
 }
@@ -655,6 +417,64 @@ auto Architecture::exactSLMLocation(const SLM& slm, const std::size_t r,
   assert(isValidSLMPosition(slm, r, c));
   return {(slm.siteSeparation.first * c) + slm.location.first,
           (slm.siteSeparation.second * r) + slm.location.second};
+}
+
+void Architecture::validateGeometry() const {
+  using Position = std::pair<size_t, size_t>;
+  const bool cz = !nativeGates || nativeGates->cz;
+  if (storageZones.empty() || entanglementZones.empty()) {
+    throw std::invalid_argument(
+        "The architecture requires storage and paired arrays.");
+  }
+  std::unordered_set<Position> positions;
+  const auto insert = [&](const Position& p) {
+    if (!positions.insert(p).second) {
+      throw std::invalid_argument("SLM arrays share site (" +
+                                  std::to_string(p.first) + ", " +
+                                  std::to_string(p.second) + ").");
+    }
+  };
+  for (const auto& zone : entanglementZones) {
+    const auto& [left, right] = *zone;
+    if (left.nRows != right.nRows || left.nCols != right.nCols) {
+      throw std::invalid_argument(
+          "Paired arrays must have matching row and column counts.");
+    }
+    for (const auto& [slm, row, col] : left.sites()) {
+      const auto a = exactSLMLocation(slm, row, col);
+      const auto b = exactSLMLocation(right, row, col);
+      insert(a);
+      insert(b);
+      if (cz && std::ranges::none_of(rydbergZones, [&](const auto& range) {
+            return range.contains(a) && range.contains(b);
+          })) {
+        throw std::invalid_argument("Paired traps must share a CZ zone.");
+      }
+    }
+  }
+  // Check the last grid line at or before the upper bound. This avoids
+  // enumerating a large storage array and permits zones between grid lines.
+  const auto intersects = [](size_t origin, size_t pitch, size_t count,
+                             size_t low, size_t high) {
+    return high >= origin &&
+           origin + std::min(count - 1, (high - origin) / pitch) * pitch >= low;
+  };
+  for (const auto& storage : storageZones) {
+    const auto& [x, y] = storage->location;
+    const auto& [dx, dy] = storage->siteSeparation;
+    if (cz && std::ranges::any_of(rydbergZones, [&](const auto& range) {
+          return intersects(x, dx, storage->nCols, range.minX, range.maxX) &&
+                 intersects(y, dy, storage->nRows, range.minY, range.maxY);
+        })) {
+      throw std::invalid_argument("Storage traps must lie outside CZ zones.");
+    }
+    // CZ coverage already separates a single storage grid from all pairs.
+    if (storageZones.size() > 1 || !cz) {
+      for (const auto& [slm, row, col] : storage->sites()) {
+        insert(exactSLMLocation(slm, row, col));
+      }
+    }
+  }
 }
 
 auto Architecture::preprocessing() -> void {
@@ -704,7 +524,6 @@ auto Architecture::nearestStorageSite(const SLM& slm, const std::size_t r,
 auto Architecture::nearestEntanglementSite(
     const SLM& idx1, const std::size_t r1, const std::size_t c1,
     const SLM& idx2, const std::size_t r2, const std::size_t c2) const -> Site {
-  assert(idx1.isStorage() && idx2.isStorage());
   auto [x1, y1] = exactSLMLocation(idx1, r1, c1);
   auto [x2, y2] = exactSLMLocation(idx2, r2, c2);
   // Anchor the window at the first atom in physical row order. This also

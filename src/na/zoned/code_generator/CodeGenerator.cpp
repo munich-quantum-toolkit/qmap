@@ -29,6 +29,7 @@
 #include "na/zoned/Types.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -37,6 +38,7 @@
 #include <iterator>
 #include <map>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <ranges>
 #include <set>
 #include <span>
@@ -177,7 +179,33 @@ auto CodeGenerator::appendTwoQubitGates(
 namespace {
 enum class Axis { Row, Column };
 enum class Transfer { Load, Store };
-enum class SiteKind { Storage, Left, Right };
+enum class SiteKind { Unpaired, Left, Right };
+
+auto pairSeparation(const SLM& slm) -> int64_t {
+  if (const auto* pair = slm.entanglementZone_) {
+    return std::abs(static_cast<int64_t>(pair->back().location.first) -
+                    static_cast<int64_t>(pair->front().location.first));
+  }
+  return 0;
+}
+
+/// Paired transfers park AOD lines between consecutive pairs of columns.
+auto pairedGrid(const SLM& slm) -> const std::array<SLM, 2>* {
+  const auto* pair = slm.entanglementZone_;
+  if (pair == nullptr) {
+    return nullptr;
+  }
+  const auto& [first, second] = *pair;
+  if (first.location.second != second.location.second ||
+      first.siteSeparation != second.siteSeparation) {
+    return nullptr;
+  }
+  const auto pitch = static_cast<int64_t>(first.siteSeparation.first);
+  const auto gap = pitch - pairSeparation(slm);
+  // Column transfers divide the gap into thirds. Row transfers park each
+  // column a quarter pitch toward its neighbor.
+  return gap / 3 > 0 && gap > 2 * (pitch / 4) ? pair : nullptr;
+}
 
 struct Position {
   int64_t x;
@@ -189,8 +217,8 @@ auto getPosition(const Architecture& architecture, const Site& site)
     -> Position {
   const auto& [slm, row, col] = site;
   const auto [x, y] = architecture.exactSLMLocation(slm, row, col);
-  auto kind = SiteKind::Storage;
-  if (const auto* zone = slm.get().entanglementZone_) {
+  auto kind = SiteKind::Unpaired;
+  if (const auto* zone = pairedGrid(slm.get())) {
     const auto& left =
         zone->front().location.first < zone->back().location.first
             ? zone->front()
@@ -209,10 +237,10 @@ struct Movement {
   }
 };
 
-/// The first column selects storage or paired spacing for the whole batch.
+/// The first column selects regular or paired spacing for the whole batch.
 auto batchKind(SiteKind first, SiteKind candidate) -> SiteKind {
-  if (first == SiteKind::Storage) {
-    return SiteKind::Storage;
+  if (first == SiteKind::Unpaired) {
+    return SiteKind::Unpaired;
   }
   return candidate == SiteKind::Left ? SiteKind::Left : SiteKind::Right;
 }
@@ -227,7 +255,7 @@ struct LineSpacing {
   int64_t pairSeparation;
 
   [[nodiscard]] auto paired(SiteKind kind) const -> bool {
-    return axis == Axis::Column && kind != SiteKind::Storage;
+    return axis == Axis::Column && kind != SiteKind::Unpaired;
   }
   /// Divide the space between entanglement pairs into three gaps.
   [[nodiscard]] auto pairOffset() const -> int64_t {
@@ -529,7 +557,7 @@ public:
       } else {
         const auto dx = static_cast<int64_t>(slm.siteSeparation.first);
         auto shift = dx / 2;
-        if (site.kind != SiteKind::Storage) {
+        if (site.kind != SiteKind::Unpaired) {
           shift = site.kind == SiteKind::Left ? -dx / 4 : dx / 4;
         }
         perpendicular[move.source.x] = site.x + (offset ? shift : 0);
@@ -584,6 +612,60 @@ public:
     }
   }
 };
+
+auto findVacantTrap(const Architecture& arch, const SiteSet& occupied)
+    -> std::optional<Site> {
+  const auto find = [&](const SLM& slm) -> std::optional<Site> {
+    for (const auto site : slm.sites()) {
+      if (!occupied.contains(site)) {
+        return site;
+      }
+    }
+    return std::nullopt;
+  };
+  for (const auto& slm : arch.storageZones) {
+    if (auto free = find(*slm)) {
+      return free;
+    }
+  }
+  for (const auto& zone : arch.entanglementZones) {
+    for (const auto& slm : *zone) {
+      if (auto free = find(slm)) {
+        return free;
+      }
+    }
+  }
+  return std::nullopt;
+}
+
+struct PendingMove {
+  const Atom& atom;
+  const Site& source;
+};
+
+void transferAtom(const Architecture& arch, const Atom& atom,
+                  const Site& destination, NAComputation& code) {
+  const auto& [slm, row, col] = destination;
+  const auto [x, y] = arch.exactSLMLocation(slm, row, col);
+  code.emplaceBack<NAComputationLoadOperation>(atom);
+  code.emplaceBack<NAComputationMoveOperation>(
+      atom, Location{static_cast<double>(x), static_cast<double>(y)});
+  code.emplaceBack<NAComputationStoreOperation>(atom);
+}
+
+/// Fill a chain of destination traps and return the trap left vacant.
+auto fillVacancy(const Architecture& arch, Site vacancy,
+                 SiteMap<PendingMove>& incoming, NAComputation& code) -> Site {
+  for (auto it = incoming.find(vacancy); it != incoming.end();
+       it = incoming.find(vacancy)) {
+    const auto& [atom, source] = it->second;
+    transferAtom(arch, atom, vacancy, code);
+    vacancy = source;
+    incoming.erase(it);
+  }
+  return vacancy;
+}
+
 } // namespace
 
 auto CodeGenerator::appendRearrangement(
@@ -591,51 +673,65 @@ auto CodeGenerator::appendRearrangement(
     const Placement& targetPlacement,
     const std::vector<std::reference_wrapper<const Atom>>& atoms,
     NAComputation& code) const -> void {
+  const auto& arch = architecture_.get();
+  // Each destination is unique. Only sources that have yet to move can
+  // block a transfer, so a group can use traps vacated by earlier groups.
+  SiteSet sources;
+  for (const auto q : routing | std::views::join) {
+    sources.insert(startPlacement[q]);
+  }
+  SiteMap<PendingMove> pending;
   const auto transferGroup = [&](std::span<const qc::Qubit> qubits) {
     std::map<qc::Qubit, Movement> movements;
     std::map<int64_t, int64_t> horizontalMoves;
     std::map<int64_t, int64_t> verticalMoves;
     for (const auto qubit : qubits) {
-      const auto source =
-          getPosition(architecture_.get(), startPlacement.at(qubit));
-      const auto target =
-          getPosition(architecture_.get(), targetPlacement.at(qubit));
+      const auto& from = startPlacement.at(qubit);
+      const auto& to = targetPlacement.at(qubit);
+      if (sources.contains(to)) {
+        pending.emplace(to, PendingMove{atoms[qubit], from});
+        continue;
+      }
+      const auto source = getPosition(arch, from);
+      const auto target = getPosition(arch, to);
       movements.emplace(qubit, Movement{.source = source, .target = target});
       horizontalMoves.emplace(source.x, target.x);
       verticalMoves.emplace(source.y, target.y);
       assert(horizontalMoves.at(source.x) == target.x &&
              verticalMoves.at(source.y) == target.y);
     }
-    const bool loadColumns =
-        horizontalMoves.size() < verticalMoves.size() &&
-        std::ranges::is_sorted(verticalMoves | std::views::values);
-    const bool storeRows =
-        verticalMoves.size() < horizontalMoves.size() &&
-        std::ranges::is_sorted(horizontalMoves | std::views::values);
-    const auto& [sourceY, targetY] = *verticalMoves.begin();
-    const auto sign = sourceY < targetY ? 1 : -1;
-    const auto& sourceSlm =
-        std::get<0>(startPlacement.at(qubits.front())).get();
-    const auto& targetSlm =
-        std::get<0>(targetPlacement.at(qubits.front())).get();
-    const auto* pair = sourceSlm.isEntanglement() ? sourceSlm.entanglementZone_
-                                                  : targetSlm.entanglementZone_;
-    assert(pair != nullptr);
-    const auto pairSeparation =
-        std::abs(static_cast<int64_t>(pair->back().location.first) -
-                 static_cast<int64_t>(pair->front().location.first));
-    RearrangementGenerator generator(movements, atoms, code);
-    generator.transfer(Transfer::Load, loadColumns ? Axis::Column : Axis::Row,
-                       sourceSlm, sign, pairSeparation);
-    generator.transfer(Transfer::Store, storeRows ? Axis::Row : Axis::Column,
-                       targetSlm, -sign, pairSeparation);
+    if (movements.size() == 1) {
+      const auto q = movements.begin()->first;
+      transferAtom(arch, atoms[q], targetPlacement[q], code);
+    } else if (movements.size() > 1) {
+      const bool loadColumns =
+          horizontalMoves.size() < verticalMoves.size() &&
+          std::ranges::is_sorted(verticalMoves | std::views::values);
+      const bool storeRows =
+          verticalMoves.size() < horizontalMoves.size() &&
+          std::ranges::is_sorted(horizontalMoves | std::views::values);
+      const auto& [sourceY, targetY] = *verticalMoves.begin();
+      const auto sign = sourceY < targetY ? 1 : -1;
+      const auto& sourceSlm = std::get<0>(startPlacement[qubits.front()]).get();
+      const auto& targetSlm =
+          std::get<0>(targetPlacement[qubits.front()]).get();
+      RearrangementGenerator generator(movements, atoms, code);
+      generator.transfer(Transfer::Load, loadColumns ? Axis::Column : Axis::Row,
+                         sourceSlm, sign, pairSeparation(sourceSlm));
+      generator.transfer(Transfer::Store, storeRows ? Axis::Row : Axis::Column,
+                         targetSlm, -sign, pairSeparation(targetSlm));
+    }
+    // A transfer can unblock a chain of earlier moves. Only its last
+    // vacancy is available to subsequent groups.
+    for (const auto q : movements | std::views::keys) {
+      sources.erase(fillVacancy(arch, startPlacement[q], pending, code));
+    }
   };
 
-  // Parking AOD lines uses the pitch and origin of one grid at each end.
-  // The two SLMs of an entanglement zone form one grid of paired traps.
   const auto grid = [](const Site& site) {
     const auto& slm = std::get<0>(site).get();
-    return slm.isStorage() ? &slm : &slm.entanglementZone_->front();
+    const auto* pair = pairedGrid(slm);
+    return pair == nullptr ? &slm : &pair->front();
   };
   const auto grids = [&](qc::Qubit q) {
     return std::pair{grid(startPlacement.at(q)), grid(targetPlacement.at(q))};
@@ -650,6 +746,21 @@ auto CodeGenerator::appendRearrangement(
       first = last;
     }
   }
+  if (pending.empty()) {
+    return;
+  }
+  // Only cycles remain. Their sources and targets occupy the same traps.
+  const auto spare = findVacantTrap(
+      arch, SiteSet(targetPlacement.begin(), targetPlacement.end()));
+  if (!spare) {
+    throw std::invalid_argument(
+        "Exchanging occupied traps requires a vacant trap.");
+  }
+  while (!pending.empty()) {
+    const auto& [atom, source] = pending.begin()->second;
+    transferAtom(arch, atom, *spare, code);
+    fillVacancy(arch, source, pending, code);
+  }
 }
 auto CodeGenerator::generate(
     const std::vector<SingleQubitGateLayer>& singleQubitGateLayers,
@@ -657,15 +768,13 @@ auto CodeGenerator::generate(
     const std::vector<Routing>& routing) const -> NAComputation {
   NAComputation code;
   std::vector<std::reference_wrapper<const Zone>> rydbergZones;
-  rydbergZones.reserve(architecture_.get().rydbergRangeMinX.size());
-  for (size_t i = 0; i < architecture_.get().rydbergRangeMinX.size(); ++i) {
+  rydbergZones.reserve(architecture_.get().rydbergZones.size());
+  for (const auto& zone : architecture_.get().rydbergZones) {
     rydbergZones.emplace_back(code.emplaceBackZone(
-        Architecture::getRydbergZoneName(i),
-        Zone::Extent{
-            static_cast<double>(architecture_.get().rydbergRangeMinX.at(i)),
-            static_cast<double>(architecture_.get().rydbergRangeMinY.at(i)),
-            static_cast<double>(architecture_.get().rydbergRangeMaxX.at(i)),
-            static_cast<double>(architecture_.get().rydbergRangeMaxY.at(i))}));
+        zone.name, Zone::Extent{static_cast<double>(zone.minX),
+                                static_cast<double>(zone.minY),
+                                static_cast<double>(zone.maxX),
+                                static_cast<double>(zone.maxY)}));
   }
   const auto [minX, minY, maxX, maxY] = architecture_.get().getGlobalZone();
   const auto& globalZone = code.emplaceBackZone(

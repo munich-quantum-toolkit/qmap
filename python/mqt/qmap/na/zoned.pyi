@@ -6,6 +6,8 @@
 #
 # Licensed under the MIT License
 
+"""Zoned neutral-atom architectures and compilers."""
+
 import enum
 from collections.abc import Sequence
 
@@ -42,18 +44,56 @@ class ZonedNeutralAtomArchitecture:
             ValueError: If the string is not a valid JSON string
         """
 
-    def to_namachine_file(self, filename: str) -> None:
-        """Write the architecture to a .namachine file.
+    @staticmethod
+    def from_namachine_file(filename: str) -> ZonedNeutralAtomArchitecture:
+        """Create an architecture from an MQT NAViz `.namachine` file.
 
         Args:
-            filename: The path to the .namachine file
+            filename: Path to the MQT NAViz machine file.
+
+        Returns:
+            The zoned architecture with its declared array order and native gates.
+
+        Raises:
+            ValueError: If the file cannot be read or the machine cannot be represented.
+        """
+
+    @staticmethod
+    def from_namachine_string(machine: str) -> ZonedNeutralAtomArchitecture:
+        """Create an architecture from an MQT NAViz `.namachine` string.
+
+        Args:
+            machine: Contents of the MQT NAViz machine file.
+
+        Returns:
+            The zoned architecture with its declared array order and native gates.
+
+        Raises:
+            ValueError: If the machine cannot be represented.
+        """
+
+    def to_namachine_file(self, filename: str) -> None:
+        """Write the architecture to an MQT NAViz `.namachine` file.
+
+        Args:
+            filename: Path to the MQT NAViz machine file.
+
+        Raises:
+            RuntimeError: If arrays are missing or the file cannot be written.
+            ValueError: If IDs are ambiguous, a CZ pair exceeds the interaction radius,
+                or MQT NAViz cannot represent a name or value.
         """
 
     def to_namachine_string(self) -> str:
-        """Get the architecture as a .namachine string.
+        """Return the architecture as an MQT NAViz `.namachine` string.
 
         Returns:
-            The architecture as a .namachine string
+            The machine description with its declared array order and native gates.
+
+        Raises:
+            RuntimeError: If storage or paired arrays are missing.
+            ValueError: If IDs are ambiguous, a CZ pair exceeds the interaction radius,
+                or MQT NAViz cannot represent a name or value.
         """
 
 class PlacementMethod(enum.Enum):
@@ -101,7 +141,7 @@ class RoutingAgnosticCompiler:
             max_filling_factor: The maximum filling factor for the entanglement zone, i.e., it sets the limit for the maximum number of entangling gates that are scheduled in parallel
             use_window: Whether to use a window for the placer
             window_size: The size of the window for the placer
-            dynamic_placement: Whether to use dynamic placement for the placer
+            dynamic_placement: Whether to choose new storage sites between CZ layers. If false, atoms return to their initial sites unless reused.
             routing_method: The routing method that should be used for the independent set router
             prefer_split: The threshold factor for group merging decisions during routing.
             warn_unsupported_gates: Whether to warn about unsupported gates in the code generator
@@ -129,7 +169,7 @@ class RoutingAgnosticCompiler:
 
         Args:
             qc: The quantum circuit.
-            initial_placement: Storage traps in qubit order.
+            initial_placement: Storage or entanglement traps in qubit index order.
                 Each entry is an (SLM ID, row, column) tuple with zero-based row and
                 column indices. Omit this argument for automatic placement.
 
@@ -138,7 +178,8 @@ class RoutingAgnosticCompiler:
 
         Raises:
             ValueError: If the number of sites differs from the number of qubits,
-                a site is invalid, or two qubits occupy the same position.
+                a site is invalid, two qubits occupy the same position, or there are
+                too few free traps for a rearrangement.
         """
 
     def stats(self) -> dict[str, float]:
@@ -217,7 +258,7 @@ class RoutingAwareCompiler:
 
         Args:
             qc: The quantum circuit.
-            initial_placement: Storage traps in qubit order.
+            initial_placement: Storage or entanglement traps in qubit index order.
                 Each entry is an (SLM ID, row, column) tuple with zero-based row and
                 column indices. Omit this argument for automatic placement.
 
@@ -226,7 +267,8 @@ class RoutingAwareCompiler:
 
         Raises:
             ValueError: If the number of sites differs from the number of qubits,
-                a site is invalid, or two qubits occupy the same position.
+                a site is invalid, two qubits occupy the same position, or there are
+                too few free traps for a rearrangement.
         """
 
     def stats(self) -> dict[str, float]:

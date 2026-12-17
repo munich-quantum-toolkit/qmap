@@ -10,6 +10,7 @@
 
 #include "na/zoned/layout_synthesizer/placer/HeuristicPlacer.hpp"
 
+#include "LayerPlacement.hpp"
 #include "PlacementWindow.hpp"
 #include "ir/Definitions.hpp"
 #include "na/zoned/Architecture.hpp"
@@ -143,12 +144,10 @@ auto HeuristicPlacer::discretizeNonOccupiedEntanglementSites(
 }
 
 auto HeuristicPlacer::placeGatesInEntanglementZone(
-    const Placement& previousPlacement,
-    const std::unordered_set<qc::Qubit>& reuseQubits,
-    const TwoQubitGateLayer& twoQubitGates,
+    const Placement& previousPlacement, const TwoQubitGateLayer& twoQubitGates,
     const std::unordered_set<qc::Qubit>& nextReuseQubits,
     const TwoQubitGateLayer& nextTwoQubitGates) -> Placement {
-  auto currentPlacement = previousPlacement;
+
   //===------------------------------------------------------------------===//
   // Find gates and atoms that must be placed
   //===------------------------------------------------------------------===//
@@ -177,36 +176,18 @@ auto HeuristicPlacer::placeGatesInEntanglementZone(
   gatesToPlace.reserve(twoQubitGates.size());
   std::vector<qc::Qubit> atomsToPlace;
   atomsToPlace.reserve(2 * twoQubitGates.size());
-  for (const auto& gate : twoQubitGates) {
+  auto [currentPlacement, occupiedEntanglementSites, unplaced] =
+      GatePlacement(arch, previousPlacement, twoQubitGates);
+  for (const auto& gate : unplaced) {
     const auto& [first, second] = gate;
-    if (const auto firstQubitReuse =
-            reuseQubits.contains(first) &&
-            std::get<0>(previousPlacement[first]).get().isEntanglement();
-        !firstQubitReuse &&
-        (!reuseQubits.contains(second) ||
-         std::get<0>(previousPlacement[second]).get().isStorage())) {
-      const auto& [storageSLM1, storageRow1, storageCol1] =
-          previousPlacement[first];
-      const auto& [storageSLM2, storageRow2, storageCol2] =
-          previousPlacement[second];
-      const auto& nearest =
-          arch.nearestEntanglementSite(storageSLM1, storageRow1, storageCol1,
-                                       storageSLM2, storageRow2, storageCol2);
-      gatesToPlace.emplace_back(
-          std::ranges::max(assignGate(gate, nearest).second), gate);
-      atomsToPlace.emplace_back(first);
-      atomsToPlace.emplace_back(second);
-    } else {
-      // one of the qubits is reused, so no need to place a gate
-      if (firstQubitReuse) {
-        const auto& [slm, r, c] = previousPlacement[first];
-        currentPlacement[second] = arch.otherEntanglementSite(slm, r, c);
-      } else {
-        // the second qubit is reused
-        const auto& [slm, r, c] = previousPlacement[second];
-        currentPlacement[first] = arch.otherEntanglementSite(slm, r, c);
-      }
-    }
+    const auto& [firstSLM, firstRow, firstCol] = previousPlacement[first];
+    const auto& [secondSLM, secondRow, secondCol] = previousPlacement[second];
+    const auto nearest = arch.nearestEntanglementSite(
+        firstSLM, firstRow, firstCol, secondSLM, secondRow, secondCol);
+    gatesToPlace.emplace_back(
+        std::ranges::max(assignGate(gate, nearest).second), gate);
+    atomsToPlace.emplace_back(first);
+    atomsToPlace.emplace_back(second);
   }
   if (gatesToPlace.empty()) {
     return currentPlacement;
@@ -216,21 +197,6 @@ auto HeuristicPlacer::placeGatesInEntanglementZone(
   //===------------------------------------------------------------------===//
   const auto& [discreteRows, discreteColumns] =
       discretizePlacementOfAtoms(previousPlacement, atomsToPlace);
-  //===------------------------------------------------------------------===//
-  // Extract occupied entanglement sites from the previous placement
-  //===------------------------------------------------------------------===//
-  // Reusing an atom reserves both sites of its entanglement pair.
-  SiteSet occupiedEntanglementSites{};
-  for (const auto qubit : reuseQubits) {
-    const auto& [slm, r, c] = previousPlacement[qubit];
-    if (slm.get().isEntanglement()) {
-      occupiedEntanglementSites.emplace(slm, r, c);
-      // also add the interaction partner's site to the set
-      const auto& [otherSLM, otherRow, otherCol] =
-          arch.otherEntanglementSite(slm, r, c);
-      occupiedEntanglementSites.emplace(otherSLM, otherRow, otherCol);
-    }
-  }
   //===------------------------------------------------------------------===//
   // Discretize the free sites for the atoms to be placed
   //===------------------------------------------------------------------===//
@@ -354,10 +320,15 @@ auto HeuristicPlacer::placeAtomsInStorageZone(
   std::vector<qc::Qubit> atomsToPlace;
   atomsToPlace.reserve(2 * twoQubitGates.size());
   const auto& arch = architecture_.get();
+  const auto keep = selectAtomsToKeepInEntanglementZone(
+      arch, previousPlacement, reuseQubits, nextTwoQubitGates);
   double maxDistance = 0.0;
   size_t atomIndexWithMaxDistance = 0;
   for (const auto& gate : twoQubitGates) {
     for (const auto qubit : gate) {
+      if (keep.contains(qubit)) {
+        continue;
+      }
       const auto& [slm, r, c] = previousPlacement[qubit];
       const auto& [nearestSLM, nearestRow, nearestCol] =
           architecture_.get().nearestStorageSite(slm, r, c);
@@ -373,6 +344,9 @@ auto HeuristicPlacer::placeAtomsInStorageZone(
   //===------------------------------------------------------------------===//
   // Discretize the previous placement of the atoms to be placed
   //===------------------------------------------------------------------===//
+  if (atomsToPlace.empty()) {
+    return currentPlacement;
+  }
   // Start with the farthest atom and order the others by distance to it.
   std::swap(atomsToPlace.front(), atomsToPlace[atomIndexWithMaxDistance]);
   const auto& [firstSLM, firstRow, firstCol] =
@@ -412,6 +386,7 @@ auto HeuristicPlacer::placeAtomsInStorageZone(
   const size_t nJobs = atomsToPlace.size();
   std::vector<AtomJob> atomJobs;
   atomJobs.reserve(nJobs);
+  SiteSet distinctTargets;
   size_t minDiscreteColumnOfNearestSite = std::numeric_limits<size_t>::max();
   size_t maxDiscreteColumnOfNearestSite = 0;
   for (const auto atom : atomsToPlace) {
@@ -431,21 +406,38 @@ auto HeuristicPlacer::placeAtomsInStorageZone(
     job.currentSite = std::array{
         discreteRows.at(std::pair{std::cref(previousSLM), previousRow}),
         discreteColumns.at(std::pair{std::cref(previousSLM), previousCol})};
-    if (reuseQubits.contains(atom)) {
+    const bool reuse = reuseQubits.contains(atom);
+    if (reuse) {
       job.options.push_back({previousPlacement[atom], {}, 0.0F});
     }
-    const PlacementWindow window{config_.windowMinWidth, config_.windowRatio,
-                                 config_.windowShare, config_.useWindow};
-    window.visit(
-        arch, nearest, occupiedStorageSites, nJobs, [&](const Site& site) {
-          const auto& [slm, r, c] = site;
-          const auto distance =
-              arch.distance(previousSLM, previousRow, previousCol, slm, r, c);
-          job.options.push_back({site,
-                                 {discreteTargetRows.at({slm, r}),
-                                  columnsBySLM.at(slm).nearest[c]},
-                                 static_cast<float>(distance)});
-        });
+    const auto add = [&](const Site& site) {
+      const auto& [slm, r, c] = site;
+      const auto distance =
+          arch.distance(previousSLM, previousRow, previousCol, slm, r, c);
+      job.options.push_back(
+          {site,
+           {discreteTargetRows.at({slm, r}), columnsBySLM.at(slm).nearest[c]},
+           static_cast<float>(distance)});
+    };
+    PlacementWindow window{config_.windowMinWidth, config_.windowRatio,
+                           config_.windowShare, config_.useWindow};
+    window.visit(arch, nearest, occupiedStorageSites, nJobs, add);
+    // Give each mandatory return with a narrow window a distinct candidate.
+    // A job with at least nJobs options can always use a remaining trap.
+    // These choices only check feasibility. The search can use any option.
+    if (!reuse && window.share > 0 && job.options.size() < nJobs) {
+      const auto free =
+          std::ranges::find_if_not(job.options, [&](const auto& option) {
+            return distinctTargets.contains(option.target);
+          });
+      if (free != job.options.end()) {
+        distinctTargets.insert(free->target);
+      } else {
+        job.options.clear();
+        window.share = 1.0;
+        window.visit(arch, nearest, occupiedStorageSites, nJobs, add);
+      }
+    }
     if (job.options.empty()) {
       throw std::runtime_error("No free storage site in the placement window.");
     }
@@ -742,15 +734,14 @@ auto HeuristicPlacer::place(
   const std::unordered_set<qc::Qubit> noReuse;
   const TwoQubitGateLayer noGates;
   for (size_t layer = 0; layer < twoQubitGateLayers.size(); ++layer) {
-    const auto& previousReuse = layer == 0 ? noReuse : reuseQubits[layer - 1];
     const auto& reuse =
         layer == reuseQubits.size() ? noReuse : reuseQubits[layer];
     const auto& gates = twoQubitGateLayers[layer];
     const auto& next = layer + 1 == twoQubitGateLayers.size()
                            ? noGates
                            : twoQubitGateLayers[layer + 1];
-    placement.push_back(placeGatesInEntanglementZone(
-        placement.back(), previousReuse, gates, reuse, next));
+    placement.push_back(
+        placeGatesInEntanglementZone(placement.back(), gates, reuse, next));
     placement.push_back(
         placeAtomsInStorageZone(placement.back(), reuse, gates, next));
     SPDLOG_DEBUG("Placed layer: {}", layer);

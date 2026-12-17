@@ -15,14 +15,17 @@
 #include "na/ir/NAComputation.hpp"
 #include "na/ir/operations/NAComputationGlobalRYOperation.hpp"
 #include "na/ir/operations/NAComputationLoadOperation.hpp"
+#include "na/ir/operations/NAComputationMoveOperation.hpp"
 #include "na/ir/operations/NAComputationStoreOperation.hpp"
 #include "na/zoned/Types.hpp"
 #include "na/zoned/code_generator/CodeGenerator.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 #include <memory>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -631,6 +634,65 @@ TEST_F(CodeGeneratorGenerateTest, PackCompatibleRows) {
               ::testing::ElementsAre(4, 2, 4, 2));
   EXPECT_THAT(shuttlingBatchSizes<NAComputationStoreOperation>(code),
               ::testing::ElementsAre(4, 2, 4, 2));
+}
+
+TEST(CodeGeneratorTest, TransfersAcrossIrregularEntanglementGrids) {
+  // Vary the row origin, the row pitch, or the gap between pairs of columns.
+  for (const auto& geometry :
+       {std::tuple{71, 10, 12, 1U}, {70, 11, 12, 1U}, {70, 10, 3, 2U}}) {
+    SCOPED_TRACE(::testing::PrintToString(geometry));
+    const auto [rightY, rightRowPitch, columnPitch, rightRow] = geometry;
+    auto spec = nlohmann::json::parse(architectureJson);
+    auto& slms = spec["entanglement_zones"][0]["slms"];
+    slms[0]["site_separation"][0] = columnPitch;
+    slms[1]["site_separation"] = {columnPitch, rightRowPitch};
+    slms[1]["location"][1] = rightY;
+    const auto arch = Architecture::fromJSON(spec);
+    const auto& storage = *arch.storageZones.front();
+    const auto& [left, right] = *arch.entanglementZones.front();
+    const Placement start{{storage, 18, 0}, {storage, 19, 1}, {storage, 18, 2}};
+    const Placement traps{{left, 1, 1}, {right, rightRow, 0}, {left, 1, 0}};
+    const Routing together{{0, 1, 2}};
+    const auto code = CodeGenerator(arch, {}).generate(
+        std::vector<SingleQubitGateLayer>(2), {start, traps, start},
+        {together, together});
+    const auto [valid, error] = code.validate();
+    EXPECT_TRUE(valid) << error;
+  }
+}
+
+TEST_F(CodeGeneratorGenerateTest, DisplacedPartnerPreservesParallelTransfers) {
+  const auto& storage = *architecture.storageZones.front();
+  const auto& [left, right] = *architecture.entanglementZones.front();
+  // Atom 4 leaves first so atoms 2 and 3 can enter together. On the way
+  // back, atom 4 must wait for atom 2 even though the router lists it first.
+  const Placement start{{left, 0, 0},
+                        {left, 0, 1},
+                        {storage, 19, 0},
+                        {storage, 19, 1},
+                        {right, 0, 0}};
+  const Placement gates{{left, 0, 0},
+                        {left, 0, 1},
+                        {right, 0, 0},
+                        {right, 0, 1},
+                        {storage, 0, 0}};
+  const auto code = codeGenerator.generate(
+      std::vector<SingleQubitGateLayer>(2), {start, gates, start},
+      {Routing{{4}, {2, 3}}, Routing{{4}, {2, 3}}});
+  const auto [valid, error] = code.validate();
+  ASSERT_TRUE(valid) << error;
+  EXPECT_THAT(shuttlingBatchSizes<NAComputationLoadOperation>(code),
+              ::testing::ElementsAre(1, 2, 2, 1));
+  EXPECT_THAT(shuttlingBatchSizes<NAComputationStoreOperation>(code),
+              ::testing::ElementsAre(1, 2, 2, 1));
+  const auto* displaced = code.getAtoms()[4].get();
+  const auto moves = std::ranges::count_if(code, [&](const auto& op) {
+    const auto* move =
+        dynamic_cast<const NAComputationMoveOperation*>(op.get());
+    return move != nullptr &&
+           std::ranges::count(move->getAtoms(), displaced) > 0;
+  });
+  EXPECT_EQ(moves, 2); // One move out and one move back.
 }
 
 TEST_F(CodeGeneratorGenerateTest, RelaxedRouting) {

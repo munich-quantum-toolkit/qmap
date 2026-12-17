@@ -139,11 +139,11 @@ public:
    * @details If the architecture declares native gates, validate the circuit
    * before scheduling.
    * @param qComp The quantum computation to compile.
-   * @param initialSites Storage trap addresses (SLM ID, row, column) in qubit
-   * order. Omit to fill the storage arrays automatically.
+   * @param initialSites Storage or entanglement trap addresses (SLM ID, row,
+   * column) in qubit order. Omit to fill the storage arrays automatically.
    * @return The compiled neutral atom computation.
    * @throws std::invalid_argument If the circuit violates the native gate set,
-   * the storage capacity is insufficient, or the supplied placement is invalid.
+   * a placement is invalid, or the compiler has too few vacant traps.
    */
   [[nodiscard]] auto compile(
       const qc::QuantumComputation& qComp,
@@ -184,7 +184,7 @@ public:
     }
     const auto& architecture = architecture_.get();
     auto initialPlacement =
-        initialSites ? architecture.resolveStoragePlacement(*initialSites)
+        initialSites ? architecture.resolveInitialPlacement(*initialSites)
                      : architecture.makeInitialPlacement(qComp.getNqubits());
     std::optional<qc::QuantumComputation> normalized;
     if (const auto& gates = architecture.nativeGates) {

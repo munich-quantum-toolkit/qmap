@@ -15,15 +15,16 @@
 
 #include <array>
 #include <cstddef>
-#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <istream>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <unordered_map>
@@ -69,6 +70,13 @@ struct SLM {
   SLM() = default;
   /// Creates an SLM array from a JSON specification.
   [[nodiscard]] static auto fromJSON(const nlohmann::json& slmSpec) -> SLM;
+  /// Visit the traps on this array in row-major order.
+  [[nodiscard]] auto sites() const {
+    return std::views::iota(std::size_t{0}, nRows * nCols) |
+           std::views::transform([this](std::size_t i) -> Site {
+             return {*this, i / nCols, i % nCols};
+           });
+  }
   /// Return the site on this array closest to the physical coordinates.
   [[nodiscard]] auto nearestSite(size_t x, size_t y) const -> Site;
   /// @return true if the SLM is part of an entanglement zone.
@@ -169,6 +177,34 @@ struct Architecture {
    * class. Outside the class, the AODs are only referenced.
    */
   std::vector<std::unique_ptr<AOD>> aods;
+  /// MQT NAViz playback settings in micrometers and microseconds.
+  struct Playback {
+    double maxSpeed = 30;
+    double load = 1;
+    double store = 1;
+    double ry = 1;
+    double rz = 1;
+    double cz = 1;
+    double interaction = 10;
+  };
+  Playback playback;
+  /// A named CZ target with inclusive bounds in micrometers.
+  struct RydbergZone {
+    std::string name;
+    std::size_t minX;
+    std::size_t minY;
+    std::size_t maxX;
+    std::size_t maxY;
+
+    [[nodiscard]] auto
+    contains(const std::pair<std::size_t, std::size_t>& site) const -> bool {
+      return minX <= site.first && site.first <= maxX && minY <= site.second &&
+             site.second <= maxY;
+    }
+    auto operator==(const RydbergZone&) const -> bool = default;
+  };
+  /// CZ targets in declaration order.
+  std::vector<RydbergZone> rydbergZones;
   /// Allowed input gates, if the architecture declares them.
   std::optional<NativeGates> nativeGates;
   /// A struct to define the operation durations.
@@ -188,26 +224,6 @@ struct Architecture {
   /// Operation fidelities.
   std::optional<OperationFidelities> operationFidelities;
   std::optional<double> qubitT1; ///< T1 time of the qubit in us
-  /**
-   * Minimum X coordinates of the different Rydberg zones, i.e., where the
-   * Rydberg laser can affect the atoms.
-   */
-  std::vector<std::size_t> rydbergRangeMinX;
-  /**
-   * Maximum X coordinates of the different Rydberg zones, i.e., where the
-   * Rydberg laser can affect the atoms.
-   */
-  std::vector<std::size_t> rydbergRangeMaxX;
-  /**
-   * Minimum Y coordinates of the different Rydberg zones, i.e., where the
-   * Rydberg laser can affect the atoms.
-   */
-  std::vector<std::size_t> rydbergRangeMinY;
-  /**
-   * Maximum Y coordinates of the different Rydberg zones, i.e., where the
-   * Rydberg laser can affect the atoms.
-   */
-  std::vector<std::size_t> rydbergRangeMaxY;
 
 private:
   /// Nearest storage site for each entanglement trap.
@@ -242,6 +258,23 @@ public:
    * @param json the JSON specification
    */
   [[nodiscard]] static auto fromJSON(const nlohmann::json& json)
+      -> Architecture;
+  /**
+   * @brief Load a zoned architecture from an MQT NAViz machine file.
+   * @details Uses the same format and array order as fromNamachineString().
+   * @throws std::invalid_argument If the file cannot be read or imported.
+   */
+  [[nodiscard]] static auto fromNamachineFile(const std::string& filename)
+      -> Architecture;
+  /**
+   * @brief Load a zoned architecture from an MQT NAViz machine description.
+   * @details Uses storage arrays in declaration order and pairs sites at
+   * matching row and column indices. CZ instructions use the declared zone
+   * names.
+   * @throws std::invalid_argument If arrays are missing or the machine
+   * cannot be represented by the zoned compiler.
+   */
+  [[nodiscard]] static auto fromNamachineString(std::string_view machine)
       -> Architecture;
   /// Creates an empty Architecture.
   Architecture() = default;
@@ -278,39 +311,22 @@ public:
   }
   /**
    * @brief Return the MQT NAViz `.namachine` description as a string.
-   * @details The description lists trap positions, the `global` zone for Y
-   * rotations, and the Rydberg zones for CZ gates.
+   * @details Preserves array order, CZ zones, native gates, and declared
+   * calibration.
+   * @throws std::runtime_error If storage or paired arrays are missing.
+   * @throws std::invalid_argument If IDs conflict, a CZ pair exceeds the
+   * interaction radius, or MQT NAViz cannot represent a name or value.
    */
-  auto exportNAVizMachine() const -> std::string;
+  [[nodiscard]] auto toNamachineString() const -> std::string;
   /**
-   * @brief Write the MQT NAViz machine description to a stream.
-   * @param os Output stream for the machine description.
+   * @brief Write the architecture to an MQT NAViz `.namachine` file.
+   * @details Builds the description with toNamachineString() before opening
+   * the file, so an invalid architecture leaves an existing file intact.
+   * @throws std::runtime_error If the file cannot be written.
    */
-  auto exportNAVizMachine(std::ostream&& os) const -> void {
-    os << exportNAVizMachine();
-  }
-  /**
-   * @brief Write the MQT NAViz machine description to a stream.
-   * @param os Output stream for the machine description.
-   */
-  auto exportNAVizMachine(std::ostream& os) const -> void {
-    exportNAVizMachine(std::move(os));
-  }
-  /**
-   * @brief Write the MQT NAViz machine description to a file.
-   * @param path Path to the output file.
-   */
-  auto exportNAVizMachine(const std::filesystem::path& path) const -> void {
-    const auto machine = exportNAVizMachine();
-    std::ofstream(path) << machine;
-  }
-  /**
-   * @brief Write the MQT NAViz machine description to a file.
-   * @param filename Path to the output file.
-   */
-  auto exportNAVizMachine(const std::string& filename) const -> void {
-    exportNAVizMachine(std::filesystem::path(filename));
-  }
+  auto toNamachineFile(const std::string& filename) const -> void;
+  /// Return the total number of traps in the storage arrays.
+  [[nodiscard]] auto getStorageCapacity() const -> std::size_t;
   /**
    * @brief Fill storage arrays in architecture order, one row at a time.
    * @details If the first storage array starts at a smaller y-coordinate than
@@ -323,14 +339,19 @@ public:
   [[nodiscard]] auto makeInitialPlacement(std::size_t nQubits) const
       -> Placement;
   /**
-   * @brief Resolve storage trap addresses in qubit order.
-   * @details Each address must identify one SLM and an in-bounds storage site.
-   * Two qubits cannot occupy the same position.
+   * @brief Resolve storage and entanglement trap addresses in qubit index
+   * order.
+   * @details Each address must identify one SLM and an in-bounds storage or
+   * entanglement site. Two qubits cannot occupy the same position.
    * @param addresses The SLM ID, row, and column for each qubit.
    * @return The corresponding sites in this architecture.
    * @throws std::invalid_argument If an address is invalid or a site is
    * occupied twice.
    */
+  [[nodiscard]] auto
+  resolveInitialPlacement(std::span<const SiteAddress> addresses) const
+      -> Placement;
+  /// Resolve initial sites and reject any site outside storage.
   [[nodiscard]] auto
   resolveStoragePlacement(std::span<const SiteAddress> addresses) const
       -> Placement;
@@ -354,7 +375,7 @@ public:
   /// Return the nearest storage site for an entanglement site.
   [[nodiscard]] auto nearestStorageSite(const SLM& slm, std::size_t r,
                                         std::size_t c) const -> const Site&;
-  /// Choose an entanglement site for two storage sites in either order.
+  /// Choose an entanglement site for two sites in either order.
   [[nodiscard]] auto nearestEntanglementSite(const SLM& idx1, std::size_t r1,
                                              std::size_t c1, const SLM& idx2,
                                              std::size_t r2,
@@ -376,6 +397,14 @@ public:
 private:
   /// Initialize the logger if it is not already initialized.
   static auto initializeLog() -> void;
+  /// Read the compiler settings shared by JSON and MQT NAViz machines.
+  void readSettings(const nlohmann::json& spec);
+  /// Link two arrays at corresponding row and column indices.
+  void addPair(SLM left, SLM right, std::optional<std::size_t> id);
+  /// Check the identifiers and distances required for MQT NAViz playback.
+  void validateMachine() const;
+  /// Check trap coordinates, paired array dimensions, and CZ zone coverage.
+  void validateGeometry() const;
   /// Compute the nearest storage site for each entanglement trap.
   auto preprocessing() -> void;
 };
