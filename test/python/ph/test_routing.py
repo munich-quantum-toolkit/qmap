@@ -19,7 +19,6 @@ from mqt.qmap.ph.mesh import mzi_top_modes
 from mqt.qmap.ph.routing import (
     MaskState,
     PhotonRouting,
-    infer_input_and_output_ports,
     input_port_score,
     rank_output_windows,
     route_photons,
@@ -106,7 +105,8 @@ def _assert_valid_routing(routing: PhotonRouting, chip_dim: int, target_dim: int
 def test_ports_follow_routes() -> None:
     """Input ports are the first route modes; output ports are the computation zone."""
     routing = PhotonRouting(routes=[[1, 1, 2], [4, 4, 4]], zone_start=1)
-    assert infer_input_and_output_ports(routing, target_dim=4) == ([1, 4], [1, 2, 3, 4])
+    assert routing.input_ports == [1, 4]
+    assert routing.output_ports == [1, 2, 3, 4]
 
 
 class TestSelectOutputWindow:
@@ -246,7 +246,7 @@ class TestRoutePhotons:
 
         routing = route_photons(target_dim, input_transmission, output_transmission, reflectivities, 1.0)
         assert routing.zone_start == 5
-        assert [route[0] for route in routing.routes] == [6, 9]
+        assert routing.input_ports == [6, 9]
         _assert_valid_routing(routing, chip_dim, target_dim)
 
     @staticmethod
@@ -270,7 +270,7 @@ class TestRoutePhotons:
         output_transmission = [1.0 if 2 <= mode < 8 else 0.0 for mode in range(chip_dim)]
         routing = route_photons(target_dim, input_transmission, output_transmission, reflectivities, 1.0)
         assert routing.zone_start == 2
-        assert [route[0] for route in routing.routes] == [0, 5, 6]
+        assert routing.input_ports == [0, 5, 6]
         _assert_valid_routing(routing, chip_dim, target_dim)
         bar, cross = determine_routing_fidelities(reflectivities, chip_dim)
         graph = construct_routing_graph(chip_dim, target_dim, bar, cross)
@@ -304,7 +304,7 @@ class TestRoutePhotons:
         assert any(disjoint_routes_exist(first_exit) for first_exit in (zone_start, zone_start + 1))
         routing = route_photons(target_dim, input_transmission, output_transmission, reflectivities)
         assert routing.zone_start == zone_start
-        assert [route[0] for route in routing.routes] == ports
+        assert routing.input_ports == ports
         _assert_valid_routing(routing, chip_dim, target_dim)
 
     @staticmethod

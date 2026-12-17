@@ -142,6 +142,16 @@ class PhotonRouting:
     routes: list[list[int]]
     zone_start: int
 
+    @property
+    def input_ports(self) -> list[int]:
+        """The input mode of each photon in route order."""
+        return [route[0] for route in self.routes]
+
+    @property
+    def output_ports(self) -> list[int]:
+        """The two output modes per photon in the computation zone."""
+        return list(range(self.zone_start, self.zone_start + 2 * len(self.routes)))
+
 
 @dataclass(frozen=True)
 class _RoutingProblem:
@@ -396,20 +406,6 @@ def route_photons(
             return PhotonRouting(min(candidates, key=operator.itemgetter(1))[0], start)
     msg = "No MZI-disjoint routes with nonzero transmission connect the input ports to the computation zone."
     raise ValueError(msg)
-
-
-def infer_input_and_output_ports(routing: PhotonRouting, target_dim: int) -> tuple[list[int], list[int]]:
-    """Infer the physical input modes and the output window from photon routes.
-
-    Args:
-        routing: Photon routes as returned by :func:`route_photons`.
-        target_dim: Width of the computation zone.
-
-    Returns:
-        Input mode of each photon and the modes of the computation zone.
-    """
-    input_ports = [route[0] for route in routing.routes]
-    return input_ports, list(range(routing.zone_start, routing.zone_start + target_dim))
 
 
 def route_to_movement_mask(

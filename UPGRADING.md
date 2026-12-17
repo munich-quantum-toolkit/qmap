@@ -175,11 +175,10 @@ and output transmissions, and beam splitter reflectivities. The router infers
 the chip dimension and uses the same default weights as `compile_subcircuit`.
 
 If you use the routing functions directly, replace `graph.construct_graph` and
-`routing.get_best_route` with `routing.route_photons`.
-`routing.route_to_movement_mask` and `routing.infer_input_and_output_ports` take
-the returned `PhotonRouting`. The previous block router moved all photons
-together as one contiguous dual-rail block, so it could only use consecutive
-input ports. It remains available in MQT QMAP 3.11 and earlier.
+`routing.get_best_route` with `routing.route_photons`. Read `input_ports` and
+`output_ports` directly from the returned `PhotonRouting` instead of calling
+`routing.infer_input_and_output_ports`. Pass this same object to
+`routing.route_to_movement_mask`.
 
 ### Photonic subcircuit compiler evaluation
 

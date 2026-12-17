@@ -160,7 +160,7 @@ def compile_subcircuit(
         lateness_weight=config.routing_lateness_weight,
     )
     movement_mask = routing.route_to_movement_mask(placement, chip_dim, target_dim)
-    input_ports, output_ports = routing.infer_input_and_output_ports(placement, target_dim)
+    input_ports, output_ports = placement.input_ports, placement.output_ports
 
     result = optimize_unitary_subcircuit_parameters(
         target_unitary=target_unitary,
