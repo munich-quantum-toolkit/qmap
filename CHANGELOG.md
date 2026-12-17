@@ -37,7 +37,7 @@ releases may include breaking changes.
 - 💥 Route each photon of the photonic subcircuit compiler on its own path
   ([#1284]) ([**@tobi-forster**])
 - 🔧 Change the defaults of the photonic subcircuit compiler ([#1284])
-  ([**@tobi-forster**])
+  ([**@tobi-forster**], [**@burgholzer**])
 - ⬆️ Update [munich-quantum-toolkit/workflows] to `v3.0.0` ([#1244])
   ([**@denialhaag**])
 - ⚡️ Reuse exact-mapper transitions across layers and avoid rebuilding the

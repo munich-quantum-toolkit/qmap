@@ -161,8 +161,8 @@ to the zone.
 cross transmission in the input port score, where `None` uses the mean cross
 fidelity of the chip. `routing_lateness_weight` adds a cost to early crosses,
 where `0.0` routes by loss alone. The defaults of the existing fields change:
-`lr=0.01`, `max_iterations=1000`, and `optimize_routing_parameters=False`. Set
-the previous values explicitly if you need them.
+`max_iterations=1000` and `optimize_routing_parameters=False`. Set the previous
+values explicitly if you need them.
 
 The optimizer also trains one phase on each output mode. These phases do not
 change any photon detection probability. The new field

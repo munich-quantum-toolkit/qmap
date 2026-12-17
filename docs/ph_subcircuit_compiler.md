@@ -246,7 +246,7 @@ The optimization behavior is controlled by
 from mqt.qmap.ph.subcircuit_compilation import OptimizationConfig
 
 config = OptimizationConfig(
-    lr=0.01,                           # Adam learning rate (initial)
+    lr=0.05,                           # Adam learning rate (initial)
     threshold=1e-6,                    # Stop when fidelity loss drops below this
     max_iterations=1000,               # Hard iteration cap
     exclude_edge_phase_shifters=False, # Exclude the two corner phase shifters
@@ -258,7 +258,7 @@ config = OptimizationConfig(
 
 | Parameter                     | Default | Effect                                                                                      |
 | ----------------------------- | ------- | ------------------------------------------------------------------------------------------- |
-| `lr`                          | `0.01`  | Initial Adam learning rate; a scheduler halves it on plateau                                |
+| `lr`                          | `0.05`  | Initial Adam learning rate; a scheduler halves it on plateau                                |
 | `threshold`                   | `1e-6`  | Early exit once fidelity loss falls below this value                                        |
 | `max_iterations`              | `1000`  | Maximum gradient steps; zero evaluates only the initial state                               |
 | `exclude_edge_phase_shifters` | `False` | Drop the phase shifters at the two chip corners (reduces parameter count by 2)              |

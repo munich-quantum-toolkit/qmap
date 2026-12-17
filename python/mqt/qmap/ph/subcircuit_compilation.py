@@ -43,7 +43,7 @@ class OptimizationConfig:
             modes until they need to enter. ``0.0`` routes by loss alone.
     """
 
-    lr: float = 0.01
+    lr: float = 0.05
     threshold: float = 1e-6
     max_iterations: int = 1000
     exclude_edge_phase_shifters: bool = False
