@@ -80,6 +80,7 @@ def test_gradient_step_budget_and_returned_loss(budget: int, monkeypatch: pytest
     )
     assert calls == budget
     actual = _reference_unitary(bs, result.phase_shifter_params, exclude_corners=False)
+    actual = torch.exp(1j * result.output_phases).unsqueeze(1) * actual
     assert result.best_loss == pytest.approx(fidelity_loss(actual, target).item(), abs=1e-12)
 
 

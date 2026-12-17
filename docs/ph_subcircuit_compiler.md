@@ -29,21 +29,40 @@ deviating from the ideal 50/50 split further influence this rate. Together,
 these imperfections make the choice of how and where to perform an operation on
 the chip non-trivial.
 
-MQT QMAP's photonic subcircuit compiler addresses this by finding the routing
-path through the chip that minimizes overall photon loss. To do so, a layered
-directed acyclic graph (DAG) is constructed from the chip's characterization
-data. Edges from the source to candidate input ports are weighted by the
-combined input transmission loss of those modes; intermediate edges are weighted
-by the bar or cross fidelity of the MZIs the photons traverse during routing;
-and final edges to the sink are weighted by the output transmission loss of each
-candidate output window. All weights are expressed as $-\log(\text{fidelity})$,
-so finding the shortest path through the DAG is equivalent to finding the
-routing that maximizes the product of all transmission and routing fidelities
-along the photon's path. Once the optimal mode window is identified, a
-gradient-based optimizer (Adam) tunes the phase-shifter parameters to compile
-the target unitary into that subspace. The result is a set of phases for the
-phase shifters of the chip that implement the desired target unitary and the
-routing.
+MQT QMAP's photonic subcircuit compiler addresses this by routing each photon on
+its own path from an input port to the computation zone. The compiler works in
+four steps:
+
+1. The reachable output window with the highest product of output transmissions
+   becomes the computation zone.
+2. Each photon gets one input port. A port scores $t \cdot w^h$, where $t$ is
+   its input transmission, $h$ is the number of modes between the port and the
+   computation zone, and $w$ is the expected transmission of one cross. Two
+   photons never enter the same MZI of the first layer.
+3. The photons are routed one at a time, from the upper photon to the lower
+   photon. Each route is a shortest path through a shared layered directed
+   acyclic graph (DAG). Each step costs $-\log(\text{fidelity})$. By default,
+   early crosses incur an additional cost. Set `routing_lateness_weight=0.0` to
+   route by loss alone. The search excludes previously used MZIs, so no two
+   photons share an MZI. The upper photon may enter the computation zone on its
+   first or second mode. This choice fixes every second mode of the zone as the
+   entry of the next photons. An earlier route can block every route of a later
+   photon. The router then routes again, and each photon keeps the lowest
+   feasible route of the next photon free. A photon cannot pass another photon
+   without sharing an MZI, so these lowest routes leave room for all lower
+   photons. An MZI without a bar or a cross step can break this argument. If the
+   second pass fails, the router checks where the shortest paths share an MZI.
+   It tries each photon in turn as the one that must avoid this MZI and repeats
+   the search in order of total cost. This finds the cheapest disjoint routes
+   for the selected ports, but can take exponential time. The compiler therefore
+   stops after `routing_search_limit` search states. If these ports fail, the
+   router tries all transmitting inputs with their actual input losses before
+   moving to the next output window.
+4. A gradient-based optimizer (Adam) tunes the phase-shifter parameters to
+   compile the target unitary into the computation zone.
+
+The result is a set of phases for the phase shifters of the chip that implement
+the desired target unitary and the routing.
 
 :::{note}
 Compiling a subcircuit with `compile_subcircuit` needs `torch`, provided by the
@@ -112,8 +131,10 @@ wrap a NumPy array with `torch.as_tensor(array, dtype=torch.complex128)`.
 
 Both dimensions must be positive and even, and `target_dim` must be smaller than
 `chip_dim` to leave space for routing. All characterization values must be
-finite and in `[0, 1]`. The compiler raises `ValueError` for invalid inputs or
-when every route has zero transmission.
+finite and in `[0, 1]`. The compiler raises `ValueError` for invalid inputs,
+when no MZI-disjoint routes with nonzero transmission connect the input ports to
+the computation zone, or when the exact routing search reaches
+`routing_search_limit` first.
 
 For this example we have no physical device, so we synthesise representative
 random data of the same shapes instead:
@@ -160,7 +181,7 @@ and returns a {py:class}`~mqt.qmap.ph.subcircuit_compilation.CompilationResult`.
 It needs only the chip characterization and the target unitary.
 
 ```{code-cell} ipython3
-from mqt.qmap.ph.subcircuit_compilation import OptimizationConfig, compile_subcircuit
+from mqt.qmap.ph import OptimizationConfig, compile_subcircuit
 
 torch.manual_seed(0)  # only seeds the phase-shifter initialization
 config = OptimizationConfig(max_iterations=500)
@@ -190,29 +211,34 @@ column-major (layer-by-layer) order — the value for spatial mode `r` in MZI
 layer `c` is at index `c * chip_dim + r`. These are the values you program onto
 the chip. `result.input_ports` and `result.output_ports` are both lists of
 physical mode indices — which modes to inject photons into and which modes to
-read out. The router chose these to minimize photon loss.
+read out. The router favors ports with high transmission. The input ports need
+not form a contiguous dual-rail block.
 
 ## The compilation result
 
 {py:class}`~mqt.qmap.ph.subcircuit_compilation.CompilationResult` bundles:
 
-| Field          | Meaning                                                                                                                    |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `phases`       | flat list of `chip_dim**2` phase-shifter angles to program, column-major (mode `r`, layer `c` at index `c * chip_dim + r`) |
-| `input_ports`  | the `target_dim // 2` physical modes to inject photons into (lower mode of each dual-rail pair)                            |
-| `output_ports` | the `target_dim` physical modes of the computation zone, where the output is measured                                      |
-| `loss`         | final fidelity loss of the optimization (see below)                                                                        |
-| `compute_time` | wall-clock seconds for routing + optimization                                                                              |
+| Field           | Meaning                                                                                                                    |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `phases`        | flat list of `chip_dim**2` phase-shifter angles to program, column-major (mode `r`, layer `c` at index `c * chip_dim + r`) |
+| `input_ports`   | the `target_dim // 2` physical modes to inject photons into, one per photon from the upper to the lower photon             |
+| `output_ports`  | the `target_dim` physical modes of the computation zone, where the output is measured                                      |
+| `output_phases` | one phase per output port that maximizes the overlap with the target (see below)                                           |
+| `loss`          | final fidelity loss of the optimization (see below)                                                                        |
+| `compute_time`  | wall-clock seconds for routing + optimization                                                                              |
 
 ### Fidelity loss
 
 The fidelity loss is the optimizer's objective:
 
-$$\mathcal{L} = 1 - \frac{|\operatorname{Tr}(U_\text{target}^\dagger \, U_\text{chip})|^2}{N^2}$$
+$$\mathcal{L} = 1 - \frac{|\operatorname{Tr}(U_\text{target}^\dagger \, D U_\text{chip})|^2}{N^2}$$
 
-where $N$ is the number of compared columns. A loss near zero means the chip's
-effective unitary closely matches the target in the routed subspace. It is a
-noise-free quantity computed directly from the phase-shifter parameters.
+where $N$ is the number of compared columns and $D$ is the diagonal matrix of
+output phase factors. The compiler chooses each phase to align the overlap of
+the corresponding chip and target rows with the positive real axis. To reproduce
+the loss, multiply each selected output row $j$ by $e^{i\phi_j}$ with $\phi_j$
+from `result.output_phases`. You can omit these phases when counting photons
+directly at the outputs.
 
 ## Configuration
 
@@ -220,25 +246,36 @@ The optimization behavior is controlled by
 {py:class}`~mqt.qmap.ph.subcircuit_compilation.OptimizationConfig`:
 
 ```{code-cell} ipython3
-from mqt.qmap.ph.subcircuit_compilation import OptimizationConfig
+from mqt.qmap.ph import OptimizationConfig
 
 config = OptimizationConfig(
-    lr=0.05,                          # Adam learning rate (initial)
-    threshold=1e-6,                   # Stop when fidelity loss drops below this
-    max_iterations=10000,             # Hard iteration cap
+    lr=0.05,                           # Adam learning rate (initial)
+    threshold=1e-6,                    # Stop when fidelity loss drops below this
+    max_iterations=1000,               # Hard iteration cap
     exclude_edge_phase_shifters=False, # Exclude the two corner phase shifters
-    optimize_routing_parameters=True, # Allow routing MZIs one free parameter
+    optimize_routing_parameters=False, # Allow routing MZIs one free parameter
+    routing_cross_weight=None,         # Cross transmission for the port score
+    routing_lateness_weight=0.001,     # Move crosses toward the computation zone
+    routing_search_limit=100_000,      # Cap on the states of the exact routing search
 )
 ```
 
-| Parameter                     | Default | Effect                                                                           |
-| ----------------------------- | ------- | -------------------------------------------------------------------------------- |
-| `lr`                          | `0.05`  | Initial Adam learning rate; a scheduler halves it on plateau                     |
-| `threshold`                   | `1e-6`  | Early exit once fidelity loss falls below this value                             |
-| `max_iterations`              | `10000` | Maximum gradient steps; zero evaluates only the initial state                    |
-| `exclude_edge_phase_shifters` | `False` | Drop the phase shifters at the two chip corners (reduces parameter count by 2)   |
-| `optimize_routing_parameters` | `True`  | Give each routing MZI one free parameter to compensate small reflectivity errors |
+| Parameter                     | Default   | Effect                                                                                      |
+| ----------------------------- | --------- | ------------------------------------------------------------------------------------------- |
+| `lr`                          | `0.05`    | Initial Adam learning rate; a scheduler halves it on plateau                                |
+| `threshold`                   | `1e-6`    | Early exit once fidelity loss falls below this value                                        |
+| `max_iterations`              | `1000`    | Maximum gradient steps; zero evaluates only the initial state                               |
+| `exclude_edge_phase_shifters` | `False`   | Drop the phase shifters at the two chip corners (reduces parameter count by 2)              |
+| `optimize_routing_parameters` | `False`   | Give each routing MZI one free parameter to compensate small reflectivity errors            |
+| `routing_cross_weight`        | `None`    | Cross transmission $w$ in the port score $t \cdot w^h$; `None` uses the mean cross fidelity |
+| `routing_lateness_weight`     | `0.001`   | Extra cost of a cross per remaining routing layer; `0.0` routes by loss alone               |
+| `routing_search_limit`        | `100_000` | Maximum states of the exact routing search, which runs only if faster passes fail           |
 
-In practice, 300–500 iterations are sufficient for `chip_dim = 8` and
-`target_dim = 4` with a good initial learning rate. For larger chips or noisier
-hardware, increasing `max_iterations` and reducing `lr` can improve convergence.
+A positive `routing_lateness_weight` moves the crosses of each photon toward the
+computation zone, so photons stay longer on their input modes. In the evaluation
+of the compiler, late crosses made the output distribution more robust against
+phase errors.
+
+The defaults follow the evaluation of the compiler on chips with 24 and 48 modes
+and targets with 4 and 8 modes. For larger chips or noisier hardware, increasing
+`max_iterations` can improve convergence.

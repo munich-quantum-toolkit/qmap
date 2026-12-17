@@ -8,16 +8,17 @@
 
 """Tests for the photonic MZI-mesh graph module."""
 
-import numpy as np
+import math
+
 import pytest
 
 from mqt.qmap.ph.graph import (
     bar_fidelity,
-    construct_graph,
+    construct_routing_graph,
     cross_fidelity,
     determine_routing_fidelities,
-    get_edge_cost_for_graph_layer,
 )
+from mqt.qmap.ph.mesh import mzi_top_modes
 
 
 class TestBarFidelity:
@@ -145,151 +146,65 @@ class TestDetermineRoutingFidelities:
         assert cross_fids == pytest.approx(expected)
 
 
-class TestConstructGraph:
-    """Tests for construct_graph."""
+def _edges(routing_graph) -> dict[tuple[int, int, int], float]:
+    """Map ``(boundary, mode, next mode)`` to the edge weight between routing-region boundaries."""
+    return {
+        (layer, mode, dest): cost
+        for layer, modes in enumerate(routing_graph.layers)
+        for mode, edges in enumerate(modes)
+        for dest, cost in edges
+    }
+
+
+class TestConstructRoutingGraph:
+    """Tests for construct_routing_graph."""
 
     @staticmethod
-    def test_graph_has_nodes_and_edges(ideal_bs_chip4, ones_transmissions_chip4) -> None:
-        """Test that the constructed graph has at least one node and one edge."""
-        routing_graph = construct_graph(
-            chip_dim=4,
-            target_dim=2,
-            input_transmission=ones_transmissions_chip4,
-            output_transmission=ones_transmissions_chip4,
-            beam_splitter_reflectivities=ideal_bs_chip4,
-        )
-        assert routing_graph.graph.num_nodes() > 0
-        assert routing_graph.graph.num_edges() > 0
+    @pytest.mark.parametrize(("chip_dim", "target_dim"), [(4, 2), (6, 2), (8, 4)])
+    def test_edges_follow_mesh_and_fidelities(chip_dim: int, target_dim: int) -> None:
+        """Every mode has a bar edge and an MZI cross edge with ``-log`` fidelity weights."""
+        reflectivities = [0.3 + 0.4 * (i % 7) / 7 for i in range(chip_dim * (chip_dim - 1))]
+        bar, cross = determine_routing_fidelities(reflectivities, chip_dim)
+        routing_graph = construct_routing_graph(chip_dim, target_dim, bar, cross)
+        expected = {}
+        index = 0
+        for layer in range(chip_dim - target_dim):
+            tops = mzi_top_modes(chip_dim, layer)
+            for top in tops:
+                for mode in (top, top + 1):
+                    expected[layer, mode, mode] = -math.log(bar[index])
+                    expected[layer, mode, 2 * top + 1 - mode] = -math.log(cross[index])
+                index += 1
+            for mode in set(range(chip_dim)) - {mode for top in tops for mode in (top, top + 1)}:
+                expected[layer, mode, mode] = 0.0
+        assert _edges(routing_graph) == pytest.approx(expected)
 
     @staticmethod
-    def test_number_of_layers_chip4_target2(ideal_bs_chip4, ones_transmissions_chip4) -> None:
-        """Test that chip_dim=4, target_dim=2 yields 5 routing layers."""
-        # number_of_layers = chip_dim - target_dim + 3 = 5
-        routing_graph = construct_graph(
-            chip_dim=4,
-            target_dim=2,
-            input_transmission=ones_transmissions_chip4,
-            output_transmission=ones_transmissions_chip4,
-            beam_splitter_reflectivities=ideal_bs_chip4,
-        )
-        assert len(routing_graph.layers) == 5
+    def test_route_respects_endpoints_and_blocked_mzis(ideal_bs_chip4) -> None:
+        """Only mode 2 can reach mode 1 from the lower pair in the last layer."""
+        graph = construct_routing_graph(4, 2, *determine_routing_fidelities(ideal_bs_chip4, 4))
+        assert graph.route(3, [0, 1], set()) == ([3, 2, 1], 0.0)
+        assert graph.route(3, [0, 1], {(1, 1)}) == ([], math.inf)
+        assert graph.route(3, [3], {(1, 1)}) == ([3, 3, 3], 0.0)
+        late = construct_routing_graph(4, 2, *determine_routing_fidelities(ideal_bs_chip4, 4), lateness_weight=0.1)
+        assert late.route(3, [1, 3], set()) == ([3, 3, 3], 0.0)
+        assert late.route(3, [1], set()) == ([3, 2, 1], 0.1)
 
     @staticmethod
-    def test_chip_dim_equal_target_dim_raises(ideal_bs_chip4, ones_transmissions_chip4) -> None:
-        """Test that chip_dim == target_dim is rejected before any node access.
-
-        A chip no larger than the target has no routing room; construct_graph must
-        fail immediately rather than indexing nonexistent nodes in the layer==1 branch.
-        """
-        with pytest.raises(ValueError, match="must be greater than target_dim"):
-            construct_graph(
-                chip_dim=4,
-                target_dim=4,
-                input_transmission=ones_transmissions_chip4,
-                output_transmission=ones_transmissions_chip4,
-                beam_splitter_reflectivities=ideal_bs_chip4,
-            )
+    def test_zero_fidelity_steps_have_no_edges() -> None:
+        """Zero reflectivities give a lossless bar and no cross, so the graph has no cross edge."""
+        bar, cross = determine_routing_fidelities([0.0, 0.0] * 6, 4)
+        edges = _edges(construct_routing_graph(4, 2, bar, cross))
+        assert edges
+        assert all(mode == next_mode for _, mode, next_mode in edges)
 
     @staticmethod
-    def test_non_positive_target_dim_raises(ideal_bs_chip4, ones_transmissions_chip4) -> None:
-        """Test that target_dim <= 0 (e.g. an empty unitary) is rejected.
-
-        A non-positive target_dim passes the even check (0 is even) and the
-        chip_dim comparison, so it needs its own guard before graph construction.
-        """
-        with pytest.raises(ValueError, match="target_dim must be positive"):
-            construct_graph(
-                chip_dim=4,
-                target_dim=0,
-                input_transmission=ones_transmissions_chip4,
-                output_transmission=ones_transmissions_chip4,
-                beam_splitter_reflectivities=ideal_bs_chip4,
-            )
-
-    @staticmethod
-    def test_odd_chip_dim_minus_target_dim_raises() -> None:
-        """Test that an odd chip_dim - target_dim is rejected before layer sizing.
-
-        chip_dim=3, target_dim=2 passes the positivity, ordering, and even-target
-        checks, but chip_dim - target_dim is odd, which would silently truncate the
-        layer-node counts via integer division. It must raise instead.
-        """
-        with pytest.raises(ValueError, match="chip_dim - target_dim must be even"):
-            construct_graph(
-                chip_dim=3,
-                target_dim=2,
-                input_transmission=[1.0, 1.0, 1.0],
-                output_transmission=[1.0, 1.0, 1.0],
-                beam_splitter_reflectivities=[1.0, 1.0, 1.0],
-            )
-
-
-class TestEdgeFidelityLayerMapping:
-    """Regression tests: an edge leaving graph layer L must read chip layer L - 1.
-
-    With non-ideal beam splitters the routing cost of an edge must reflect the chip
-    layer that the photon actually traverses.  The movement mask realizes the edge
-    leaving graph layer L as chip layer L - 1, so the graph cost must read the same
-    (preceding) layer.  Distinct per-chip-layer fidelities make an off-by-two read
-    detectable; ideal beam splitters (all fidelities 1.0) would hide it.
-    """
-
-    @staticmethod
-    def _fidelities_with_distinct_layers(chip_dim: int, per_layer: dict[int, float]) -> list[float]:
-        """Build a flat per-MZI fidelity list where chip layer ``k`` has value ``per_layer[k]`` (default 1.0)."""
-        fids: list[float] = []
-        for layer in range(chip_dim):
-            mzi_count = chip_dim // 2 if layer % 2 == 0 else chip_dim // 2 - 1
-            fids.extend([per_layer.get(layer, 1.0)] * mzi_count)
-        return fids
-
-    @staticmethod
-    def test_even_graph_layer_reads_preceding_chip_layer() -> None:
-        """Test that an even graph-layer edge (L=2) reads chip layer L-1=1, not L+1=3."""
-        chip_dim, target_dim = 8, 4
-        # Chip layer 1 is the correct (preceding) layer; chip layer 3 is the wrong one.
-        bar = TestEdgeFidelityLayerMapping._fidelities_with_distinct_layers(chip_dim, {1: 0.8, 3: 0.5})
-        cross = TestEdgeFidelityLayerMapping._fidelities_with_distinct_layers(chip_dim, {})
-        cost = get_edge_cost_for_graph_layer(2, 1, 1, bar, cross, chip_dim=chip_dim, target_dim=target_dim)
-        # target_dim // 2 = 2 photons traverse two MZIs of chip layer 1 (fidelity 0.8 each).
-        assert cost == pytest.approx(float(-np.log(0.8 * 0.8)))
-
-    @staticmethod
-    def test_odd_graph_layer_reads_preceding_chip_layer() -> None:
-        """Test that an odd graph-layer edge (L=3) reads chip layer L-1=2, not L+1=4."""
-        chip_dim, target_dim = 8, 4
-        bar = TestEdgeFidelityLayerMapping._fidelities_with_distinct_layers(chip_dim, {2: 0.7, 4: 0.3})
-        cross = TestEdgeFidelityLayerMapping._fidelities_with_distinct_layers(chip_dim, {})
-        cost = get_edge_cost_for_graph_layer(3, 1, 1, bar, cross, chip_dim=chip_dim, target_dim=target_dim)
-        assert cost == pytest.approx(float(-np.log(0.7 * 0.7)))
-
-
-@pytest.mark.parametrize(("chip_dim", "target_dim"), [(6, 2), (8, 4)])
-def test_edge_costs_match_physical_transitions(chip_dim: int, target_dim: int) -> None:
-    """Every graph edge charges for the MZIs its photons actually traverse."""
-    bs = np.random.default_rng(7).uniform(0.1, 0.9, chip_dim * (chip_dim - 1))
-    routing = construct_graph(chip_dim, target_dim, [1.0] * chip_dim, [1.0] * chip_dim, bs.tolist())
-    offset = 0
-    for layer in range(chip_dim - target_dim):
-        transfers = []
-        for cross in (False, True):
-            transfer = np.eye(chip_dim, dtype=complex)
-            for i, top in enumerate(range(layer % 2, chip_dim - 1, 2)):
-                matrices = [
-                    np.array([[np.sqrt(r), 1j * np.sqrt(1 - r)], [1j * np.sqrt(1 - r), np.sqrt(r)]])
-                    for r in bs[offset + 2 * i : offset + 2 * i + 2]
-                ]
-                phases = np.diag([1, 1 if cross else -1])
-                transfer[top : top + 2, top : top + 2] = matrices[1] @ phases @ matrices[0]
-            transfers.append(transfer)
-
-        for i, source in enumerate(routing.layers[layer + 1]):
-            first_mode = 2 * i if layer == 0 else i
-            input_modes = np.arange(first_mode, first_mode + target_dim, 2)
-            for destination in routing.graph.successor_indices(source):
-                mode = list(routing.layers[layer + 2]).index(destination)
-                output_modes = np.arange(mode, mode + target_dim, 2)
-                transfer = transfers[int(first_mode != mode)]
-                probability = np.prod(np.abs(transfer[output_modes, input_modes]) ** 2)
-                assert routing.graph.get_edge_data(source, destination) == pytest.approx(-np.log(probability))
-        offset += 2 * len(range(layer % 2, chip_dim - 1, 2))
+    def test_lateness_weight_charges_early_crosses() -> None:
+        """A cross in layer ``l`` costs ``lateness_weight`` extra per later routing layer; bars cost nothing extra."""
+        reflectivities = [0.45, 0.55] * 30
+        bar, cross = determine_routing_fidelities(reflectivities, 6)
+        plain = _edges(construct_routing_graph(6, 2, bar, cross))
+        late = _edges(construct_routing_graph(6, 2, bar, cross, lateness_weight=0.1))
+        for (layer, mode, next_mode), weight in late.items():
+            extra = 0.1 * (3 - layer) if mode != next_mode else 0.0
+            assert weight == pytest.approx(plain[layer, mode, next_mode] + extra)

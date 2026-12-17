@@ -12,6 +12,8 @@ releases may include breaking changes.
 
 ### Added
 
+- ✨ Return the optimal output phases of the photonic subcircuit compiler
+  ([#1284]) ([**@tobi-forster**], [**@burgholzer**])
 - ✨ Use MQT NAViz machine files with trap arrays in both zoned compilers
   ([#1283]) ([**@denialhaag**], [**@burgholzer**])
 - ✨ Allow both zoned compilers to start each qubit in a storage or entanglement
@@ -32,6 +34,10 @@ releases may include breaking changes.
 - 💥 Change the first argument of the C++ `place` and `synthesize` methods from
   a qubit count to a `Placement` ([#1271]) ([**@denialhaag**],
   [**@burgholzer**])
+- 💥 Route each photon of the photonic subcircuit compiler on its own path
+  ([#1284]) ([**@tobi-forster**], [**@burgholzer**])
+- 🔧 Change the defaults of the photonic subcircuit compiler ([#1284])
+  ([**@tobi-forster**], [**@burgholzer**])
 - ⬆️ Update [munich-quantum-toolkit/workflows] to `v3.0.0` ([#1244])
   ([**@denialhaag**])
 - ⚡️ Reuse exact-mapper transitions across layers and avoid rebuilding the
@@ -423,6 +429,7 @@ _📚 Refer to the [GitHub Release Notes] for previous changelogs._
 
 <!-- PR links (sorted by PR number in descending order) -->
 
+[#1284]: https://github.com/munich-quantum-toolkit/qmap/pull/1284
 [#1283]: https://github.com/munich-quantum-toolkit/qmap/pull/1283
 [#1282]: https://github.com/munich-quantum-toolkit/qmap/pull/1282
 [#1279]: https://github.com/munich-quantum-toolkit/qmap/pull/1279

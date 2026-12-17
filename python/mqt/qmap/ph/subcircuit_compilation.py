@@ -10,18 +10,12 @@
 
 from __future__ import annotations
 
-import math
 import time
 from dataclasses import dataclass
 
 import torch
 
-from .graph import construct_graph
-from .routing import (
-    get_best_route,
-    infer_input_and_output_ports,
-    route_to_movement_mask,
-)
+from . import routing
 from .unitary_to_phase_compilation import optimize_unitary_subcircuit_parameters
 
 
@@ -38,13 +32,27 @@ class OptimizationConfig:
             shifters are excluded from the parameter set.
         optimize_routing_parameters: If ``True``, routing MZI cells
             contribute a single trainable degree of freedom.
+        routing_cross_weight: Expected transmission of one cross for the input
+            port selection, in ``(0, 1]``. ``None`` uses the mean cross
+            fidelity of the chip. ``1.0`` selects input ports by transmission
+            alone.
+        routing_lateness_weight: Extra routing cost of a cross per remaining
+            routing layer. A positive value moves crosses toward the
+            computation zone, which keeps photons out of the computation zone
+            modes until they need to enter. ``0.0`` routes by loss alone.
+        routing_search_limit: Maximum number of states that the exact routing
+            search expands before the compiler gives up. This search runs only
+            if faster passes fail and can take exponential time.
     """
 
     lr: float = 0.05
     threshold: float = 1e-6
-    max_iterations: int = 10000
+    max_iterations: int = 1000
     exclude_edge_phase_shifters: bool = False
-    optimize_routing_parameters: bool = True
+    optimize_routing_parameters: bool = False
+    routing_cross_weight: float | None = None
+    routing_lateness_weight: float = routing.DEFAULT_LATENESS_WEIGHT
+    routing_search_limit: int = routing.DEFAULT_SEARCH_LIMIT
 
 
 @dataclass
@@ -61,89 +69,24 @@ class CompilationResult:
             then every mode phase of layer 1, and so on. The value for spatial
             mode ``r`` in MZI layer ``c`` is at index ``c * chip_dim + r``.
             These are the values to program onto the chip.
-        input_ports: Physical mode indices into which photons are injected (the
-            lower mode of each dual-rail pair), length ``target_dim // 2``.
+        input_ports: Physical mode into which each photon is injected,
+            ordered from the upper photon to the lower photon, length
+            ``target_dim // 2``.
         output_ports: Physical mode indices of the computation zone where the
             output photons are measured, length ``target_dim``.
-        loss: Fidelity loss of the returned phases.
+        output_phases: Phase on each output port, in the order of
+            ``output_ports``. These phases maximize the overlap with the
+            target. You can omit them when counting photons at these ports.
+        loss: Fidelity loss of ``phases`` together with ``output_phases``.
         compute_time: Elapsed seconds for routing and phase optimization.
     """
 
     phases: list[float]
     input_ports: list[int]
     output_ports: list[int]
+    output_phases: list[float]
     loss: float
     compute_time: float
-
-
-def _validate_compile_inputs(
-    beam_splitter_reflectivities: list[float],
-    input_transmissions: list[float],
-    output_transmissions: list[float],
-    target_unitary: torch.Tensor,
-) -> None:
-    """Reject malformed public inputs before any routing work begins.
-
-    The input transmission count defines the chip dimension. All other shapes
-    and values must match that geometry.
-
-    Args:
-        beam_splitter_reflectivities: Flat, MZI-ordered reflectivity list.
-        input_transmissions: Per-mode input transmission coefficients (defines
-            ``chip_dim``).
-        output_transmissions: Per-mode output transmission coefficients.
-        target_unitary: Target unitary tensor.
-
-    Raises:
-        ValueError: If any input has the wrong shape, a non-finite value, or a
-            coefficient outside ``[0, 1]``.
-    """
-    if target_unitary.ndim != 2 or target_unitary.shape[0] != target_unitary.shape[1]:
-        msg = f"target_unitary must be a square 2D matrix, got shape {tuple(target_unitary.shape)}."
-        raise ValueError(msg)
-    target_dim = int(target_unitary.shape[0])
-    if target_dim == 0 or target_dim % 2 != 0:
-        msg = f"target_unitary dimension must be a positive even number, got {target_dim}."
-        raise ValueError(msg)
-    if not torch.is_complex(target_unitary):
-        msg = f"target_unitary must have a complex dtype, got {target_unitary.dtype}."
-        raise ValueError(msg)
-    if not bool(torch.isfinite(target_unitary).all()):
-        msg = "target_unitary must contain only finite values."
-        raise ValueError(msg)
-
-    chip_dim = len(input_transmissions)
-    if chip_dim == 0 or chip_dim % 2 != 0:
-        msg = f"input_transmissions length (chip_dim) must be a positive even number, got {chip_dim}."
-        raise ValueError(msg)
-    if target_dim >= chip_dim:
-        msg = f"target dimension {target_dim} must be smaller than chip dimension {chip_dim}."
-        raise ValueError(msg)
-
-    for name, transmissions in (
-        ("input_transmissions", input_transmissions),
-        ("output_transmissions", output_transmissions),
-    ):
-        if len(transmissions) != chip_dim:
-            msg = f"{name} must have length chip_dim={chip_dim}, got {len(transmissions)}."
-            raise ValueError(msg)
-        for value in transmissions:
-            if not math.isfinite(value) or not 0.0 <= value <= 1.0:
-                msg = f"{name} values must be finite and in [0, 1], got {value}."
-                raise ValueError(msg)
-
-    # 2 * total_mzis reduces to chip_dim * (chip_dim - 1) for an even-width chip.
-    expected_bs = chip_dim * (chip_dim - 1)
-    if len(beam_splitter_reflectivities) != expected_bs:
-        msg = (
-            f"beam_splitter_reflectivities must have length chip_dim*(chip_dim-1)={expected_bs} "
-            f"for chip_dim={chip_dim}, got {len(beam_splitter_reflectivities)}."
-        )
-        raise ValueError(msg)
-    for value in beam_splitter_reflectivities:
-        if not math.isfinite(value) or not 0.0 <= value <= 1.0:
-            msg = f"beam_splitter_reflectivities values must be finite and in [0, 1], got {value}."
-            raise ValueError(msg)
 
 
 def compile_subcircuit(
@@ -158,10 +101,10 @@ def compile_subcircuit(
     ``chip_dim`` is derived from ``len(input_transmissions)`` and
     ``target_dim`` from ``target_unitary.shape[0]``.
 
-    The compiler searches for the optimal photon routing through the chip
-    (the path minimizing overall photon loss, independent of the target
-    operation) and then optimizes the phase-shifter parameters for that
-    placement.
+    The compiler routes each photon from its input port to the computation
+    zone without shared MZIs, independent of the target operation (see
+    :func:`routing.route_photons`). It then optimizes the phase-shifter
+    parameters for these routes.
 
     Args:
         beam_splitter_reflectivities: Flat list of measured chip beam-splitter
@@ -186,7 +129,12 @@ def compile_subcircuit(
             transmission vector does not have exactly ``chip_dim`` finite values
             in ``[0, 1]``; or if ``beam_splitter_reflectivities`` does not have
             exactly ``chip_dim * (chip_dim - 1)`` finite values in ``[0, 1]``;
-            or if no route has nonzero transmission.
+            if ``config.routing_cross_weight`` is not in ``(0, 1]`` or
+            ``config.routing_lateness_weight`` is negative, not finite, or so
+            large that the routing cost overflows; if
+            ``config.routing_search_limit`` is not positive; if no MZI-disjoint
+            routes with nonzero transmission exist; or if the exact routing
+            search reaches ``config.routing_search_limit`` first.
 
     Note:
         No hardware simulation is performed, so this step is suitable
@@ -195,26 +143,31 @@ def compile_subcircuit(
     if config is None:
         config = OptimizationConfig()
 
-    _validate_compile_inputs(
-        beam_splitter_reflectivities,
-        input_transmissions,
-        output_transmissions,
-        target_unitary,
-    )
+    if target_unitary.ndim != 2 or target_unitary.shape[0] != target_unitary.shape[1]:
+        msg = f"target_unitary must be a square 2D matrix, got shape {tuple(target_unitary.shape)}."
+        raise ValueError(msg)
+    if not torch.is_complex(target_unitary):
+        msg = f"target_unitary must have a complex dtype, got {target_unitary.dtype}."
+        raise ValueError(msg)
+    if not bool(torch.isfinite(target_unitary).all()):
+        msg = "target_unitary must contain only finite values."
+        raise ValueError(msg)
 
     chip_dim = len(input_transmissions)
     target_dim = int(target_unitary.shape[0])
 
     start = time.perf_counter()
-    routing_graph = construct_graph(
-        chip_dim, target_dim, input_transmissions, output_transmissions, beam_splitter_reflectivities
+    placement = routing.route_photons(
+        target_dim,
+        input_transmissions,
+        output_transmissions,
+        beam_splitter_reflectivities,
+        cross_weight=config.routing_cross_weight,
+        lateness_weight=config.routing_lateness_weight,
+        search_limit=config.routing_search_limit,
     )
-    route, _ = get_best_route(routing_graph.graph, routing_graph.layers)
-    if not route:
-        msg = "No route with nonzero transmission reaches an output window."
-        raise ValueError(msg)
-    movement_mask = route_to_movement_mask(route, chip_dim, target_dim)
-    input_ports, output_ports = infer_input_and_output_ports(route, target_dim)
+    movement_mask = routing.route_to_movement_mask(placement, chip_dim, target_dim)
+    input_ports, output_ports = placement.input_ports, placement.output_ports
 
     result = optimize_unitary_subcircuit_parameters(
         target_unitary=target_unitary,
@@ -233,6 +186,7 @@ def compile_subcircuit(
         phases=result.phase_shifter_params.t().flatten().tolist(),
         input_ports=input_ports,
         output_ports=output_ports,
+        output_phases=result.output_phases.tolist(),
         loss=result.best_loss,
         compute_time=time.perf_counter() - start,
     )
