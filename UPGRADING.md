@@ -164,8 +164,8 @@ where `0.0` routes by loss alone. The defaults of the existing fields change:
 `max_iterations=1000` and `optimize_routing_parameters=False`. Set the previous
 values explicitly if you need them.
 
-The optimizer also trains one phase on each output mode. These phases do not
-change any photon detection probability. The new field
+The compiler computes the optimal phase on each output mode. These phases do not
+change photon counts at these outputs. The new field
 `CompilationResult.output_phases` returns them, and `CompilationResult.loss`
 includes them. To reproduce the loss, apply `output_phases` to the output rows
 of the chip unitary.

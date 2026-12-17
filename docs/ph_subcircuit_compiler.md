@@ -214,28 +214,27 @@ not form a contiguous dual-rail block.
 
 {py:class}`~mqt.qmap.ph.subcircuit_compilation.CompilationResult` bundles:
 
-| Field          | Meaning                                                                                                                    |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `phases`       | flat list of `chip_dim**2` phase-shifter angles to program, column-major (mode `r`, layer `c` at index `c * chip_dim + r`) |
-| `input_ports`  | the `target_dim // 2` physical modes to inject photons into, one per photon from the upper to the lower photon             |
-| `output_ports` | the `target_dim` physical modes of the computation zone, where the output is measured                                      |
-| `output_phases`| one phase per output port, trained with `phases`; it does not change any detection probability (see below)                 |
-| `loss`         | final fidelity loss of the optimization (see below)                                                                        |
-| `compute_time` | wall-clock seconds for routing + optimization                                                                              |
+| Field           | Meaning                                                                                                                    |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `phases`        | flat list of `chip_dim**2` phase-shifter angles to program, column-major (mode `r`, layer `c` at index `c * chip_dim + r`) |
+| `input_ports`   | the `target_dim // 2` physical modes to inject photons into, one per photon from the upper to the lower photon             |
+| `output_ports`  | the `target_dim` physical modes of the computation zone, where the output is measured                                      |
+| `output_phases` | one phase per output port that maximizes the overlap with the target (see below)                                           |
+| `loss`          | final fidelity loss of the optimization (see below)                                                                        |
+| `compute_time`  | wall-clock seconds for routing + optimization                                                                              |
 
 ### Fidelity loss
 
 The fidelity loss is the optimizer's objective:
 
-$$\mathcal{L} = 1 - \frac{|\operatorname{Tr}(U_\text{target}^\dagger \, U_\text{chip})|^2}{N^2}$$
+$$\mathcal{L} = 1 - \frac{|\operatorname{Tr}(U_\text{target}^\dagger \, D U_\text{chip})|^2}{N^2}$$
 
-where $N$ is the number of compared columns. The optimizer also trains one phase
-on each output mode of the computation zone. These output phases do not change
-any photon detection probability, so the chip does not need to apply them. The
-result returns them as `output_phases`, and the reported loss includes them. A
-loss near zero means the chip's effective unitary matches the target in the
-routed subspace up to these output phases. It is a noise-free quantity computed
-directly from the phase-shifter parameters.
+where $N$ is the number of compared columns and $D$ is the diagonal matrix of
+output phase factors. The compiler chooses each phase to align the overlap of
+the corresponding chip and target rows with the positive real axis. To reproduce
+the loss, multiply each selected output row $j$ by $e^{i\phi_j}$ with $\phi_j$
+from `result.output_phases`. You can omit these phases when counting photons
+directly at the outputs.
 
 ## Configuration
 

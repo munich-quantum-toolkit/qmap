@@ -72,9 +72,8 @@ class CompilationResult:
         output_ports: Physical mode indices of the computation zone where the
             output photons are measured, length ``target_dim``.
         output_phases: Phase on each output port, in the order of
-            ``output_ports``. The optimizer trains these phases with
-            ``phases``. They do not change any photon detection probability, so
-            the chip does not need to apply them.
+            ``output_ports``. These phases maximize the overlap with the
+            target. You can omit them when counting photons at these ports.
         loss: Fidelity loss of ``phases`` together with ``output_phases``.
         compute_time: Elapsed seconds for routing and phase optimization.
     """

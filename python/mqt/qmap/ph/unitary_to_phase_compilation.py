@@ -147,11 +147,10 @@ def optimize_unitary_subcircuit_parameters(
 ) -> OptimizationResult:
     """Optimize phase-shifter parameters to approximate a target unitary.
 
-    Runs an Adam optimizer with optional learning-rate scheduling. The
-    optimizer also trains one phase per compared output row. These output
-    phases complete the mesh to a universal decomposition when the computation
-    zone does not start on an even mode. They do not change any photon
-    detection probability, so the chip does not need to apply them.
+    Adam tunes the chip phases. For each output row, the negative argument
+    of its overlap with the target aligns that overlap with the positive real
+    axis. The sum of the magnitudes thus gives the largest possible overlap
+    over all output phases.
 
     Args:
         target_unitary: Target unitary tensor of shape ``(target_dim, target_dim)``.
@@ -203,13 +202,11 @@ def optimize_unitary_subcircuit_parameters(
     phase_shifter_params = reshape_flattened_params_to_grid(
         init_flat, num_modes_opt, exclude_edge_phase_shifters=exclude_edge_phase_shifters
     ).requires_grad_(True)
-    num_output_rows = num_modes_opt if output_rows is None else len(output_rows)
-    output_phases = torch.zeros(num_output_rows, dtype=torch.float64, requires_grad=True)
     routing_transform = (
         None if movement_mask is None else precompute_routing_transform(movement_mask, optimize_routing_parameters)
     )
 
-    optimizer = torch.optim.Adam([phase_shifter_params, output_phases], lr=lr)
+    optimizer = torch.optim.Adam([phase_shifter_params], lr=lr)
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
         optimizer,
         mode="min",
@@ -220,7 +217,7 @@ def optimize_unitary_subcircuit_parameters(
 
     best_loss = float("inf")
     best_params = phase_shifter_params.detach().clone()
-    best_output_phases = output_phases.detach().clone()
+    best_output_phases = target_unitary.real.new_zeros(target_dim)
     patience_ref_loss = float("inf")
     no_improve_steps = 0
 
@@ -240,15 +237,15 @@ def optimize_unitary_subcircuit_parameters(
         )
         if output_rows is not None:
             u_model = u_model[output_rows]
-        u_model = torch.exp(1j * output_phases).unsqueeze(1) * u_model
-        loss = fidelity_loss(u_model, target_unitary)
+        overlaps = (target_unitary.conj() * u_model).sum(dim=1)
+        loss = 1 - (overlaps.abs().sum() / u_model.shape[1]) ** 2
 
         loop_loss = loss.item()
 
         if loop_loss < best_loss:
             best_loss = loop_loss
             best_params = ps_for_build.detach().clone()
-            best_output_phases = output_phases.detach().clone()
+            best_output_phases = -overlaps.detach().angle()
 
         if loop_loss < patience_ref_loss - min_improvement:
             patience_ref_loss = loop_loss

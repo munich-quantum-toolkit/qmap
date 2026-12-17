@@ -12,8 +12,8 @@ releases may include breaking changes.
 
 ### Added
 
-- ✨ Return the trained output phases of the photonic subcircuit compiler
-  ([#1284]) ([**@tobi-forster**])
+- ✨ Return the optimal output phases of the photonic subcircuit compiler
+  ([#1284]) ([**@tobi-forster**], [**@burgholzer**])
 - ✨ Use MQT NAViz machine files with trap arrays in both zoned compilers
   ([#1283]) ([**@denialhaag**], [**@burgholzer**])
 - ✨ Allow both zoned compilers to start each qubit in a storage or entanglement

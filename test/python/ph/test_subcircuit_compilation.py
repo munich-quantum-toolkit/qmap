@@ -249,7 +249,8 @@ def test_odd_zone_entry_realizes_even_target_columns() -> None:
 
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
 @pytest.mark.parametrize("exclude_corners", [False, True])
-def test_returned_phases_reproduce_loss(dtype: torch.dtype, exclude_corners: bool) -> None:
+@pytest.mark.parametrize("steps", [0, 3])
+def test_returned_phases_reproduce_loss(dtype: torch.dtype, exclude_corners: bool, steps: int) -> None:
     """The programmed phases, output phases, and physical ports reproduce the reported loss."""
     target = _reproducible_unitary(2, seed=11).to(dtype)
     bs = torch.tensor([0.4, 0.6] * 6, dtype=torch.float64)
@@ -258,7 +259,7 @@ def test_returned_phases_reproduce_loss(dtype: torch.dtype, exclude_corners: boo
         [0.2, 1.0, 0.9, 1.0],
         [0.2, 0.2, 1.0, 1.0],
         target,
-        OptimizationConfig(max_iterations=3, exclude_edge_phase_shifters=exclude_corners),
+        OptimizationConfig(max_iterations=steps, exclude_edge_phase_shifters=exclude_corners),
     )
     grid = torch.tensor(result.phases, dtype=torch.float64).reshape(4, 4).T
     unitary = build_unitary_selected_columns_from_components(4, bs, grid, result.input_ports, exclude_corners)
@@ -266,6 +267,9 @@ def test_returned_phases_reproduce_loss(dtype: torch.dtype, exclude_corners: boo
     measured_loss = fidelity_loss(output_phases * unitary[result.output_ports], target[:, ::2])
     assert len(result.output_phases) == len(result.output_ports)
     assert result.loss == pytest.approx(measured_loss.item(), abs=1e-12)
+    assert result.loss == pytest.approx(
+        _loss_with_best_output_phases(unitary[result.output_ports], target[:, ::2]), abs=1e-12
+    )
 
 
 @pytest.mark.parametrize("field", ["input_transmissions", "output_transmissions", "beam_splitter_reflectivities"])
