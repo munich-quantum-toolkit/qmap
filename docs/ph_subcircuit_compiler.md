@@ -179,7 +179,7 @@ and returns a {py:class}`~mqt.qmap.ph.subcircuit_compilation.CompilationResult`.
 It needs only the chip characterization and the target unitary.
 
 ```{code-cell} ipython3
-from mqt.qmap.ph.subcircuit_compilation import OptimizationConfig, compile_subcircuit
+from mqt.qmap.ph import OptimizationConfig, compile_subcircuit
 
 torch.manual_seed(0)  # only seeds the phase-shifter initialization
 config = OptimizationConfig(max_iterations=500)
@@ -209,7 +209,7 @@ column-major (layer-by-layer) order — the value for spatial mode `r` in MZI
 layer `c` is at index `c * chip_dim + r`. These are the values you program onto
 the chip. `result.input_ports` and `result.output_ports` are both lists of
 physical mode indices — which modes to inject photons into and which modes to
-read out. The router chose these to minimize photon loss. The input ports need
+read out. The router favors ports with high transmission. The input ports need
 not form a contiguous dual-rail block.
 
 ## The compilation result
@@ -244,7 +244,7 @@ The optimization behavior is controlled by
 {py:class}`~mqt.qmap.ph.subcircuit_compilation.OptimizationConfig`:
 
 ```{code-cell} ipython3
-from mqt.qmap.ph.subcircuit_compilation import OptimizationConfig
+from mqt.qmap.ph import OptimizationConfig
 
 config = OptimizationConfig(
     lr=0.05,                           # Adam learning rate (initial)

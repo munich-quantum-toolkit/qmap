@@ -8,18 +8,28 @@
 
 """MQT QMAP photonics subcircuit compiler.
 
-Compiles a target unitary onto a physical MZI-mesh chip by finding the
-optimal photon routing and optimizing phase-shifter parameters via gradient
-descent.
-
-Typical usage::
-
-    from mqt.qmap.ph.subcircuit_compilation import OptimizationConfig, compile_subcircuit
-
-Optional dependencies: the ``photonics`` extra installs ``torch``.
-Install it via ``pip install mqt.qmap[photonics]``.
+Route individual photons through an MZI mesh and optimize the chip phases
+for a target unitary. Install the compiler with ``pip install "mqt.qmap[photonics]"``.
 """
 
 from __future__ import annotations
 
-__all__: list[str] = []
+from importlib import import_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .subcircuit_compilation import CompilationResult, OptimizationConfig, compile_subcircuit
+
+__all__ = ["CompilationResult", "OptimizationConfig", "compile_subcircuit"]
+
+
+def __getattr__(name: str) -> object:
+    """Load the compiler on demand so the mesh utilities work without PyTorch."""
+    if name not in __all__:
+        msg = f"module {__name__!r} has no attribute {name!r}"
+        raise AttributeError(msg)
+    return getattr(import_module(".subcircuit_compilation", __name__), name)
+
+
+def __dir__() -> list[str]:
+    return __all__

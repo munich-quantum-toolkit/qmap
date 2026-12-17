@@ -24,7 +24,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from mqt.qmap.ph.subcircuit_compilation import CompilationResult, OptimizationConfig, compile_subcircuit
+from mqt.qmap.ph import CompilationResult, OptimizationConfig, compile_subcircuit
 from mqt.qmap.ph.unitary_to_phase_compilation import build_unitary_selected_columns_from_components, fidelity_loss
 
 
