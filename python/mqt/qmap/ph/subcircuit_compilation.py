@@ -40,6 +40,9 @@ class OptimizationConfig:
             routing layer. A positive value moves crosses toward the
             computation zone, which keeps photons out of the computation zone
             modes until they need to enter. ``0.0`` routes by loss alone.
+        routing_search_limit: Maximum number of states that the exact routing
+            search expands before the compiler gives up. This search runs only
+            if faster passes fail and can take exponential time.
     """
 
     lr: float = 0.05
@@ -49,6 +52,7 @@ class OptimizationConfig:
     optimize_routing_parameters: bool = False
     routing_cross_weight: float | None = None
     routing_lateness_weight: float = routing.DEFAULT_LATENESS_WEIGHT
+    routing_search_limit: int = routing.DEFAULT_SEARCH_LIMIT
 
 
 @dataclass
@@ -127,8 +131,10 @@ def compile_subcircuit(
             exactly ``chip_dim * (chip_dim - 1)`` finite values in ``[0, 1]``;
             if ``config.routing_cross_weight`` is not in ``(0, 1]`` or
             ``config.routing_lateness_weight`` is negative, not finite, or so
-            large that the routing cost overflows; or
-            if no MZI-disjoint routes with nonzero transmission exist.
+            large that the routing cost overflows; if
+            ``config.routing_search_limit`` is not positive; if no MZI-disjoint
+            routes with nonzero transmission exist; or if the exact routing
+            search reaches ``config.routing_search_limit`` first.
 
     Note:
         No hardware simulation is performed, so this step is suitable
@@ -158,6 +164,7 @@ def compile_subcircuit(
         beam_splitter_reflectivities,
         cross_weight=config.routing_cross_weight,
         lateness_weight=config.routing_lateness_weight,
+        search_limit=config.routing_search_limit,
     )
     movement_mask = routing.route_to_movement_mask(placement, chip_dim, target_dim)
     input_ports, output_ports = placement.input_ports, placement.output_ports

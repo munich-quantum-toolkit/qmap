@@ -157,12 +157,13 @@ compiler selects the reachable window with the highest transmission product as
 the computation zone and scores each input port by its transmission and its
 distance to the zone.
 
-`OptimizationConfig` has two new routing fields. `routing_cross_weight` sets the
-cross transmission in the input port score, where `None` uses the mean cross
+`OptimizationConfig` has three new routing fields. `routing_cross_weight` sets
+the cross transmission in the input port score, where `None` uses the mean cross
 fidelity of the chip. `routing_lateness_weight` adds a cost to early crosses,
-where `0.0` routes by loss alone. The defaults of the existing fields change:
-`max_iterations=1000` and `optimize_routing_parameters=False`. Set the previous
-values explicitly if you need them.
+where `0.0` routes by loss alone. `routing_search_limit` caps the exact routing
+search, which runs only if faster passes fail. The defaults of the existing
+fields change: `max_iterations=1000` and `optimize_routing_parameters=False`.
+Set the previous values explicitly if you need them.
 
 The compiler computes the optimal phase on each output mode. These phases do not
 change photon counts at these outputs. The new field

@@ -63,6 +63,24 @@ def _grid_chip(chip_dim: int, routing_grid: list[str]) -> list[float]:
     return reflectivities
 
 
+def _interlocking_chip() -> tuple[list[float], list[float], list[float]]:
+    """Return a 12-mode chip on which the routes of three photons must interlock.
+
+    Reflectivities ``(0, 1)`` remove the bar step and ``(0, 0)`` remove the
+    cross step of an MZI. Only the corridor-free exact search routes this chip.
+    """
+    chip_dim = 12
+    no_bar = {(2, 4), (2, 6), (4, 6)}
+    no_cross = {(3, 7), (4, 2), (4, 8), (5, 1)}
+    reflectivities: list[float] = []
+    for layer in range(chip_dim):
+        for top in mzi_top_modes(chip_dim, layer):
+            reflectivities += [0.0, 1.0] if (layer, top) in no_bar else NO_CROSS if (layer, top) in no_cross else IDEAL
+    input_transmission = [1.0 if mode in {0, 5, 6} else 0.0 for mode in range(chip_dim)]
+    output_transmission = [1.0 if 2 <= mode < 8 else 0.0 for mode in range(chip_dim)]
+    return input_transmission, output_transmission, reflectivities
+
+
 def _route_mzis(route: list[int], chip_dim: int) -> set[tuple[int, int]]:
     """Return ``(layer, upper mode)`` of every MZI that a route passes, from the mesh pairing alone."""
     mzis = set()
@@ -258,16 +276,7 @@ class TestRoutePhotons:
         pass that commits to one route per photon can miss.
         """
         chip_dim, target_dim = 12, 6
-        no_bar = {(2, 4), (2, 6), (4, 6)}
-        no_cross = {(3, 7), (4, 2), (4, 8), (5, 1)}
-        reflectivities: list[float] = []
-        for layer in range(chip_dim):
-            for top in mzi_top_modes(chip_dim, layer):
-                reflectivities += (
-                    [0.0, 1.0] if (layer, top) in no_bar else NO_CROSS if (layer, top) in no_cross else IDEAL
-                )
-        input_transmission = [1.0 if mode in {0, 5, 6} else 0.0 for mode in range(chip_dim)]
-        output_transmission = [1.0 if 2 <= mode < 8 else 0.0 for mode in range(chip_dim)]
+        input_transmission, output_transmission, reflectivities = _interlocking_chip()
         routing = route_photons(target_dim, input_transmission, output_transmission, reflectivities, 1.0)
         assert routing.zone_start == 2
         assert routing.input_ports == [0, 5, 6]
@@ -346,6 +355,19 @@ class TestRoutePhotons:
         """A photon that must cross to reach the zone fails on a chip without crosses."""
         with pytest.raises(ValueError, match="No MZI-disjoint routes with nonzero transmission"):
             route_photons(2, [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.0], _uniform_chip(4, NO_CROSS), cross_weight=1.0)
+
+    @staticmethod
+    def test_search_limit_stops_exact_search() -> None:
+        """The exact search raises instead of searching on once it reaches the limit."""
+        input_transmission, output_transmission, reflectivities = _interlocking_chip()
+        with pytest.raises(ValueError, match="stopped after search_limit=1 states"):
+            route_photons(6, input_transmission, output_transmission, reflectivities, 1.0, search_limit=1)
+
+    @staticmethod
+    def test_nonpositive_search_limit_raises() -> None:
+        """A search limit below one is rejected before routing."""
+        with pytest.raises(ValueError, match="routing_search_limit must be positive"):
+            route_photons(2, [1.0] * 4, [1.0] * 4, _uniform_chip(4, IDEAL), search_limit=0)
 
 
 class TestRouteToMovementMask:

@@ -54,9 +54,10 @@ four steps:
    second pass fails, the router checks where the shortest paths share an MZI.
    It tries each photon in turn as the one that must avoid this MZI and repeats
    the search in order of total cost. This finds the cheapest disjoint routes
-   for the selected ports, but can take exponential time. If these ports fail,
-   the router tries all transmitting inputs with their actual input losses
-   before moving to the next output window.
+   for the selected ports, but can take exponential time. The compiler therefore
+   stops after `routing_search_limit` search states. If these ports fail, the
+   router tries all transmitting inputs with their actual input losses before
+   moving to the next output window.
 4. A gradient-based optimizer (Adam) tunes the phase-shifter parameters to
    compile the target unitary into the computation zone.
 
@@ -130,9 +131,10 @@ wrap a NumPy array with `torch.as_tensor(array, dtype=torch.complex128)`.
 
 Both dimensions must be positive and even, and `target_dim` must be smaller than
 `chip_dim` to leave space for routing. All characterization values must be
-finite and in `[0, 1]`. The compiler raises `ValueError` for invalid inputs or
+finite and in `[0, 1]`. The compiler raises `ValueError` for invalid inputs,
 when no MZI-disjoint routes with nonzero transmission connect the input ports to
-the computation zone.
+the computation zone, or when the exact routing search reaches
+`routing_search_limit` first.
 
 For this example we have no physical device, so we synthesise representative
 random data of the same shapes instead:
@@ -254,18 +256,20 @@ config = OptimizationConfig(
     optimize_routing_parameters=False, # Allow routing MZIs one free parameter
     routing_cross_weight=None,         # Cross transmission for the port score
     routing_lateness_weight=0.001,     # Move crosses toward the computation zone
+    routing_search_limit=100_000,      # Cap on the states of the exact routing search
 )
 ```
 
-| Parameter                     | Default | Effect                                                                                      |
-| ----------------------------- | ------- | ------------------------------------------------------------------------------------------- |
-| `lr`                          | `0.05`  | Initial Adam learning rate; a scheduler halves it on plateau                                |
-| `threshold`                   | `1e-6`  | Early exit once fidelity loss falls below this value                                        |
-| `max_iterations`              | `1000`  | Maximum gradient steps; zero evaluates only the initial state                               |
-| `exclude_edge_phase_shifters` | `False` | Drop the phase shifters at the two chip corners (reduces parameter count by 2)              |
-| `optimize_routing_parameters` | `False` | Give each routing MZI one free parameter to compensate small reflectivity errors            |
-| `routing_cross_weight`        | `None`  | Cross transmission $w$ in the port score $t \cdot w^h$; `None` uses the mean cross fidelity |
-| `routing_lateness_weight`     | `0.001` | Extra cost of a cross per remaining routing layer; `0.0` routes by loss alone               |
+| Parameter                     | Default   | Effect                                                                                      |
+| ----------------------------- | --------- | ------------------------------------------------------------------------------------------- |
+| `lr`                          | `0.05`    | Initial Adam learning rate; a scheduler halves it on plateau                                |
+| `threshold`                   | `1e-6`    | Early exit once fidelity loss falls below this value                                        |
+| `max_iterations`              | `1000`    | Maximum gradient steps; zero evaluates only the initial state                               |
+| `exclude_edge_phase_shifters` | `False`   | Drop the phase shifters at the two chip corners (reduces parameter count by 2)              |
+| `optimize_routing_parameters` | `False`   | Give each routing MZI one free parameter to compensate small reflectivity errors            |
+| `routing_cross_weight`        | `None`    | Cross transmission $w$ in the port score $t \cdot w^h$; `None` uses the mean cross fidelity |
+| `routing_lateness_weight`     | `0.001`   | Extra cost of a cross per remaining routing layer; `0.0` routes by loss alone               |
+| `routing_search_limit`        | `100_000` | Maximum states of the exact routing search, which runs only if faster passes fail           |
 
 A positive `routing_lateness_weight` moves the crosses of each photon toward the
 computation zone, so photons stay longer on their input modes. In the evaluation

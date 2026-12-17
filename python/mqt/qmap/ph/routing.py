@@ -25,6 +25,7 @@ from .graph import RoutingGraph, construct_routing_graph, determine_routing_fide
 from .mesh import mzi_top_mode, mzi_top_modes
 
 DEFAULT_LATENESS_WEIGHT = 0.001
+DEFAULT_SEARCH_LIMIT = 100_000
 
 
 class MaskState(IntEnum):
@@ -167,6 +168,28 @@ class _RoutingProblem:
         return {(layer, top) for layer, top in entries if top is not None}
 
 
+@dataclass
+class _SearchBudget:
+    """Search states that the exact passes may still expand in one routing call."""
+
+    limit: int
+    expanded: int = 0
+
+    def expand(self) -> None:
+        """Count one expanded state and stop the search once the limit is reached.
+
+        Raises:
+            ValueError: If the search has already expanded ``limit`` states.
+        """
+        if self.expanded == self.limit:
+            msg = (
+                f"The exact routing search stopped after search_limit={self.limit} states. MZI-disjoint routes "
+                f"may still exist. Increase routing_search_limit to search further."
+            )
+            raise ValueError(msg)
+        self.expanded += 1
+
+
 def _route_in_order(
     problem: _RoutingProblem,
     first_exit_modes: list[int],
@@ -232,7 +255,10 @@ def _lower_corridors(problem: _RoutingProblem, first_exit: int) -> list[set[tupl
 
 
 def _route_jointly(
-    problem: _RoutingProblem, first_exit: int, input_costs: dict[int, float] | None = None
+    problem: _RoutingProblem,
+    first_exit: int,
+    budget: _SearchBudget,
+    input_costs: dict[int, float] | None = None,
 ) -> tuple[list[list[int]], float] | None:
     """Find minimum-cost disjoint routes by resolving one shared MZI at a time.
 
@@ -240,6 +266,8 @@ def _route_jointly(
     restrictions and reroute only the affected photon. The sum of the
     individual shortest paths bounds the cost of any solution under those
     restrictions, so the first conflict-free solution has minimum cost.
+    The search can take exponential time, so every expanded state counts
+    toward the budget of the routing call.
     """
 
     @cache
@@ -261,6 +289,7 @@ def _route_jointly(
     order = itertools.count(step=-1)
     queue = [(math.fsum(cost for _, cost, _ in paths), next(order), blocked, paths)]
     while queue:
+        budget.expand()
         cost, _, blocked, paths = heapq.heappop(queue)
         # Neighbors must meet before two nonadjacent routes can cross.
         # Resolve the conflict with the largest unavoidable cost increase first.
@@ -302,6 +331,7 @@ def route_photons(
     beam_splitter_reflectivities: list[float],
     cross_weight: float | None = None,
     lateness_weight: float = DEFAULT_LATENESS_WEIGHT,
+    search_limit: int = DEFAULT_SEARCH_LIMIT,
 ) -> PhotonRouting:
     """Route each photon to the computation zone without shared MZIs.
 
@@ -313,7 +343,8 @@ def route_photons(
     If a route blocks another photon, reserve corridors for lower photons
     and retry both entry modes. Missing bar or cross steps can still block
     these corridors. In that case, resolve conflicts between shortest paths
-    with an exact search that can take exponential time.
+    with an exact search that can take exponential time. ``search_limit``
+    bounds the number of states that this search expands in total.
 
     If the selected ports fail, allow all transmitting inputs and include
     their losses in the search before trying the next window.
@@ -328,13 +359,17 @@ def route_photons(
             selection. ``None`` uses the mean cross fidelity of the chip.
         lateness_weight: Extra cost of a cross per remaining routing layer, see
             :func:`graph.construct_routing_graph`.
+        search_limit: Maximum number of states that the exact search expands
+            over all its calls before it gives up.
 
     Returns:
         The routes and the upper mode of the computation zone.
 
     Raises:
-        ValueError: If the dimensions, calibration data or routing weights are invalid,
-            or no disjoint routes with nonzero transmission exist.
+        ValueError: If the dimensions, calibration data, routing weights or
+            search limit are invalid, if no disjoint routes with nonzero
+            transmission exist, or if the exact search reaches
+            ``search_limit`` before it finds routes.
     """
     chip_dim = len(input_transmission)
     if chip_dim == 0 or chip_dim % 2:
@@ -370,6 +405,9 @@ def route_photons(
     if not math.isfinite(lateness_weight * chip_dim**3):
         msg = f"routing_lateness_weight={lateness_weight} is too large for chip_dim={chip_dim}."
         raise ValueError(msg)
+    if search_limit < 1:
+        msg = f"routing_search_limit must be positive, got {search_limit}."
+        raise ValueError(msg)
 
     bar, cross = determine_routing_fidelities(beam_splitter_reflectivities, chip_dim)
     if cross_weight is None:
@@ -389,8 +427,9 @@ def route_photons(
         corridors = _lower_corridors(problem, first_exit)
         if corridors is not None and (candidate := _route_in_order(problem, [first_exit], corridors)):
             candidates.append(candidate)
+    budget = _SearchBudget(search_limit)
     if not candidates:
-        candidates = [route for mode in exits if (route := _route_jointly(problem, mode)) is not None]
+        candidates = [route for mode in exits if (route := _route_jointly(problem, mode, budget)) is not None]
     if candidates:
         return PhotonRouting(min(candidates, key=operator.itemgetter(1))[0], windows[0])
 
@@ -400,7 +439,9 @@ def route_photons(
         if start == windows[0] and len(input_costs) == len(ports):
             continue
         candidates = [
-            route for mode in (start, start + 1) if (route := _route_jointly(problem, mode, input_costs)) is not None
+            route
+            for mode in (start, start + 1)
+            if (route := _route_jointly(problem, mode, budget, input_costs)) is not None
         ]
         if candidates:
             return PhotonRouting(min(candidates, key=operator.itemgetter(1))[0], start)

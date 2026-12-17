@@ -367,3 +367,15 @@ def test_overflowing_routing_lateness_weight_raises() -> None:
             torch.eye(2, dtype=torch.complex128),
             OptimizationConfig(routing_lateness_weight=1e308),
         )
+
+
+def test_routing_search_limit_reaches_router() -> None:
+    """The compiler passes its routing search limit to the router."""
+    with pytest.raises(ValueError, match="routing_search_limit must be positive, got 0"):
+        compile_subcircuit(
+            [0.5] * 12,
+            [1.0] * 4,
+            [1.0] * 4,
+            torch.eye(2, dtype=torch.complex128),
+            OptimizationConfig(routing_search_limit=0),
+        )
