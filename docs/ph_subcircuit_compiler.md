@@ -51,10 +51,10 @@ four steps:
    feasible route of the next photon free. A photon cannot pass another photon
    without sharing an MZI, so these lowest routes leave room for all lower
    photons. An MZI without a bar or a cross step can break this argument. If the
-   second pass fails, an A\* search over the modes of all photons finds the
-   MZI-disjoint routes with the lowest total cost. This search finds such routes
-   whenever they exist, but its run time can grow exponentially with the number
-   of photons.
+   second pass fails, the router checks where the shortest paths share an MZI.
+   It tries each photon in turn as the one that must avoid this MZI and repeats
+   the search in order of total cost. This finds the cheapest disjoint routes
+   for the selected ports, but can take exponential time.
 4. A gradient-based optimizer (Adam) tunes the phase-shifter parameters to
    compile the target unitary into the computation zone.
 

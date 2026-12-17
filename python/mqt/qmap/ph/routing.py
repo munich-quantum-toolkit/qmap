@@ -17,6 +17,7 @@ import operator
 import statistics
 from dataclasses import dataclass
 from enum import IntEnum
+from functools import cache
 
 import torch
 
@@ -244,109 +245,63 @@ def _lower_corridors(problem: _RoutingProblem, first_exit: int) -> list[set[tupl
 
 
 def _route_jointly(problem: _RoutingProblem, first_exit: int) -> tuple[list[list[int]], float] | None:
-    """Route all photons together on the MZI-disjoint routes with the lowest total cost.
+    """Find minimum-cost disjoint routes by resolving one shared MZI at a time.
 
-    A state holds the mode of every photon at one layer boundary, from the
-    upper photon to the lower photon. Two photons cannot swap their order
-    without sharing an MZI, so the modes of a state ascend, and only
-    neighboring photons can meet in an MZI. A state is valid if no two
-    neighboring photons enter the same MZI of the next layer. Each photon moves along the edges
-    of the shared routing DAG, so the search finds MZI-disjoint routes whenever
-    such routes exist.
-
-    The search is an A* search over the states. Its estimate of the remaining
-    cost is the sum of the shortest remaining costs of the single photons, so
-    the first final state it reaches has the lowest total cost. It skips
-    states in which two neighboring photons cannot both reach their exits.
-    The number of visited states can still grow exponentially with the
-    number of photons.
-
-    Args:
-        problem: Chip, ports, and costs.
-        first_exit: Exit mode of the upper photon. Photon ``k`` exits ``2 * k``
-            modes below.
-
-    Returns:
-        The routes and their total cost, or ``None`` if no MZI-disjoint routes
-        exist.
+    At least one of the two photons must avoid the shared MZI. Try both
+    restrictions and reroute only the affected photon. The sum of the
+    individual shortest paths bounds the cost of any solution under those
+    restrictions, so the first conflict-free solution has minimum cost.
     """
-    routing_layers = len(problem.graph.layers)
-    num_photons = len(problem.input_ports)
-    exits = [first_exit + 2 * photon for photon in range(num_photons)]
-    moves = problem.graph.layers
 
-    def separated(boundary: int, upper: int, lower: int) -> bool:
-        if boundary == routing_layers:
-            return True
-        top = mzi_top_mode(problem.chip_dim, boundary, upper)
-        return top is None or top != mzi_top_mode(problem.chip_dim, boundary, lower)
+    @cache
+    def shortest(photon: int, blocked: frozenset[tuple[int, int]]) -> tuple[list[int], float, set[tuple[int, int]]]:
+        route, cost = problem.graph.route(problem.input_ports[photon], [first_exit + 2 * photon], blocked)
+        return route, cost, problem.mzis(route)
 
-    # Shortest remaining cost of each photon from each mode at each boundary.
-    remaining = [[dict.fromkeys(range(problem.chip_dim), math.inf) for _ in range(routing_layers + 1)] for _ in exits]
-    for photon, exit_mode in enumerate(exits):
-        remaining[photon][routing_layers][exit_mode] = 0.0
-        for layer in reversed(range(routing_layers)):
-            for mode in range(problem.chip_dim):
-                remaining[photon][layer][mode] = min(
-                    (cost + remaining[photon][layer + 1][successor] for successor, cost in moves[layer][mode]),
-                    default=math.inf,
-                )
-    if any(remaining[photon][0][mode] == math.inf for photon, mode in enumerate(problem.input_ports)):
-        return None
-    # Mode pairs from which two neighboring photons can both reach their exits.
-    pair_alive: list[list[set[tuple[int, int]]]] = []
-    for upper in range(num_photons - 1):
-        alive = [set() for _ in range(routing_layers + 1)]
-        alive[routing_layers] = {(exits[upper], exits[upper + 1])}
-        for layer in reversed(range(routing_layers)):
-            for a, b in itertools.combinations(range(problem.chip_dim), 2):
-                if separated(layer, a, b) and any(
-                    (next_a, next_b) in alive[layer + 1]
-                    for next_a, _ in moves[layer][a]
-                    for next_b, _ in moves[layer][b]
-                ):
-                    alive[layer].add((a, b))
-        pair_alive.append(alive)
+    blocked: tuple[frozenset[tuple[int, int]], ...] = (frozenset(),) * len(problem.input_ports)
+    paths = []
+    for photon, restrictions in enumerate(blocked):
+        path = shortest(photon, restrictions)
+        if not path[0]:
+            return None
+        paths.append(path)
 
-    def estimate(layer: int, state: tuple[int, ...]) -> float:
-        if any(state[photon : photon + 2] not in pair_alive[photon][layer] for photon in range(num_photons - 1)):
-            return math.inf
-        return math.fsum(remaining[photon][layer][mode] for photon, mode in enumerate(state))
-
-    start = tuple(problem.input_ports)
-    previous: dict[tuple[int, tuple[int, ...]], tuple[int, tuple[int, ...]] | None] = {(0, start): None}
-    best_cost = {(0, start): 0.0}
-    queue = [(estimate(0, start), 0.0, 0, start)]
+    seen = {blocked}
+    # Break ties in favor of the newest branch to avoid expanding an entire level of equal-cost paths.
+    order = itertools.count(step=-1)
+    queue = [(math.fsum(cost for _, cost, _ in paths), next(order), blocked, paths)]
     while queue:
-        _, cost, layer, state = heapq.heappop(queue)
-        if cost > best_cost[layer, state] or not math.isfinite(cost + estimate(layer, state)):
-            continue
-        if layer == routing_layers:
-            key: tuple[int, tuple[int, ...]] | None = (layer, state)
-            states = []
-            while key is not None:
-                states.append(key[1])
-                key = previous[key]
-            return [list(route) for route in zip(*reversed(states), strict=True)], cost
-        # Extend the successor photon by photon and drop partial states early.
-        partial: list[tuple[tuple[int, ...], float]] = [((), cost)]
-        for mode in state:
-            partial = [
-                ((*modes, successor), partial_cost + step_cost)
-                for modes, partial_cost in partial
-                for successor, step_cost in moves[layer][mode]
-                if not modes or separated(layer + 1, modes[-1], successor)
-            ]
-        for successor_state, successor_cost in partial:
-            key = (layer + 1, successor_state)
-            if successor_cost < best_cost.get(key, math.inf):
-                successor_estimate = estimate(layer + 1, successor_state)
-                if math.isfinite(successor_estimate):
-                    best_cost[key] = successor_cost
-                    previous[key] = (layer, state)
-                    heapq.heappush(
-                        queue, (successor_cost + successor_estimate, successor_cost, layer + 1, successor_state)
-                    )
+        cost, _, blocked, paths = heapq.heappop(queue)
+        # Neighbors must meet before two nonadjacent routes can cross.
+        # Resolve the conflict with the largest unavoidable cost increase first.
+        branches = []
+        best_increase = -math.inf
+        for lower in range(1, len(paths)):
+            shared = paths[lower - 1][2] & paths[lower][2]
+            if not shared:
+                continue
+            conflict = min(shared)
+            alternatives = []
+            for photon in (lower - 1, lower):
+                restrictions = blocked[photon] | {conflict}
+                path = shortest(photon, restrictions)
+                alternatives.append((photon, restrictions, path))
+            increase = min(path[1] - paths[i][1] for i, _, path in alternatives)
+            if increase > best_increase:
+                best_increase = increase
+                branches = alternatives
+                if increase == math.inf:
+                    break
+        if not branches:
+            return [route for route, _, _ in paths], cost
+        for photon, restrictions, path in branches:
+            child = (*blocked[:photon], restrictions, *blocked[photon + 1 :])
+            if not path[0] or child in seen:
+                continue
+            seen.add(child)
+            updated = paths.copy()
+            updated[photon] = path
+            heapq.heappush(queue, (math.fsum(c for _, c, _ in updated), next(order), child, updated))
     return None
 
 
@@ -378,8 +333,8 @@ def route_photons(
 
     An MZI without a bar or a cross step can make the lowest routes block a
     photon although MZI-disjoint routes exist. Only if the second pass fails
-    for both entry modes, :func:`_route_jointly` searches the modes of all
-    photons together. This last pass is exact, but its run time can grow
+    for both entry modes, :func:`_route_jointly` resolves conflicts between
+    individual shortest paths. This last pass is exact, but its run time can grow
     exponentially with the number of photons.
 
     Args:

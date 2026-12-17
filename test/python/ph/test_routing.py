@@ -255,7 +255,7 @@ class TestRoutePhotons:
 
     @staticmethod
     def test_joint_search_routes_three_photons_with_missing_transitions() -> None:
-        """The second pass finds MZI-disjoint routes on a chip where some MZIs lack a bar or a cross step.
+        """The router finds MZI-disjoint routes on a chip where some MZIs lack a bar or a cross step.
 
         Reflectivities ``(0, 1)`` remove the bar step and ``(0, 0)`` remove the
         cross step. The routes of the three photons must interlock, which a

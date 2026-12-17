@@ -18,6 +18,7 @@ from .mesh import mzi_top_modes
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from collections.abc import Set as AbstractSet
 
 
 def bar_fidelity(r: Sequence[float]) -> float:
@@ -74,7 +75,7 @@ class RoutingGraph:
     layers: list[list[list[tuple[int, float]]]]
 
     def route(
-        self, port: int, exits: list[int], blocked: set[tuple[int, int]], *, lowest: bool = False
+        self, port: int, exits: list[int], blocked: AbstractSet[tuple[int, int]], *, lowest: bool = False
     ) -> tuple[list[int], float]:
         """Find a shortest route, or the lowest feasible route to reserve a corridor.
 
