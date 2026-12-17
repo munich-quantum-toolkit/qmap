@@ -33,8 +33,8 @@ MQT QMAP's photonic subcircuit compiler addresses this by routing each photon on
 its own path from an input port to the computation zone. The compiler works in
 four steps:
 
-1. The output window with the highest product of output transmissions becomes
-   the computation zone.
+1. The reachable output window with the highest product of output transmissions
+   becomes the computation zone.
 2. Each photon gets one input port. A port scores $t \cdot w^h$, where $t$ is
    its input transmission, $h$ is the number of modes between the port and the
    computation zone, and $w$ is the expected transmission of one cross. Two
@@ -54,7 +54,9 @@ four steps:
    second pass fails, the router checks where the shortest paths share an MZI.
    It tries each photon in turn as the one that must avoid this MZI and repeats
    the search in order of total cost. This finds the cheapest disjoint routes
-   for the selected ports, but can take exponential time.
+   for the selected ports, but can take exponential time. If these ports fail,
+   the router tries all transmitting inputs with their actual input losses
+   before moving to the next output window.
 4. A gradient-based optimizer (Adam) tunes the phase-shifter parameters to
    compile the target unitary into the computation zone.
 

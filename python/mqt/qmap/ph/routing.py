@@ -40,46 +40,18 @@ class MaskState(IntEnum):
     BOT_ONLY = 4  # Virtual PS: bottom is param, top is bottom + pi
 
 
-def _log(value: float) -> float:
-    """Return ``log(value)``, with ``-inf`` for zero."""
-    return math.log(value) if value > 0 else -math.inf
-
-
-def _transmission_key(transmission: float, log_transmission: float) -> tuple[float, float]:
-    """Return a sort key that ranks by transmission, and by its logarithm only after underflow.
-
-    Comparing the transmissions keeps exact ties. Only a transmission that
-    underflows to zero needs its logarithm to stay comparable.
-    """
-    return transmission, log_transmission if transmission == 0 else 0.0
-
-
-def select_output_window(output_transmission: list[float], target_dim: int) -> int:
-    """Select the contiguous output window with the highest transmission product.
-
-    Products that underflow to zero are compared by the sums of the
-    logarithms of their transmissions.
-
-    Args:
-        output_transmission: Per-mode output transmission probabilities.
-        target_dim: Width of the computation zone.
-
-    Returns:
-        Upper mode of the window. Ties select the upper window.
-
-    Raises:
-        ValueError: If every window has zero transmission.
-    """
-
-    def key(start: int) -> tuple[float, float]:
+def rank_output_windows(output_transmission: list[float], target_dim: int) -> list[int]:
+    """Rank transmitting windows by product, preferring the upper window on ties."""
+    scores = {}
+    for start in range(len(output_transmission) - target_dim + 1):
         window = output_transmission[start : start + target_dim]
-        return _transmission_key(math.prod(window), math.fsum(map(_log, window)))
-
-    best = max(range(len(output_transmission) - target_dim + 1), key=key)
-    if key(best)[1] == -math.inf:
+        if all(window):
+            product = math.prod(window)
+            scores[start] = (product, 0.0 if product else math.fsum(map(math.log, window)))
+    if not scores:
         msg = "No route with nonzero transmission reaches an output window."
         raise ValueError(msg)
-    return best
+    return sorted(scores, key=scores.__getitem__, reverse=True)
 
 
 def _zone_distance(mode: int, zone_start: int, target_dim: int) -> int:
@@ -138,13 +110,16 @@ def select_input_ports(
 
     def key(mode: int) -> tuple[float, float]:
         transmission = input_transmission[mode]
+        score = input_port_score(transmission, mode, zone_start, target_dim, cross_weight)
+        if score or not transmission:
+            return score, 0.0 if score else -math.inf
+        # Compare underflowed scores in log space.
         distance = _zone_distance(mode, zone_start, target_dim)
-        log_score = _log(transmission) + (distance * _log(cross_weight) if distance else 0.0)
-        return _transmission_key(input_port_score(transmission, mode, zone_start, target_dim, cross_weight), log_score)
+        return score, math.log(transmission) + distance * math.log(cross_weight)
 
     candidates = [max((top, top + 1), key=key) for top in mzi_top_modes(len(input_transmission), 0)]
     ports = heapq.nlargest(num_photons, candidates, key=key)
-    if key(ports[-1])[1] == -math.inf:
+    if not input_transmission[ports[-1]]:
         msg = "No route with nonzero transmission reaches an output window."
         raise ValueError(msg)
     return sorted(ports)
@@ -244,7 +219,9 @@ def _lower_corridors(problem: _RoutingProblem, first_exit: int) -> list[set[tupl
     return corridors
 
 
-def _route_jointly(problem: _RoutingProblem, first_exit: int) -> tuple[list[list[int]], float] | None:
+def _route_jointly(
+    problem: _RoutingProblem, first_exit: int, input_costs: dict[int, float] | None = None
+) -> tuple[list[list[int]], float] | None:
     """Find minimum-cost disjoint routes by resolving one shared MZI at a time.
 
     At least one of the two photons must avoid the shared MZI. Try both
@@ -255,7 +232,8 @@ def _route_jointly(problem: _RoutingProblem, first_exit: int) -> tuple[list[list
 
     @cache
     def shortest(photon: int, blocked: frozenset[tuple[int, int]]) -> tuple[list[int], float, set[tuple[int, int]]]:
-        route, cost = problem.graph.route(problem.input_ports[photon], [first_exit + 2 * photon], blocked)
+        inputs = problem.input_ports[photon] if input_costs is None else input_costs
+        route, cost = problem.graph.route(inputs, [first_exit + 2 * photon], blocked)
         return route, cost, problem.mzis(route)
 
     blocked: tuple[frozenset[tuple[int, int]], ...] = (frozenset(),) * len(problem.input_ports)
@@ -316,26 +294,18 @@ def route_photons(
 ) -> PhotonRouting:
     """Route each photon to the computation zone without shared MZIs.
 
-    The output window with the highest transmission defines the computation
-    zone. :func:`select_input_ports` selects one input port per photon. The
-    photons are then routed one at a time, from the upper photon to the lower
-    photon. Each route is a shortest path through the shared mesh, skipping the
-    MZIs of the earlier routes. The upper photon may enter the zone on its
-    first or second mode, and this choice fixes every other second zone mode
-    as the entry of the next photon.
+    Start with the best input ports for the highest-transmission window.
+    Route each photon in turn, skipping MZIs used by earlier photons. The
+    first photon enters on one of the first two modes of the window. Each
+    subsequent photon enters two modes below its predecessor.
 
-    An earlier route can block every route of a later photon. Only then, each
-    photon also keeps free the lowest feasible route of the next photon, see
-    :func:`_lower_corridors`. This second pass tries both entry modes of the
-    upper photon and keeps the routes with the lower total cost. The first
-    pass does not reserve corridors because a corridor can force a photon
-    onto a costlier route.
+    If a route blocks another photon, reserve corridors for lower photons
+    and retry both entry modes. Missing bar or cross steps can still block
+    these corridors. In that case, resolve conflicts between shortest paths
+    with an exact search that can take exponential time.
 
-    An MZI without a bar or a cross step can make the lowest routes block a
-    photon although MZI-disjoint routes exist. Only if the second pass fails
-    for both entry modes, :func:`_route_jointly` resolves conflicts between
-    individual shortest paths. This last pass is exact, but its run time can grow
-    exponentially with the number of photons.
+    If the selected ports fail, allow all transmitting inputs and include
+    their losses in the search before trying the next window.
 
     Args:
         chip_dim: Total number of spatial modes on the chip.
@@ -358,31 +328,39 @@ def route_photons(
     """
     bar, cross = determine_routing_fidelities(beam_splitter_reflectivities, chip_dim)
     if cross_weight is None:
-        cross_weight = statistics.fmean(cross)
-    zone_start = select_output_window(output_transmission, target_dim)
-    input_ports = select_input_ports(input_transmission, target_dim // 2, zone_start, target_dim, cross_weight)
+        # Without crosses, the route itself restricts the choice to ports inside the window.
+        cross_weight = statistics.fmean(cross) or 1.0
+    windows = rank_output_windows(output_transmission, target_dim)
+    ports = select_input_ports(input_transmission, target_dim // 2, windows[0], target_dim, cross_weight)
     graph = construct_routing_graph(chip_dim, target_dim, bar, cross, lateness_weight)
-    problem = _RoutingProblem(chip_dim, input_ports, graph)
+    problem = _RoutingProblem(chip_dim, ports, graph)
+    exits = [windows[0], windows[0] + 1]
+    result = _route_in_order(problem, exits)
+    if result is not None:
+        return PhotonRouting(result[0], windows[0])
 
-    result = _route_in_order(problem, [zone_start, zone_start + 1])
-    if result is None:
-        candidates = []
-        for first_exit in (zone_start, zone_start + 1):
-            corridors = _lower_corridors(problem, first_exit)
-            if corridors is not None and (candidate := _route_in_order(problem, [first_exit], corridors)):
-                candidates.append(candidate)
-        if not candidates:
-            candidates = [
-                candidate
-                for first_exit in (zone_start, zone_start + 1)
-                if (candidate := _route_jointly(problem, first_exit)) is not None
-            ]
-        if not candidates:
-            msg = "No MZI-disjoint routes with nonzero transmission connect the input ports to the computation zone."
-            raise ValueError(msg)
-        result = min(candidates, key=operator.itemgetter(1))
+    candidates = []
+    for first_exit in exits:
+        corridors = _lower_corridors(problem, first_exit)
+        if corridors is not None and (candidate := _route_in_order(problem, [first_exit], corridors)):
+            candidates.append(candidate)
+    if not candidates:
+        candidates = [route for mode in exits if (route := _route_jointly(problem, mode)) is not None]
+    if candidates:
+        return PhotonRouting(min(candidates, key=operator.itemgetter(1))[0], windows[0])
 
-    return PhotonRouting(routes=result[0], zone_start=zone_start)
+    # The shortest path already accounts for each cross, so only charge the actual input loss here.
+    input_costs = {mode: -math.log(t) for mode, t in enumerate(input_transmission) if t}
+    for start in windows:
+        if start == windows[0] and len(input_costs) == len(ports):
+            continue
+        candidates = [
+            route for mode in (start, start + 1) if (route := _route_jointly(problem, mode, input_costs)) is not None
+        ]
+        if candidates:
+            return PhotonRouting(min(candidates, key=operator.itemgetter(1))[0], start)
+    msg = "No MZI-disjoint routes with nonzero transmission connect the input ports to the computation zone."
+    raise ValueError(msg)
 
 
 def infer_input_and_output_ports(routing: PhotonRouting, target_dim: int) -> tuple[list[int], list[int]]:

@@ -297,6 +297,27 @@ def test_target_must_leave_routing_space() -> None:
         compile_subcircuit([0.5] * 12, [1.0] * 4, [1.0] * 4, torch.eye(4, dtype=torch.complex128))
 
 
+@pytest.mark.parametrize(
+    ("inputs", "outputs", "port", "start"),
+    [
+        ([1.0, 0.1, 0.1, 0.1], [0.9, 0.9, 1.0, 1.0], 2, 2),
+        ([1.0, 0.1, 0.0, 0.0], [0.0, 1.0, 1.0, 0.0], 1, 1),
+        ([1.0, 0.0, 0.0, 0.0], [0.9, 0.9, 1.0, 1.0], 0, 0),
+    ],
+)
+def test_unreachable_preferred_ports(inputs: list[float], outputs: list[float], port: int, start: int) -> None:
+    """With only bars, retry both rails before giving up on a higher-transmission window."""
+    result = compile_subcircuit(
+        [0.0] * 6 + [0.5] * 6,
+        inputs,
+        outputs,
+        torch.eye(2, dtype=torch.complex128),
+        OptimizationConfig(max_iterations=0),
+    )
+    assert result.input_ports == [port]
+    assert result.output_ports == [start, start + 1]
+
+
 @pytest.mark.parametrize("blocked_input", [False, True])
 def test_fully_blocked_chip_raises(blocked_input: bool) -> None:
     """Zero-transmission hardware fails with a routing diagnostic and no log warning."""

@@ -153,9 +153,9 @@ query the installed version.
 The photonic subcircuit compiler now routes each photon on its own path to the
 computation zone. Photons no longer move as one dual-rail block, so the input
 ports can be any modes, one per photon. Two photons never share an MZI. The
-compiler selects the output window with the highest transmission product as the
-computation zone and scores each input port by its transmission and its distance
-to the zone.
+compiler selects the reachable window with the highest transmission product as
+the computation zone and scores each input port by its transmission and its
+distance to the zone.
 
 `OptimizationConfig` has two new routing fields. `routing_cross_weight` sets the
 cross transmission in the input port score, where `None` uses the mean cross

@@ -21,10 +21,10 @@ from mqt.qmap.ph.routing import (
     PhotonRouting,
     infer_input_and_output_ports,
     input_port_score,
+    rank_output_windows,
     route_photons,
     route_to_movement_mask,
     select_input_ports,
-    select_output_window,
 )
 
 # Equal reflectivities pass light straight through without loss but cross poorly.
@@ -110,31 +110,31 @@ def test_ports_follow_routes() -> None:
 
 
 class TestSelectOutputWindow:
-    """Tests for select_output_window."""
+    """Tests for output window selection."""
 
     @staticmethod
     def test_selects_highest_transmission_product() -> None:
         """The window with the highest product wins, even without the highest single mode."""
-        assert select_output_window([1.0, 0.5, 0.9, 0.9, 0.9, 0.2], target_dim=2) == 2
+        assert rank_output_windows([1.0, 0.5, 0.9, 0.9, 0.9, 0.2], target_dim=2)[0] == 2
 
     @staticmethod
     def test_tie_selects_upper_window() -> None:
         """Equal products select the window with the lowest start mode."""
-        assert select_output_window([1.0] * 6, target_dim=4) == 0
+        assert rank_output_windows([1.0] * 6, target_dim=4)[0] == 0
         # Both windows have the exact product 0.03125, but their log sums differ by rounding.
-        assert select_output_window([0.5, 0.0625, 0.0, 0.25, 0.125, 0.0], target_dim=2) == 0
+        assert rank_output_windows([0.5, 0.0625, 0.0, 0.25, 0.125, 0.0], target_dim=2)[0] == 0
 
     @staticmethod
     def test_small_transmissions_do_not_underflow() -> None:
         """Window products below the smallest float still rank by transmission."""
-        assert select_output_window([1e-100] * 6, target_dim=4) == 0
-        assert select_output_window([1e-100] * 4 + [1e-90] * 2, target_dim=4) == 2
+        assert rank_output_windows([1e-100] * 6, target_dim=4)[0] == 0
+        assert rank_output_windows([1e-100] * 4 + [1e-90] * 2, target_dim=4)[0] == 2
 
     @staticmethod
     def test_zero_transmission_raises() -> None:
         """A chip without a transmitting window has no valid computation zone."""
         with pytest.raises(ValueError, match="No route with nonzero transmission"):
-            select_output_window([0.0, 1.0, 0.0, 1.0], target_dim=2)
+            rank_output_windows([0.0, 1.0, 0.0, 1.0], target_dim=2)
 
 
 @pytest.mark.parametrize(
@@ -294,7 +294,7 @@ class TestRoutePhotons:
         """
         input_transmission, output_transmission, reflectivities = _random_chip(chip_dim, seed)
         _bar, cross = determine_routing_fidelities(reflectivities, chip_dim)
-        zone_start = select_output_window(output_transmission, target_dim)
+        zone_start = rank_output_windows(output_transmission, target_dim)[0]
         ports = select_input_ports(input_transmission, target_dim // 2, zone_start, target_dim, sum(cross) / len(cross))
 
         def disjoint_routes_exist(first_exit: int) -> bool:

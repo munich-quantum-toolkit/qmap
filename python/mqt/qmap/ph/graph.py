@@ -75,10 +75,16 @@ class RoutingGraph:
     layers: list[list[list[tuple[int, float]]]]
 
     def route(
-        self, port: int, exits: list[int], blocked: AbstractSet[tuple[int, int]], *, lowest: bool = False
+        self,
+        inputs: int | dict[int, float],
+        exits: list[int],
+        blocked: AbstractSet[tuple[int, int]],
+        *,
+        lowest: bool = False,
     ) -> tuple[list[int], float]:
         """Find a shortest route, or the lowest feasible route to reserve a corridor.
 
+        The input is either a fixed port or a map of ports to input losses.
         Work backwards from the exits. Each mode only needs the cost of its
         successors in the next layer. For a corridor, prefer the larger mode
         at each boundary as long as it can still reach an exit.
@@ -106,6 +112,11 @@ class RoutingGraph:
             steps.append(successors)
             costs = previous
 
+        if isinstance(inputs, int):
+            port = inputs
+        else:
+            port = min(inputs, key=lambda mode: costs[mode] + inputs[mode])
+            costs[port] += inputs[port]
         if costs[port] == math.inf:
             return [], math.inf
         route = [port]
