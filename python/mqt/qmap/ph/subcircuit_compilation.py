@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import math
 import time
 from dataclasses import dataclass
 
@@ -49,7 +48,7 @@ class OptimizationConfig:
     exclude_edge_phase_shifters: bool = False
     optimize_routing_parameters: bool = False
     routing_cross_weight: float | None = None
-    routing_lateness_weight: float = 0.001
+    routing_lateness_weight: float = routing.DEFAULT_LATENESS_WEIGHT
 
 
 @dataclass
@@ -84,93 +83,6 @@ class CompilationResult:
     output_phases: list[float]
     loss: float
     compute_time: float
-
-
-def _validate_compile_inputs(
-    beam_splitter_reflectivities: list[float],
-    input_transmissions: list[float],
-    output_transmissions: list[float],
-    target_unitary: torch.Tensor,
-    config: OptimizationConfig,
-) -> None:
-    """Reject malformed public inputs before any routing work begins.
-
-    The input transmission count defines the chip dimension. All other shapes
-    and values must match that geometry.
-
-    Args:
-        beam_splitter_reflectivities: Flat, MZI-ordered reflectivity list.
-        input_transmissions: Per-mode input transmission coefficients (defines
-            ``chip_dim``).
-        output_transmissions: Per-mode output transmission coefficients.
-        target_unitary: Target unitary tensor.
-        config: Optimization and routing settings.
-
-    Raises:
-        ValueError: If any input has the wrong shape, a non-finite value, or a
-            coefficient outside ``[0, 1]``, or if a routing weight is outside
-            its range.
-    """
-    if target_unitary.ndim != 2 or target_unitary.shape[0] != target_unitary.shape[1]:
-        msg = f"target_unitary must be a square 2D matrix, got shape {tuple(target_unitary.shape)}."
-        raise ValueError(msg)
-    target_dim = int(target_unitary.shape[0])
-    if target_dim == 0 or target_dim % 2 != 0:
-        msg = f"target_unitary dimension must be a positive even number, got {target_dim}."
-        raise ValueError(msg)
-    if not torch.is_complex(target_unitary):
-        msg = f"target_unitary must have a complex dtype, got {target_unitary.dtype}."
-        raise ValueError(msg)
-    if not bool(torch.isfinite(target_unitary).all()):
-        msg = "target_unitary must contain only finite values."
-        raise ValueError(msg)
-
-    chip_dim = len(input_transmissions)
-    if chip_dim == 0 or chip_dim % 2 != 0:
-        msg = f"input_transmissions length (chip_dim) must be a positive even number, got {chip_dim}."
-        raise ValueError(msg)
-    if target_dim >= chip_dim:
-        msg = f"target dimension {target_dim} must be smaller than chip dimension {chip_dim}."
-        raise ValueError(msg)
-
-    for name, transmissions in (
-        ("input_transmissions", input_transmissions),
-        ("output_transmissions", output_transmissions),
-    ):
-        if len(transmissions) != chip_dim:
-            msg = f"{name} must have length chip_dim={chip_dim}, got {len(transmissions)}."
-            raise ValueError(msg)
-        for value in transmissions:
-            if not math.isfinite(value) or not 0.0 <= value <= 1.0:
-                msg = f"{name} values must be finite and in [0, 1], got {value}."
-                raise ValueError(msg)
-
-    # 2 * total_mzis reduces to chip_dim * (chip_dim - 1) for an even-width chip.
-    expected_bs = chip_dim * (chip_dim - 1)
-    if len(beam_splitter_reflectivities) != expected_bs:
-        msg = (
-            f"beam_splitter_reflectivities must have length chip_dim*(chip_dim-1)={expected_bs} "
-            f"for chip_dim={chip_dim}, got {len(beam_splitter_reflectivities)}."
-        )
-        raise ValueError(msg)
-    for value in beam_splitter_reflectivities:
-        if not math.isfinite(value) or not 0.0 <= value <= 1.0:
-            msg = f"beam_splitter_reflectivities values must be finite and in [0, 1], got {value}."
-            raise ValueError(msg)
-
-    if config.routing_cross_weight is not None and not 0.0 < config.routing_cross_weight <= 1.0:
-        msg = f"routing_cross_weight must be in (0, 1], got {config.routing_cross_weight}."
-        raise ValueError(msg)
-    if not math.isfinite(config.routing_lateness_weight) or config.routing_lateness_weight < 0.0:
-        msg = f"routing_lateness_weight must be finite and nonnegative, got {config.routing_lateness_weight}."
-        raise ValueError(msg)
-    # chip_dim ** 3 bounds the summed lateness factors of all crosses of all photons.
-    if not math.isfinite(config.routing_lateness_weight * chip_dim**3):
-        msg = (
-            f"routing_lateness_weight={config.routing_lateness_weight} is too large: the routing cost "
-            f"overflows for chip_dim={chip_dim}."
-        )
-        raise ValueError(msg)
 
 
 def compile_subcircuit(
@@ -225,20 +137,21 @@ def compile_subcircuit(
     if config is None:
         config = OptimizationConfig()
 
-    _validate_compile_inputs(
-        beam_splitter_reflectivities,
-        input_transmissions,
-        output_transmissions,
-        target_unitary,
-        config,
-    )
+    if target_unitary.ndim != 2 or target_unitary.shape[0] != target_unitary.shape[1]:
+        msg = f"target_unitary must be a square 2D matrix, got shape {tuple(target_unitary.shape)}."
+        raise ValueError(msg)
+    if not torch.is_complex(target_unitary):
+        msg = f"target_unitary must have a complex dtype, got {target_unitary.dtype}."
+        raise ValueError(msg)
+    if not bool(torch.isfinite(target_unitary).all()):
+        msg = "target_unitary must contain only finite values."
+        raise ValueError(msg)
 
     chip_dim = len(input_transmissions)
     target_dim = int(target_unitary.shape[0])
 
     start = time.perf_counter()
     placement = routing.route_photons(
-        chip_dim,
         target_dim,
         input_transmissions,
         output_transmissions,

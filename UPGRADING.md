@@ -170,6 +170,10 @@ change photon counts at these outputs. The new field
 includes them. To reproduce the loss, apply `output_phases` to the output rows
 of the chip unitary.
 
+To route photons without optimizing the phases, pass the target dimension, input
+and output transmissions, and beam splitter reflectivities. The router infers
+the chip dimension and uses the same default weights as `compile_subcircuit`.
+
 If you use the routing functions directly, replace `graph.construct_graph` and
 `routing.get_best_route` with `routing.route_photons`.
 `routing.route_to_movement_mask` and `routing.infer_input_and_output_ports` take

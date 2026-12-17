@@ -191,7 +191,7 @@ class TestRoutePhotons:
         """With lossless bars the upper photon stays on its port and fixes the entry mode of the next photon."""
         input_transmission = [0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]
         output_transmission = [1.0, 1.0, 1.0, 1.0, 0.5, 0.5, 0.5, 0.5]
-        routing = route_photons(8, 4, input_transmission, output_transmission, _uniform_chip(8, PERFECT_BAR))
+        routing = route_photons(4, input_transmission, output_transmission, _uniform_chip(8, PERFECT_BAR))
         assert routing.zone_start == 0
         assert routing.routes == [[1, 1, 1, 1, 1], [3, 3, 3, 3, 3]]
 
@@ -202,9 +202,7 @@ class TestRoutePhotons:
         reflectivities = _grid_chip(chip_dim, ["bccb", "bbb", "bbcc", "cbb"])
         input_transmission = [0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0]
         output_transmission = [0.5] * 4 + [1.0] * 4
-        routing = route_photons(
-            chip_dim, target_dim, input_transmission, output_transmission, reflectivities, 1.0, lateness_weight=0.001
-        )
+        routing = route_photons(target_dim, input_transmission, output_transmission, reflectivities, 1.0)
         _assert_valid_routing(routing, chip_dim, target_dim)
         upper, lower = routing.routes
 
@@ -224,7 +222,7 @@ class TestRoutePhotons:
         """
         input_transmission = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
         output_transmission = [1.0, 1.0, 1.0, 1.0, 0.5, 0.5]
-        routing = route_photons(6, 4, input_transmission, output_transmission, _uniform_chip(6, PERFECT_BAR))
+        routing = route_photons(4, input_transmission, output_transmission, _uniform_chip(6, PERFECT_BAR))
         assert routing.zone_start == 0
         assert routing.routes == [[0, 1, 1], [5, 4, 3]]
 
@@ -246,9 +244,7 @@ class TestRoutePhotons:
             lower_routes = _all_routes(chip_dim, target_dim, 9, first_exit + 2)
             assert all(_route_mzis(route, chip_dim) & _route_mzis(upper, chip_dim) for route in lower_routes)
 
-        routing = route_photons(
-            chip_dim, target_dim, input_transmission, output_transmission, reflectivities, 1.0, lateness_weight=0.001
-        )
+        routing = route_photons(target_dim, input_transmission, output_transmission, reflectivities, 1.0)
         assert routing.zone_start == 5
         assert [route[0] for route in routing.routes] == [6, 9]
         _assert_valid_routing(routing, chip_dim, target_dim)
@@ -272,9 +268,7 @@ class TestRoutePhotons:
                 )
         input_transmission = [1.0 if mode in {0, 5, 6} else 0.0 for mode in range(chip_dim)]
         output_transmission = [1.0 if 2 <= mode < 8 else 0.0 for mode in range(chip_dim)]
-        routing = route_photons(
-            chip_dim, target_dim, input_transmission, output_transmission, reflectivities, 1.0, lateness_weight=0.001
-        )
+        routing = route_photons(target_dim, input_transmission, output_transmission, reflectivities, 1.0)
         assert routing.zone_start == 2
         assert [route[0] for route in routing.routes] == [0, 5, 6]
         _assert_valid_routing(routing, chip_dim, target_dim)
@@ -308,24 +302,20 @@ class TestRoutePhotons:
             return False
 
         assert any(disjoint_routes_exist(first_exit) for first_exit in (zone_start, zone_start + 1))
-        routing = route_photons(chip_dim, target_dim, input_transmission, output_transmission, reflectivities)
+        routing = route_photons(target_dim, input_transmission, output_transmission, reflectivities)
         assert routing.zone_start == zone_start
         assert [route[0] for route in routing.routes] == ports
         _assert_valid_routing(routing, chip_dim, target_dim)
 
     @staticmethod
     def test_lateness_weight_moves_crosses_toward_zone() -> None:
-        """On a lossless chip a positive lateness weight puts all crosses into the last routing layers."""
-        chip_dim, target_dim = 8, 2
-        input_transmission = [1.0] + [0.0] * 7
-        output_transmission = [0.5, 0.5, 0.5, 0.5, 1.0, 1.0, 0.5, 0.5]
-        routing = route_photons(
-            chip_dim, target_dim, input_transmission, output_transmission, _uniform_chip(8, IDEAL), lateness_weight=0.01
-        )
-        (route,) = routing.routes
-        cross_layers = [layer for layer in range(chip_dim - target_dim) if route[layer] != route[layer + 1]]
-        assert route[-1] == 4
-        assert cross_layers == [2, 3, 4, 5]
+        """The default favors later crosses even when the first two layers cross slightly better."""
+        inputs = [1.0] + [0.0] * 7
+        outputs = [0.5] * 4 + [1.0, 1.0, 0.5, 0.5]
+        reflectivities = [0.5] * 14 + [0.51] * 42
+        assert route_photons(2, inputs, outputs, reflectivities).routes == [[0, 0, 0, 1, 2, 3, 4]]
+        loss_only = route_photons(2, inputs, outputs, reflectivities, lateness_weight=0.0)
+        assert loss_only.routes[0][:3] == [0, 1, 2]
 
     @staticmethod
     def test_photons_that_only_route_alone_raise() -> None:
@@ -349,15 +339,13 @@ class TestRoutePhotons:
         for photon, port in enumerate([1, 3]):
             assert graph.route(port, [1 + 2 * photon], set())[0]
         with pytest.raises(ValueError, match="No MZI-disjoint routes with nonzero transmission"):
-            route_photons(chip_dim, target_dim, input_transmission, output_transmission, reflectivities, 1.0)
+            route_photons(target_dim, input_transmission, output_transmission, reflectivities, 1.0)
 
     @staticmethod
     def test_unroutable_photon_raises() -> None:
         """A photon that must cross to reach the zone fails on a chip without crosses."""
         with pytest.raises(ValueError, match="No MZI-disjoint routes with nonzero transmission"):
-            route_photons(
-                4, 2, [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.0], _uniform_chip(4, NO_CROSS), cross_weight=1.0
-            )
+            route_photons(2, [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.0], _uniform_chip(4, NO_CROSS), cross_weight=1.0)
 
 
 class TestRouteToMovementMask:

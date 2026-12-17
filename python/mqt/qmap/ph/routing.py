@@ -24,6 +24,8 @@ import torch
 from .graph import RoutingGraph, construct_routing_graph, determine_routing_fidelities
 from .mesh import mzi_top_mode, mzi_top_modes
 
+DEFAULT_LATENESS_WEIGHT = 0.001
+
 
 class MaskState(IntEnum):
     """State codes for every (mode, layer) cell of the movement mask.
@@ -284,13 +286,12 @@ def _route_jointly(
 
 
 def route_photons(
-    chip_dim: int,
     target_dim: int,
     input_transmission: list[float],
     output_transmission: list[float],
     beam_splitter_reflectivities: list[float],
     cross_weight: float | None = None,
-    lateness_weight: float = 0.0,
+    lateness_weight: float = DEFAULT_LATENESS_WEIGHT,
 ) -> PhotonRouting:
     """Route each photon to the computation zone without shared MZIs.
 
@@ -308,7 +309,6 @@ def route_photons(
     their losses in the search before trying the next window.
 
     Args:
-        chip_dim: Total number of spatial modes on the chip.
         target_dim: Width of the computation zone.
         input_transmission: Per-mode input transmission probabilities.
         output_transmission: Per-mode output transmission probabilities.
@@ -323,9 +323,44 @@ def route_photons(
         The routes and the upper mode of the computation zone.
 
     Raises:
-        ValueError: If no MZI-disjoint routes with nonzero transmission connect
-            the input ports to the computation zone.
+        ValueError: If the dimensions, calibration data or routing weights are invalid,
+            or no disjoint routes with nonzero transmission exist.
     """
+    chip_dim = len(input_transmission)
+    if chip_dim == 0 or chip_dim % 2:
+        msg = f"input_transmissions length (chip_dim) must be a positive even number, got {chip_dim}."
+        raise ValueError(msg)
+    if target_dim <= 0 or target_dim % 2:
+        msg = f"target dimension must be a positive even number, got {target_dim}."
+        raise ValueError(msg)
+    if target_dim >= chip_dim:
+        msg = f"target dimension {target_dim} must be smaller than chip dimension {chip_dim}."
+        raise ValueError(msg)
+
+    for name, values, count in (
+        ("input_transmissions", input_transmission, chip_dim),
+        ("output_transmissions", output_transmission, chip_dim),
+        ("beam_splitter_reflectivities", beam_splitter_reflectivities, chip_dim * (chip_dim - 1)),
+    ):
+        if len(values) != count:
+            msg = f"{name} must have length {count}, got {len(values)}."
+            raise ValueError(msg)
+        for value in values:
+            if not 0.0 <= value <= 1.0:
+                msg = f"{name} values must be finite and in [0, 1], got {value}."
+                raise ValueError(msg)
+
+    if cross_weight is not None and not 0.0 < cross_weight <= 1.0:
+        msg = f"routing_cross_weight must be in (0, 1], got {cross_weight}."
+        raise ValueError(msg)
+    if not math.isfinite(lateness_weight) or lateness_weight < 0.0:
+        msg = f"routing_lateness_weight must be finite and nonnegative, got {lateness_weight}."
+        raise ValueError(msg)
+    # The sum of all lateness factors is at most chip_dim ** 3.
+    if not math.isfinite(lateness_weight * chip_dim**3):
+        msg = f"routing_lateness_weight={lateness_weight} is too large for chip_dim={chip_dim}."
+        raise ValueError(msg)
+
     bar, cross = determine_routing_fidelities(beam_splitter_reflectivities, chip_dim)
     if cross_weight is None:
         # Without crosses, the route itself restricts the choice to ports inside the window.
