@@ -267,6 +267,16 @@ _Design, Automation and Test in Europe_, 2024.
 Y. Stade, W.-H. Lin, J. Cong, and R. Wille. Routing-Aware Placement for Zoned
 Neutral Atom-based Quantum Computing. In _Int'l Conference on CAD_, 2025.
 
+[[14]](https://www.cda.cit.tum.de/files/eda/2026_qce_handling_imperfections_in_subcircuit_compilation_for_linear_optical_quantum_computing.pdf)
+T. Forster, Y. Stade, A. Fyrillas, J. Senellart, L. Burgholzer, and R. Wille.
+Handling Imperfections in Subcircuit Compilation for Linear Optical Quantum
+Computing. In _Int'l Conf. on Quantum Computing and Engineering_, 2026.
+
+[[15]](https://www.cda.cit.tum.de/files/eda/2027_date_individual_photon_routing_boosting_coincidence_rates_in_linear_optical_quantum_computing.pdf)
+T. Forster, Y. Stade, A. Fyrillas, J. Senellart, and R. Wille. Individual Photon
+Routing: Boosting Coincidence Rates in Linear Optical Quantum Computing. In
+_Design, Automation and Test in Europe_, 2027.
+
 ---
 
 ## Acknowledgements
