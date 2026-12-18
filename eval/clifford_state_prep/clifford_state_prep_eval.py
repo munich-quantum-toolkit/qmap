@@ -122,7 +122,7 @@ def _backfill_timeout_columns() -> None:
             "qmap_circ_iter_timeout_tried",
             "qmap_circ_maxsat_timeout_tried",
         ]:
-            conn.exec_driver_sql(f"UPDATE synthesis_results SET {name}=0 WHERE {name} IS NULL")  # ruff:ignore[hardcoded-sql-expression]
+            conn.exec_driver_sql(f"UPDATE synthesis_results SET {name}=0 WHERE {name} IS NULL")  # ruff:ignore[suspicious-sql-string-construction]
         # For completed methods, set to 7200 if less
         pairs = [
             ("ag_runtime", "ag_timeout_tried"),
@@ -134,7 +134,7 @@ def _backfill_timeout_columns() -> None:
         ]
         for runtime_col, timeout_col in pairs:
             conn.exec_driver_sql(
-                f"UPDATE synthesis_results SET {timeout_col}=7200 "  # ruff:ignore[hardcoded-sql-expression]
+                f"UPDATE synthesis_results SET {timeout_col}=7200 "  # ruff:ignore[suspicious-sql-string-construction]
                 f"WHERE {runtime_col} IS NOT NULL AND ({timeout_col} IS NULL OR {timeout_col} < 7200)"
             )
 
@@ -287,7 +287,7 @@ def _child_worker(circuit_path: str, method: str, q: mp.Queue) -> None:
     try:
         runtime, gate_count = _compute_synthesis_for_method(Path(circuit_path), method)
         q.put(("ok", runtime, gate_count))
-    except Exception as e:  # ruff:ignore[blind-except]
+    except Exception as e:  # ruff:ignore[catch-exception-or-base-exception]
         q.put(("err", repr(e)))
 
 
@@ -311,7 +311,7 @@ def _run_with_timeout_in_subprocess(
         return False, None, None, "timeout"
     try:
         status, a, b = q.get_nowait()
-    except Exception as e:  # ruff:ignore[blind-except]
+    except Exception as e:  # ruff:ignore[catch-exception-or-base-exception]
         return False, None, None, f"noresult:{e!r}"
     if status == "ok":
         return True, float(a), int(b), None
@@ -387,7 +387,7 @@ def _evaluate_single_circuit(circuit_file: Path, method: str, session: Session, 
         # Do not write results on timeout/failure; only persist timeout_tried
         try:
             session.commit()
-        except Exception:  # ruff:ignore[blind-except]
+        except Exception:  # ruff:ignore[catch-exception-or-base-exception]
             session.rollback()
         if err == "timeout":
             logger.info(f"Timeout after {timeout_sec:.3f}s for {method} on circuit {circuit_file.name}")
@@ -587,14 +587,14 @@ def prune_excess_benchmarks() -> None:
                 parts = cf.stem.split("_")
                 q = int(parts[1])
                 g = int(parts[2])
-            except Exception:  # ruff:ignore[blind-except, try-except-continue]
+            except Exception:  # ruff:ignore[catch-exception-or-base-exception, try-except-continue]
                 # Ignore files with invalid names
                 continue
             if g not in _allowed_num_gates(q):
                 try:
                     cf.unlink()
                     removed_files += 1
-                except Exception:  # ruff:ignore[blind-except]
+                except Exception:  # ruff:ignore[catch-exception-or-base-exception]
                     logger.warning(f"Failed to remove file {cf}")
         if removed_files:
             logger.info(f"Removed {removed_files} circuit files outside refined gate set")
