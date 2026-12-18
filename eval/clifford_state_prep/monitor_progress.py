@@ -201,7 +201,7 @@ def main() -> int:
             with Session(engine) as session:
                 try:
                     table = build_progress_table(session)
-                except Exception as e:  # ruff:ignore[blind-except]
+                except Exception as e:  # ruff:ignore[catch-exception-or-base-exception]
                     table = f"Error while reading progress: {e!r}"
 
             timestamp = dt.datetime.now(dt.UTC).strftime("%Y-%m-%d %H:%M:%S")
