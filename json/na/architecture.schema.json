@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Neutral-atom architecture",
-  "description": "Version 1 for MQT NAViz and MQT QMAP. Zoned compilation requires storage, array pairs, named CZ zones, integer micrometers and time in microseconds. The readers check geometry and IDs.",
+  "description": "MQT QMAP and MQT NAViz share this architecture file. Zoned compilation requires storage arrays, paired arrays, named CZ zones, coordinates in whole micrometers, and time in microseconds. The readers check geometry and IDs.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "name", "movement", "time", "distance"],

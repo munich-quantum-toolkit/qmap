@@ -175,11 +175,10 @@ Omit `initial_placement` to use this filling order. If automatic placement needs
 more sites than storage provides, compilation raises `ValueError` with both
 counts.
 
-All traps must have distinct coordinates. The two arrays in each entanglement
-zone must have the same number of rows and columns. Traps at matching indices
-form a pair. When the architecture supports CZ, each pair must lie in a common
-Rydberg range. Keep storage traps outside all Rydberg ranges, including their
-boundaries.
+Each trap must have a distinct position. In each entry of `array_pairs`, the
+arrays must have the same number of rows and columns. Traps at matching row and
+column indices form a CZ pair. Keep storage traps outside all CZ zones,
+including their boundaries.
 
 Create either compiler with the architecture.
 
@@ -191,10 +190,11 @@ compiler = RoutingAwareCompiler(arch)
 # compiler = RoutingAgnosticCompiler(arch)
 ```
 
-The compiler returns a `.naviz` program. Open the same architecture file in MQT
-NAViz. If you loaded the architecture from a string, first save it with
-{py:meth}`~mqt.qmap.na.zoned.ZonedNeutralAtomArchitecture.to_file`. See the
-[MQT NAViz playback instructions](https://mqt.readthedocs.io/projects/naviz/stable/usage.html).
+The compiler returns a `.naviz` program. To
+[play the program in MQT NAViz](https://mqt.readthedocs.io/projects/naviz/stable/usage.html),
+open it together with the architecture file you used for compilation. If you
+loaded the architecture from a string, first save it with
+{py:meth}`~mqt.qmap.na.zoned.ZonedNeutralAtomArchitecture.to_file`.
 
 ```{code-cell} ipython3
 from mqt.core import load
@@ -240,7 +240,7 @@ code = compiler.compile(circ)
 print(code)
 ```
 
-## Compile from a machine file
+## Compile from an architecture file
 
 The four-atom example starts in storage and uses one pair of entanglement traps.
 Move the storage array by changing its `origin` and rerun the example to see the
@@ -251,28 +251,29 @@ from pathlib import Path
 from mqt.core.ir import QuantumComputation
 
 path = Path("../test/na/zoned/architectures/four_atoms.json")
-machine = ZonedNeutralAtomArchitecture.from_file(str(path))
+architecture = ZonedNeutralAtomArchitecture.from_file(str(path))
 circuit = QuantumComputation(4)
 for partner in (1, 2, 3):
     circuit.cz(0, partner)
-program = RoutingAgnosticCompiler(machine).compile(circuit)
+program = RoutingAgnosticCompiler(architecture).compile(circuit)
 _ = Path("four_atoms.naviz").write_text(program, encoding="utf-8")
 ```
 
-MQT QMAP reads rectangular storage arrays and pairs of equally sized arrays in
-declaration order. Array origins and spacings use nonnegative integer
-micrometers, with positive spacing on both axes. CZ instructions use the names
-of zones with `"role": "cz"`. Both traps of each CZ pair must share a zone and
-lie within the interaction radius. MQT NAViz derives the `global` rotation zone
-from the array bounds.
+MQT NAViz can display individual traps, but the zoned compilers require arrays.
+To use the same file in both tools, describe the storage arrays in `storage` and
+the entanglement arrays in `array_pairs`.
 
-Arrays and AODs require IDs that are unique within each group. Array pair IDs
-are optional and must be unique when supplied. Each pair in `array_pairs`
-contains two arrays. A CZ zone can cover several pairs.
+MQT QMAP reads the arrays in declaration order. Give array origins and spacings
+in whole micrometers. Coordinates must be nonnegative and spacings must be
+positive. Arrays and AODs require IDs that are unique within each group.
+Array-pair IDs are optional and must be unique when supplied.
 
-The `movement`, `time`, and `distance` fields specify playback speed, operation
-times and interaction radius. Use micrometers and microseconds. MQT QMAP also
-checks the interaction radius when CZ is enabled. The optional
+CZ instructions use the names of zones with `"role": "cz"`. A zone can cover
+several array pairs. When the architecture supports CZ, both traps of each CZ
+pair must lie in the same zone and within the interaction radius of each other.
+MQT NAViz derives the `global` rotation zone from the array bounds.
+
+The `movement`, `time`, and `distance` fields set the playback speed, operation
+times, and interaction radius. Use micrometers and microseconds. The optional
 `operation_duration`, `operation_fidelity`, and `qubit_spec` fields describe
-hardware calibration independently of playback. MQT NAViz can also display
-individual traps. The zoned compilers require arrays.
+hardware calibration independently of playback.
