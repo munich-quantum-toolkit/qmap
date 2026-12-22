@@ -42,7 +42,8 @@ TYPED_TEST_SUITE(InitialPlacementTest, Compilers);
 TYPED_TEST(InitialPlacementTest, FillsBothStorageArrays) {
   for (const bool reverseRows : {false, true}) {
     SCOPED_TRACE(::testing::Message() << "reverseRows = " << reverseRows);
-    auto spec = nlohmann::json::parse(std::ifstream(TEST_TWO_STORAGE_ARRAYS));
+    auto spec = nlohmann::json::parse(
+        std::ifstream(TEST_TWO_STORAGE_ARRAYS_ARCHITECTURE));
     // Offset the second storage grid and leave room for two parallel CZ gates.
     spec["storage"][1]["origin"][0] = 12;
     for (auto& slm : spec["array_pairs"][0]["arrays"]) {
@@ -91,7 +92,8 @@ TYPED_TEST(InitialPlacementTest, FillsBothStorageArrays) {
 }
 
 TYPED_TEST(InitialPlacementTest, ReturnsAtomsWhenNearestArrayIsFull) {
-  const auto arch = Architecture::fromFile(TEST_TWO_STORAGE_ARRAYS);
+  const auto arch =
+      Architecture::fromFile(TEST_TWO_STORAGE_ARRAYS_ARCHITECTURE);
   // Only the second array has vacancies after the first CZ. The next CZ
   // pairs an atom on that array with one on the first array.
   qc::QuantumComputation circuit(12);
@@ -128,7 +130,8 @@ TYPED_TEST(InitialPlacementTest, ReturnsAtomsWhenNearestArrayIsFull) {
 }
 
 TYPED_TEST(InitialPlacementTest, ChangesPartnerWithThreeStorageTraps) {
-  auto spec = nlohmann::json::parse(std::ifstream(TEST_TWO_STORAGE_ARRAYS));
+  auto spec = nlohmann::json::parse(
+      std::ifstream(TEST_TWO_STORAGE_ARRAYS_ARCHITECTURE));
   auto& storage = spec["storage"];
   storage.erase(1);
   storage[0].update({{"rows", 1}, {"columns", 3}});
@@ -198,7 +201,8 @@ TYPED_TEST(InitialPlacementTest, ChangesPartnerWithThreeStorageTraps) {
 
 TYPED_TEST(InitialPlacementTest, ParallelGatesAcrossZones) {
   // Both gates prefer the left pair. The other pair is 255 columns away.
-  auto spec = nlohmann::json::parse(std::ifstream(TEST_TWO_STORAGE_ARRAYS));
+  auto spec = nlohmann::json::parse(
+      std::ifstream(TEST_TWO_STORAGE_ARRAYS_ARCHITECTURE));
   auto& storage = spec["storage"];
   storage.erase(1);
   storage[0]["columns"] = 257;
@@ -253,7 +257,8 @@ TYPED_TEST(InitialPlacementTest, ParallelGatesAcrossZones) {
 }
 
 TEST(InitialStoragePlacementTest, InvalidFillings) {
-  auto spec = nlohmann::json::parse(std::ifstream(TEST_TWO_STORAGE_ARRAYS));
+  auto spec = nlohmann::json::parse(
+      std::ifstream(TEST_TWO_STORAGE_ARRAYS_ARCHITECTURE));
   auto& secondArray = spec["storage"][1];
   secondArray["id"] = 17;
   const auto arch = Architecture::fromJSON(spec);
@@ -284,7 +289,7 @@ TEST(InitialStoragePlacementTest, InvalidFillings) {
 }
 
 TEST(InitialStoragePlacementTest, OnlyReferencedIDsMustBeUnique) {
-  auto arch = Architecture::fromFile(TEST_TWO_STORAGE_ARRAYS);
+  auto arch = Architecture::fromFile(TEST_TWO_STORAGE_ARRAYS_ARCHITECTURE);
   RoutingAwareCompiler compiler(arch);
   arch.entanglementZones.front()->front().id = 1;
   arch.storageZones.front()->id = 41;

@@ -229,22 +229,30 @@ private:
 
 public:
   /**
-   * @brief Load a zoned architecture from a JSON machine file.
-   * @throws std::invalid_argument If the file cannot be read or imported.
+   * @brief Load a zoned architecture from a JSON file.
+   * @param filename Path to the JSON architecture file.
+   * @return The zoned architecture with its declared array order and native
+   * gates.
+   * @throws std::invalid_argument If the file cannot be read or the
+   * architecture is invalid or unsupported.
    */
   [[nodiscard]] static auto fromFile(const std::string& filename)
       -> Architecture;
   /**
    * @brief Load a zoned architecture from a JSON string.
-   * @throws std::invalid_argument If the machine is invalid or unsupported.
+   * @param json The architecture as a JSON string.
+   * @return The zoned architecture with its declared array order and native
+   * gates.
+   * @throws std::invalid_argument If the architecture is invalid or
+   * unsupported.
    */
-  [[nodiscard]] static auto fromString(std::string_view machine)
-      -> Architecture;
+  [[nodiscard]] static auto fromString(std::string_view json) -> Architecture;
   /**
    * @brief Load a zoned architecture from a JSON object.
    * @details Uses storage arrays in declaration order. Matching row and column
    * indices identify partners. CZ instructions use the declared zone names.
-   * @throws std::invalid_argument If the machine is invalid or unsupported.
+   * @throws std::invalid_argument If the architecture is invalid or
+   * unsupported.
    */
   [[nodiscard]] static auto fromJSON(const nlohmann::json& json)
       -> Architecture;
@@ -274,14 +282,24 @@ public:
    * @throws std::runtime_error If the architecture has no arrays.
    */
   [[nodiscard]] auto getGlobalZone() const -> GlobalZone;
-  /// Return the JSON machine description with all declared hardware properties.
+  /// Return the architecture as a JSON object.
   [[nodiscard]] auto toJSON() const -> nlohmann::json;
-  /// Return the JSON machine description for use with MQT NAViz.
+  /**
+   * @brief Return the architecture as a JSON string.
+   * @return The JSON string preserves the declared array order and native
+   * gates.
+   * @throws std::runtime_error If storage or paired arrays are missing.
+   * @throws std::invalid_argument If IDs are ambiguous, a CZ pair exceeds the
+   * interaction radius, or MQT NAViz cannot represent a name or value.
+   */
   [[nodiscard]] auto toString() const -> std::string;
   /**
-   * @brief Write the architecture to a JSON machine file.
-   * @details Validate the machine before opening the output file.
-   * @throws std::runtime_error If the file cannot be written.
+   * @brief Write the architecture to a JSON file.
+   * @param filename Path to the JSON architecture file.
+   * @throws std::runtime_error If arrays are missing or the file cannot be
+   * written.
+   * @throws std::invalid_argument If IDs are ambiguous, a CZ pair exceeds the
+   * interaction radius, or MQT NAViz cannot represent a name or value.
    */
   auto toFile(const std::string& filename) const -> void;
   /// Return the total number of traps in the storage arrays.
@@ -361,8 +379,8 @@ private:
   /// Link two arrays at corresponding row and column indices.
   void addPair(SLM left, SLM right, std::optional<std::size_t> id);
   /// Check the geometry and identifiers required for compilation and playback.
-  void validateMachine() const;
-  /// Check trap coordinates, paired array dimensions, CZ coverage and
+  void validate() const;
+  /// Check trap coordinates, paired array dimensions, CZ coverage, and
   /// interaction radius.
   void validateGeometry() const;
   /// Compute the nearest storage site for each entanglement trap.

@@ -28,7 +28,7 @@ protected:
       .method = IndependentSetRouter::Config::Method::STRICT};
   IndependentSetRouter router;
   IndependentSetRouterRouteTest()
-      : architecture(Architecture::fromFile(TEST_GRID_MACHINE)),
+      : architecture(Architecture::fromFile(TEST_GRID_ARCHITECTURE)),
         router(architecture, config) {}
 };
 TEST_F(IndependentSetRouterRouteTest, Empty) {

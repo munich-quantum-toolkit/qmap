@@ -33,7 +33,7 @@ def compiler() -> RoutingAwareCompiler:
     return RoutingAwareCompiler(architecture, window_min_width=4, window_ratio=1.5, deepening_factor=0.6)
 
 
-def test_machine_bindings(tmp_path: Path) -> None:
+def test_architecture_bindings(tmp_path: Path) -> None:
     """Pass both factory results to the compiler and read its Python return values."""
     source = ZonedNeutralAtomArchitecture.from_file(str(architectures / "native_gates.json"))
     path = tmp_path / "example.json"
@@ -41,13 +41,13 @@ def test_machine_bindings(tmp_path: Path) -> None:
     circuit = load(QuantumCircuit(1))
     for arch in (
         ZonedNeutralAtomArchitecture.from_file(filename=str(path)),
-        ZonedNeutralAtomArchitecture.from_string(machine=source.to_string()),
+        ZonedNeutralAtomArchitecture.from_string(json=source.to_string()),
     ):
         compiler = RoutingAgnosticCompiler(arch)
         assert isinstance(compiler.compile(circuit), str)
         assert "totalTime" in compiler.stats()
 
-    with pytest.raises(ValueError, match="Cannot open machine file"):
+    with pytest.raises(ValueError, match="Cannot open architecture file"):
         ZonedNeutralAtomArchitecture.from_file(str(tmp_path / "missing.json"))
 
 

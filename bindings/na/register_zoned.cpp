@@ -127,35 +127,35 @@ void registerZoned(const nb::module_& m) {
 
   architecture.def_static("from_file", &na::zoned::Architecture::fromFile,
                           "filename"_a,
-                          R"pb(Create an architecture from a `.json` file.
+                          R"pb(Load a zoned architecture from a JSON file.
 
 Args:
-    filename: Path to the JSON machine file.
+    filename: Path to the JSON architecture file.
 
 Returns:
     The zoned architecture with its declared array order and native gates.
 
 Raises:
-    ValueError: If the file cannot be read or the machine cannot be represented.)pb");
+    ValueError: If the file cannot be read or the architecture is invalid or unsupported.)pb");
 
-  architecture.def_static(
-      "from_string", &na::zoned::Architecture::fromString, "machine"_a,
-      R"pb(Create an architecture from a JSON machine description.
+  architecture.def_static("from_string", &na::zoned::Architecture::fromString,
+                          "json"_a,
+                          R"pb(Load a zoned architecture from a JSON string.
 
 Args:
-    machine: Contents of the JSON machine file.
+    json: The architecture as a JSON string.
 
 Returns:
     The zoned architecture with its declared array order and native gates.
 
 Raises:
-    ValueError: If the machine cannot be represented.)pb");
+    ValueError: If the architecture is invalid or unsupported.)pb");
 
   architecture.def("to_file", &na::zoned::Architecture::toFile, "filename"_a,
-                   R"pb(Write the architecture to a `.json` file.
+                   R"pb(Write the architecture to a JSON file.
 
 Args:
-    filename: Path to the JSON machine file.
+    filename: Path to the JSON architecture file.
 
 Raises:
     RuntimeError: If arrays are missing or the file cannot be written.
@@ -163,10 +163,10 @@ Raises:
         or MQT NAViz cannot represent a name or value.)pb");
 
   architecture.def("to_string", &na::zoned::Architecture::toString,
-                   R"pb(Return the architecture as a JSON machine description.
+                   R"pb(Return the architecture as a JSON string.
 
 Returns:
-    The machine description with its declared array order and native gates.
+    The JSON string preserves the declared array order and native gates.
 
 Raises:
     RuntimeError: If storage or paired arrays are missing.

@@ -48,11 +48,11 @@ using Json = nlohmann::json;
 void checkFields(const Json& object,
                  std::initializer_list<std::string_view> allowed) {
   if (!object.is_object()) {
-    throw std::invalid_argument("Expected a machine object.");
+    throw std::invalid_argument("Expected an architecture object.");
   }
   for (const auto& [key, value] : object.items()) {
     if (std::ranges::find(allowed, key) == allowed.end()) {
-      throw std::invalid_argument("Unsupported machine property: " + key);
+      throw std::invalid_argument("Unsupported architecture property: " + key);
     }
   }
 }
@@ -70,7 +70,7 @@ auto unsignedInteger(const Json& object, const char* key, bool positive = false)
 
 auto finiteNumber(double value) -> double {
   if (!std::isfinite(value)) {
-    throw std::invalid_argument("Machine values must be finite.");
+    throw std::invalid_argument("Architecture values must be finite.");
   }
   return value;
 }
@@ -283,17 +283,17 @@ void Architecture::addPair(SLM left, SLM right,
 auto Architecture::fromFile(const std::string& filename) -> Architecture {
   std::ifstream input(filename);
   if (!input) {
-    throw std::invalid_argument("Cannot open machine file: " + filename);
+    throw std::invalid_argument("Cannot open architecture file: " + filename);
   }
   std::ostringstream contents;
   contents << input.rdbuf();
   if (input.bad() || contents.bad()) {
-    throw std::invalid_argument("Cannot read machine file: " + filename);
+    throw std::invalid_argument("Cannot read architecture file: " + filename);
   }
   return fromString(contents.str());
 }
 
-auto Architecture::fromString(std::string_view machine) -> Architecture try {
+auto Architecture::fromString(std::string_view json) -> Architecture try {
   // A repeated key can silently replace a gate restriction or an array.
   std::vector<std::set<std::string>> fields;
   const auto checkKeys = [&](int, Json::parse_event_t event,
@@ -304,14 +304,15 @@ auto Architecture::fromString(std::string_view machine) -> Architecture try {
       fields.pop_back();
     } else if (event == Json::parse_event_t::key &&
                !fields.back().insert(value.get<std::string>()).second) {
-      throw std::invalid_argument("Duplicate machine property: " +
+      throw std::invalid_argument("Duplicate architecture property: " +
                                   value.get<std::string>());
     }
     return true;
   };
-  return fromJSON(Json::parse(machine, checkKeys));
+  return fromJSON(Json::parse(json, checkKeys));
 } catch (const Json::exception& e) {
-  throw std::invalid_argument("Invalid machine JSON: " + std::string(e.what()));
+  throw std::invalid_argument("Invalid architecture JSON: " +
+                              std::string(e.what()));
 }
 
 auto Architecture::fromJSON(const Json& json) -> Architecture try {
@@ -321,7 +322,7 @@ auto Architecture::fromJSON(const Json& json) -> Architecture try {
                "qubit_spec", "movement", "time", "distance"});
   if (unsignedInteger(json, "version") != 1) {
     throw std::invalid_argument(
-        "Unsupported machine version. Expected version 1.");
+        "Unsupported architecture version. Expected 1.");
   }
   Architecture arch;
   arch.readSettings(json);
@@ -369,15 +370,15 @@ auto Architecture::fromJSON(const Json& json) -> Architecture try {
       arch.aods.emplace_back(std::make_unique<AOD>(AOD::fromJSON(aod)));
     }
   }
-  arch.validateMachine();
+  arch.validate();
   arch.preprocessing();
   return arch;
 } catch (const Json::exception& e) {
-  throw std::invalid_argument("Invalid machine field: " +
+  throw std::invalid_argument("Invalid architecture field: " +
                               std::string(e.what()));
 }
 
-void Architecture::validateMachine() const {
+void Architecture::validate() const {
   if (rydbergZones.empty()) {
     throw std::invalid_argument("Zoned compilation requires a CZ zone.");
   }
@@ -427,21 +428,21 @@ void Architecture::validateMachine() const {
 }
 
 auto Architecture::toFile(const std::string& filename) const -> void {
-  const auto machine = toString();
+  const auto json = toString();
   std::ofstream file(filename);
-  file << machine;
+  file << json;
   file.close();
   if (!file) {
-    throw std::runtime_error("Cannot write machine file: " + filename);
+    throw std::runtime_error("Cannot write architecture file: " + filename);
   }
 }
 
 auto Architecture::toJSON() const -> Json {
   if (storageZones.empty() || entanglementZones.empty()) {
     throw std::runtime_error(
-        "Cannot export a machine without storage and paired arrays.");
+        "Cannot export an architecture without storage and paired arrays.");
   }
-  validateMachine();
+  validate();
   Json result = {
       {"version", 1},
       {"name", name},

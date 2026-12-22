@@ -124,7 +124,7 @@ TEST(ArchitectureTest, NearestSitesAcrossArrays) {
   EXPECT_EQ(arch.nearestEntanglementSite(a, 0, 1, b, 0, 0),
             arch.nearestEntanglementSite(b, 0, 0, a, 0, 1));
 }
-TEST_F(TwoZoneArchitectureTest, FailedExportPreservesMachineFile) {
+TEST_F(TwoZoneArchitectureTest, FailedExportPreservesArchitectureFile) {
   const auto path = arch.name + ".json";
   const auto original = arch.toString();
   ASSERT_NO_THROW(arch.toFile(path));
@@ -150,9 +150,10 @@ TEST_F(TwoZoneArchitectureTest, FailedExportPreservesMachineFile) {
   EXPECT_EQ(contents.str(), original);
   std::filesystem::remove(path);
 }
-TEST_F(TwoZoneArchitectureTest, MachineFileErrors) {
+TEST_F(TwoZoneArchitectureTest, ArchitectureFileErrors) {
   const auto path =
-      (std::filesystem::path(TEST_FOUR_ATOMS_MACHINE) / "missing").string();
+      (std::filesystem::path(TEST_FOUR_ATOMS_ARCHITECTURE) / "missing")
+          .string();
   EXPECT_THAT([&] { return Architecture::fromFile(path); },
               ::testing::ThrowsMessage<std::invalid_argument>(
                   ::testing::HasSubstr(path)));
@@ -187,11 +188,10 @@ TEST_F(TwoZoneArchitectureTest, ImportCompilerSettings) {
 }
 
 TEST(ArchitectureTest, ImportOrderedArraysAndZoneIds) {
-  auto original = Architecture::fromFile(TEST_TWO_STORAGE_ARRAYS);
+  auto original = Architecture::fromFile(TEST_TWO_STORAGE_ARRAYS_ARCHITECTURE);
   original.playback.maxSpeed = 17.5;
   std::swap(original.storageZones[0], original.storageZones[1]);
-  const auto machine = original.toString();
-  const auto imported = Architecture::fromString(machine);
+  const auto imported = Architecture::fromString(original.toString());
   EXPECT_EQ(imported.playback.maxSpeed, 17.5);
   ASSERT_EQ(imported.storageZones.size(), 2);
   EXPECT_EQ(imported.storageZones[0]->id, original.storageZones[0]->id);
@@ -204,8 +204,8 @@ TEST(ArchitectureTest, ImportOrderedArraysAndZoneIds) {
   EXPECT_FALSE(imported.qubitT1);
 }
 
-TEST(ArchitectureTest, RejectInvalidMachine) {
-  const auto machine = nlohmann::json::parse(architectureJson);
+TEST(ArchitectureTest, RejectInvalidArchitecture) {
+  const auto original = nlohmann::json::parse(architectureJson);
   for (const auto& patch : R"([
     {"version":null}, {"version":2}, {"name":false}, {"name":null},
     {"storage":null}, {"array_pairs":[]}, {"array_pairs":[{"arrays":[]}]},
@@ -216,30 +216,30 @@ TEST(ArchitectureTest, RejectInvalidMachine) {
     {"qubit_spec":0}, {"qubit_spec":{"T":"bad"}}, {"qubit_spec":{"T":null}}
   ])"_json) {
     SCOPED_TRACE(patch.dump());
-    auto spec = machine;
+    auto spec = original;
     spec.merge_patch(patch);
     EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
   }
   for (const auto* id : {"atom0", "global", "bad name", ""}) {
-    auto spec = machine;
+    auto spec = original;
     spec["zones"][0]["id"] = id;
     EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
   }
-  auto spec = machine;
+  auto spec = original;
   spec["zones"][0]["role"] = "storage";
   EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
-  spec = machine;
-  spec["zones"].push_back(machine["zones"][0]);
+  spec = original;
+  spec["zones"].push_back(original["zones"][0]);
   EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
-  spec = machine;
+  spec = original;
   spec["storage"][0]["id"] = 1;
   EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
   EXPECT_THROW((void)Architecture::fromString("{"), std::invalid_argument);
-  auto duplicate = machine.dump();
+  auto duplicate = original.dump();
   duplicate.insert(1, R"("native_gates":{"cz":false,"cz":true},)");
   EXPECT_THAT([&] { return Architecture::fromString(duplicate); },
               ::testing::ThrowsMessage<std::invalid_argument>(
-                  ::testing::HasSubstr("Duplicate machine property: cz")));
+                  ::testing::HasSubstr("Duplicate architecture property: cz")));
 }
 
 TEST(ArchitectureTest, InteractionRadius) {
@@ -379,10 +379,10 @@ TEST(ArchitectureTest, InvalidSLMId) {
                std::invalid_argument);
 }
 TEST(ArchitectureTest, InvalidArrayProperties) {
-  const auto machine = nlohmann::json::parse(architectureJson);
+  const auto original = nlohmann::json::parse(architectureJson);
   for (const auto* group : {"storage", "aods"}) {
     for (const auto* key : {"id", "spacing", "rows", "columns"}) {
-      auto spec = machine;
+      auto spec = original;
       spec[group][0].erase(key);
       EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
       for (const auto& value : R"(["bad",-1,1.5])"_json) {
@@ -391,7 +391,7 @@ TEST(ArchitectureTest, InvalidArrayProperties) {
       }
     }
   }
-  auto slm = machine["storage"][0];
+  auto slm = original["storage"][0];
   slm.erase("origin");
   EXPECT_THROW((void)SLM::fromJSON(slm), std::invalid_argument);
   for (const auto& origin : R"([0,[-1,0],[1.5,0]])"_json) {

@@ -26,7 +26,7 @@ protected:
   nlohmann::json config;
   VertexMatchingReuseAnalyzer analyzer;
   VertexMatchingReuseAnalyzerAnalyzeTest()
-      : architecture(Architecture::fromFile(TEST_GRID_MACHINE)),
+      : architecture(Architecture::fromFile(TEST_GRID_ARCHITECTURE)),
         analyzer{architecture, config} {}
 };
 TEST_F(VertexMatchingReuseAnalyzerAnalyzeTest, NoGates) {

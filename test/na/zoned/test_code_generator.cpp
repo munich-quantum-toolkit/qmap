@@ -48,7 +48,7 @@ protected:
   nlohmann::json config;
   CodeGenerator codeGenerator;
   CodeGeneratorGenerateTest()
-      : architecture(Architecture::fromFile(TEST_GRID_MACHINE)),
+      : architecture(Architecture::fromFile(TEST_GRID_ARCHITECTURE)),
         config(nlohmann::json::parse(configJson)),
         codeGenerator(architecture, config) {}
 };
@@ -623,7 +623,7 @@ TEST(CodeGeneratorTest, TransfersAcrossIrregularEntanglementGrids) {
        {std::tuple{71, 10, 12, 1U}, {70, 11, 12, 1U}, {70, 10, 3, 2U}}) {
     SCOPED_TRACE(::testing::PrintToString(geometry));
     const auto [rightY, rightRowPitch, columnPitch, rightRow] = geometry;
-    auto spec = nlohmann::json::parse(std::ifstream(TEST_GRID_MACHINE));
+    auto spec = nlohmann::json::parse(std::ifstream(TEST_GRID_ARCHITECTURE));
     auto& slms = spec["array_pairs"][0]["arrays"];
     slms[0]["spacing"][0] = columnPitch;
     slms[1]["spacing"] = {columnPitch, rightRowPitch};

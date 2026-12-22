@@ -31,7 +31,7 @@ protected:
   ASAPScheduler::Config config{.maxFillingFactor = .8};
   ASAPScheduler scheduler;
   ASAPSchedulerScheduleTest()
-      : architecture(Architecture::fromFile(TEST_GRID_MACHINE)),
+      : architecture(Architecture::fromFile(TEST_GRID_ARCHITECTURE)),
         scheduler(architecture, config) {}
 };
 TEST_F(ASAPSchedulerScheduleTest, NoGate) {
@@ -218,7 +218,7 @@ TEST_F(ASAPSchedulerScheduleTest, FullEntanglementZone) {
   EXPECT_THAT(twoQubitGateLayers, ::testing::SizeIs(2));
 }
 TEST(ASAPSchedulerConfigTest, InvalidMaxFillingFactor) {
-  const auto architecture = Architecture::fromFile(TEST_GRID_MACHINE);
+  const auto architecture = Architecture::fromFile(TEST_GRID_ARCHITECTURE);
   constexpr ASAPScheduler::Config config1{.maxFillingFactor = -0.1};
   EXPECT_THROW(ASAPScheduler scheduler(architecture, config1),
                std::invalid_argument);

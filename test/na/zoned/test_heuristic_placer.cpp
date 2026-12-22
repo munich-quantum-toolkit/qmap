@@ -38,7 +38,7 @@ protected:
   HeuristicPlacer::Config config;
   HeuristicPlacer placer;
   AStarPlacerPlaceTest()
-      : architecture(Architecture::fromFile(TEST_GRID_MACHINE)),
+      : architecture(Architecture::fromFile(TEST_GRID_ARCHITECTURE)),
         config(nlohmann::json::parse(configJson)
                    .template get<HeuristicPlacer::Config>()),
         placer(architecture, config) {}
@@ -191,7 +191,7 @@ TEST_F(AStarPlacerPlaceTest, TwoTwoQubitLayerReuse) {
   EXPECT_EQ(std::get<2>(placement[2][1]), std::get<2>(placement[3][1]));
 }
 TEST(HeuristicPlacerTest, NoSolution) {
-  Architecture architecture(Architecture::fromFile(TEST_GRID_MACHINE));
+  Architecture architecture(Architecture::fromFile(TEST_GRID_ARCHITECTURE));
   HeuristicPlacer::Config config = R"({
   "useWindow": true,
   "windowMinWidth": 0,
@@ -211,7 +211,7 @@ TEST(HeuristicPlacerTest, NoSolution) {
                std::runtime_error);
 }
 TEST(HeuristicPlacerTest, QueuedNodeLimit) {
-  Architecture architecture(Architecture::fromFile(TEST_GRID_MACHINE));
+  Architecture architecture(Architecture::fromFile(TEST_GRID_ARCHITECTURE));
   HeuristicPlacer placer(architecture, R"({
   "useWindow": true,
   "windowMinWidth": 4,

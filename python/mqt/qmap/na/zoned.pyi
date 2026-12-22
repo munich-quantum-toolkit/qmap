@@ -18,37 +18,37 @@ class ZonedNeutralAtomArchitecture:
 
     @staticmethod
     def from_file(filename: str) -> ZonedNeutralAtomArchitecture:
-        """Create an architecture from a `.json` file.
+        """Load a zoned architecture from a JSON file.
 
         Args:
-            filename: Path to the JSON machine file.
+            filename: Path to the JSON architecture file.
 
         Returns:
             The zoned architecture with its declared array order and native gates.
 
         Raises:
-            ValueError: If the file cannot be read or the machine cannot be represented.
+            ValueError: If the file cannot be read or the architecture is invalid or unsupported.
         """
 
     @staticmethod
-    def from_string(machine: str) -> ZonedNeutralAtomArchitecture:
-        """Create an architecture from a JSON machine description.
+    def from_string(json: str) -> ZonedNeutralAtomArchitecture:
+        """Load a zoned architecture from a JSON string.
 
         Args:
-            machine: Contents of the JSON machine file.
+            json: The architecture as a JSON string.
 
         Returns:
             The zoned architecture with its declared array order and native gates.
 
         Raises:
-            ValueError: If the machine cannot be represented.
+            ValueError: If the architecture is invalid or unsupported.
         """
 
     def to_file(self, filename: str) -> None:
-        """Write the architecture to a `.json` file.
+        """Write the architecture to a JSON file.
 
         Args:
-            filename: Path to the JSON machine file.
+            filename: Path to the JSON architecture file.
 
         Raises:
             RuntimeError: If arrays are missing or the file cannot be written.
@@ -57,10 +57,10 @@ class ZonedNeutralAtomArchitecture:
         """
 
     def to_string(self) -> str:
-        """Return the architecture as a JSON machine description.
+        """Return the architecture as a JSON string.
 
         Returns:
-            The machine description with its declared array order and native gates.
+            The JSON string preserves the declared array order and native gates.
 
         Raises:
             RuntimeError: If storage or paired arrays are missing.

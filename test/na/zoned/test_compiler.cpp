@@ -35,7 +35,7 @@
 
 namespace na::zoned {
 
-TEST(ZonedCompilerTest, CompileImportedMachine) {
+TEST(ZonedCompilerTest, CompileImportedArchitecture) {
   qc::QuantumComputation circuit(4);
   circuit.cz(0, 1);
   circuit.cz(0, 2);
@@ -73,10 +73,11 @@ TEST(ZonedCompilerTest, CompileImportedMachine) {
     }
     EXPECT_EQ(partner, 3);
   };
-  const auto machine = Architecture::fromFile(TEST_FOUR_ATOMS_MACHINE);
-  EXPECT_FALSE(machine.entanglementZones.at(0)->front().entanglementId_);
-  check(machine, 0, "interaction_area");
-  auto shifted = machine.toJSON();
+  const auto architecture =
+      Architecture::fromFile(TEST_FOUR_ATOMS_ARCHITECTURE);
+  EXPECT_FALSE(architecture.entanglementZones.at(0)->front().entanglementId_);
+  check(architecture, 0, "interaction_area");
+  auto shifted = architecture.toJSON();
   shifted["storage"][0]["origin"][0] = 20;
   check(Architecture::fromJSON(shifted), 4, "interaction_area");
 }
@@ -386,7 +387,7 @@ constexpr std::string_view fastRelaxedRoutingAwareConfiguration = R"({
 })";
 #define COMPILER_TEST(test_name, compiler_type, config)                        \
   TEST(test_name##Test, ConstructorWithoutConfig) {                            \
-    Architecture architecture(Architecture::fromFile(TEST_GRID_MACHINE));      \
+    Architecture architecture(Architecture::fromFile(TEST_GRID_ARCHITECTURE)); \
     /* expected not to lead to a segfault */                                   \
     [[maybe_unused]] compiler_type compiler(architecture);                     \
   }                                                                            \
@@ -399,7 +400,7 @@ constexpr std::string_view fastRelaxedRoutingAwareConfiguration = R"({
     compiler_type compiler_;                                                   \
     test_name##Test()                                                          \
         : config_(nlohmann::json::parse(config)),                              \
-          architecture_(Architecture::fromFile(TEST_GRID_MACHINE)),            \
+          architecture_(Architecture::fromFile(TEST_GRID_ARCHITECTURE)),       \
           compiler_(architecture_, config_) {}                                 \
     void SetUp() override { circ_ = qasm3::Importer::importf(GetParam()); }    \
   };                                                                           \

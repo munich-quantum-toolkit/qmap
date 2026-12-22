@@ -32,7 +32,7 @@ protected:
   nlohmann::json config;
   VertexMatchingPlacer placer;
   VertexMatchingPlacerPlaceTest()
-      : architecture(Architecture::fromFile(TEST_GRID_MACHINE)),
+      : architecture(Architecture::fromFile(TEST_GRID_ARCHITECTURE)),
         config(nlohmann::json::parse(configJson)),
         placer(architecture, config) {}
 };
