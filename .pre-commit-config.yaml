@@ -35,6 +35,7 @@ repos:
     rev: 0.40.0
     hooks:
       - id: check-jsonschema
+        alias: check-na-architectures
         name: Check neutral-atom architectures
         files: '^(test/na/zoned/architectures|eval/na/zoned)/[^/]+\.json$'
         args: [--schemafile, json/na/architecture.schema.json]
