@@ -46,9 +46,12 @@ If you use MQT QMAP in your work, we would appreciate if you cited
 - {cite:p}`stadeAbstractModelEfficient2024` when using the neutral atom logical
   array compiler (NALAC),
 - {cite:p}`stadeOptimalStatePreparation2024` when using the optimal state
-  preparation for neutral atoms (NASP), and
+  preparation for neutral atoms (NASP),
 - {cite:p}`stadeRoutingAwarePlacement2025` when using the routing-aware
-  placement for zoned neutral atom devices.
+  placement for zoned neutral atom devices, and
+- {cite:p}`forsterHandlingImperfections2026` and
+  {cite:p}`forsterIndividualPhotonRouting2027` when using the photonic
+  subcircuit compiler.
 
 Furthermore, if you use any of the particular algorithms such as
 

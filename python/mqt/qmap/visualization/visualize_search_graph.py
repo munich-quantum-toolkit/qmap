@@ -1917,9 +1917,9 @@ def visualize_search_graph(
 
     # define interactive callbacks
     def visualize_search_node_layout(
-        trace: plotly.basedatatypes.BaseTraceType | None,  # ruff:ignore[unused-function-argument]
+        trace: plotly.basedatatypes.BaseTraceType | None,  # ruff:ignore[unused-function-parameter]
         points: plotly.callbacks.Points | list[int],
-        selector: plotly.callbacks.InputDeviceState | None,  # ruff:ignore[unused-function-argument]
+        selector: plotly.callbacks.InputDeviceState | None,  # ruff:ignore[unused-function-parameter]
     ) -> None:
         nonlocal current_node_layout_visualized
 

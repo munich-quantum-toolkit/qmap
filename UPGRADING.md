@@ -138,6 +138,39 @@ This release removes the attribute for querying the version of the Python
 package, `mqt.qmap.__version__`. Use `importlib.metadata.version("mqt-qmap")` to
 query the installed version.
 
+### Photonic subcircuit compiler routing
+
+The photonic subcircuit compiler now routes each photon on its own path to the
+computation zone. Photons no longer move as one dual-rail block, so the input
+ports can be any modes, one per photon. Two photons never share an MZI. The
+compiler selects the reachable window with the highest transmission product as
+the computation zone and scores each input port by its transmission and its
+distance to the zone.
+
+`OptimizationConfig` has three new routing fields. `routing_cross_weight` sets
+the cross transmission in the input port score, where `None` uses the mean cross
+fidelity of the chip. `routing_lateness_weight` adds a cost to early crosses,
+where `0.0` routes by loss alone. `routing_search_limit` caps the exact routing
+search, which runs only if faster passes fail. The defaults of the existing
+fields change: `max_iterations=1000` and `optimize_routing_parameters=False`.
+Set the previous values explicitly if you need them.
+
+The compiler computes the optimal phase on each output mode. These phases do not
+change photon counts at these outputs. The new field
+`CompilationResult.output_phases` returns them, and `CompilationResult.loss`
+includes them. To reproduce the loss, apply `output_phases` to the output rows
+of the chip unitary.
+
+To route photons without optimizing the phases, pass the target dimension, input
+and output transmissions, and beam splitter reflectivities. The router infers
+the chip dimension and uses the same default weights as `compile_subcircuit`.
+
+If you use the routing functions directly, replace `graph.construct_graph` and
+`routing.get_best_route` with `routing.route_photons`. Read `input_ports` and
+`output_ports` directly from the returned `PhotonRouting` instead of calling
+`routing.infer_input_and_output_ports`. Pass this same object to
+`routing.route_to_movement_mask`.
+
 ### Photonic subcircuit compiler evaluation
 
 This release removes the paper evaluation of the photonic subcircuit compiler
