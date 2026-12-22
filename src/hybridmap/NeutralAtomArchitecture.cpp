@@ -270,7 +270,7 @@ NeutralAtomArchitecture::getNN(const CoordIndex idx) const {
   }
   return nn;
 }
-std::string NeutralAtomArchitecture::getAnimationMachine(
+std::string NeutralAtomArchitecture::getAnimationArchitecture(
     const qc::fp shuttlingSpeedFactor) const {
   if (shuttlingSpeedFactor <= 0) {
     throw std::runtime_error(
@@ -289,7 +289,7 @@ std::string NeutralAtomArchitecture::getAnimationMachine(
       {"from", {-spacing, -spacing}},
       {"to", {(getNcolumns() + 1) * spacing, (getNrows() + 1) * spacing}},
   };
-  nlohmann::json machine = {
+  nlohmann::json architecture = {
       {"version", 1},
       {"name", "Hybrid_" + name},
       {"movement", {{"max_speed", speed}}},
@@ -313,13 +313,13 @@ std::string NeutralAtomArchitecture::getAnimationMachine(
       const auto index = col + (row * getNcolumns());
       const auto x = static_cast<qc::fp>(col) * spacing;
       const auto y = static_cast<qc::fp>(row) * spacing;
-      machine["traps"].push_back({
+      architecture["traps"].push_back({
           {"id", "trap" + std::to_string(index)},
           {"position", {x, y}},
       });
     }
   }
-  return machine.dump(2) + "\n";
+  return architecture.dump(2) + "\n";
 }
 
 qc::fp NeutralAtomArchitecture::getOpTime(const qc::Operation* op) const {

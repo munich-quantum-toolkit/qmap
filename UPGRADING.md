@@ -13,8 +13,8 @@ ABI.
 ### Hybrid neutral-atom mapping
 
 The hybrid mapper now exports a `.json` architecture for MQT NAViz playback. Its
-input format stays the same. Use a different base name for the animation to
-avoid overwriting the input JSON file.
+input format stays the same. In C++, use `getAnimationArchitecture` and
+`saveAnimationArchitecture` to retrieve or save the JSON description.
 
 Each call to `map` starts from the initial atom placement. Use
 `HybridSynthesisMapper.append_with_mapping` to continue routing from the current

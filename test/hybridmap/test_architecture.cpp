@@ -55,25 +55,27 @@ TEST(NeutralAtomArchitectureMethods, AnimationAPIsProduceContent) {
   const auto arch =
       NeutralAtomArchitecture("architectures/rubidium_shuttling.json");
 
-  const auto machine = nlohmann::json::parse(arch.getAnimationMachine(1.0));
-  EXPECT_EQ(machine.at("version"), 1);
-  EXPECT_EQ(machine.at("zones").at(0).at("id"), "hybrid");
-  EXPECT_EQ(machine.at("traps").size(), arch.getNpositions());
-  EXPECT_EQ(machine.at("traps").at(0).at("position"), (nlohmann::json{0, 0}));
-  EXPECT_EQ(machine.at("time").at("unit"), "us");
-  EXPECT_EQ(machine.at("distance").at("interaction"),
+  const auto architecture =
+      nlohmann::json::parse(arch.getAnimationArchitecture(1.0));
+  EXPECT_EQ(architecture.at("version"), 1);
+  EXPECT_EQ(architecture.at("zones").at(0).at("id"), "hybrid");
+  EXPECT_EQ(architecture.at("traps").size(), arch.getNpositions());
+  EXPECT_EQ(architecture.at("traps").at(0).at("position"),
+            (nlohmann::json{0, 0}));
+  EXPECT_EQ(architecture.at("time").at("unit"), "us");
+  EXPECT_EQ(architecture.at("distance").at("interaction"),
             arch.getInteractionRadius() * arch.getInterQubitDistance());
 
   // Save to temp files
-  const std::filesystem::path tmpMachine =
+  const std::filesystem::path tmpArchitecture =
       std::filesystem::temp_directory_path() / "hybrid.json";
-  arch.saveAnimationMachine(tmpMachine.string(), 1.0);
+  arch.saveAnimationArchitecture(tmpArchitecture.string(), 1.0);
   // Verify files exist and are non-empty
-  ASSERT_TRUE(std::filesystem::exists(tmpMachine));
-  EXPECT_GT(std::filesystem::file_size(tmpMachine), 0U);
+  ASSERT_TRUE(std::filesystem::exists(tmpArchitecture));
+  EXPECT_GT(std::filesystem::file_size(tmpArchitecture), 0U);
   // Cleanup best-effort
   std::error_code ec;
-  std::filesystem::remove(tmpMachine, ec);
+  std::filesystem::remove(tmpArchitecture, ec);
 }
 
 TEST(NeutralAtomArchitectureMethods, BasicCountsAndOffsetDistance) {

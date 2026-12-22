@@ -217,8 +217,7 @@ mapper.save_animation_files("ghz8_hyrona_animation")
 ```
 
 Open `ghz8_hyrona_animation.json` and `ghz8_hyrona_animation.naviz` in MQT NAViz
-to play the animation. Choose a base name different from the hybrid input file
-to avoid overwriting it.
+to play the animation.
 
 ![Animation](images/hybrid_shuttling.gif)
 

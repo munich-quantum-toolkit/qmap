@@ -38,7 +38,7 @@ na::SchedulerResults na::NeutralAtomScheduler::schedule(
     const std::map<HwQubit, CoordIndex>& initFaPos, const bool verbose,
     const bool createAnimationCsv, const qc::fp shuttlingSpeedFactor) {
   animation.clear();
-  animationMachine.clear();
+  animationArchitecture.clear();
   if (verbose) {
     spdlog::info("* schedule start!");
   }
@@ -56,7 +56,8 @@ na::SchedulerResults na::NeutralAtomScheduler::schedule(
   if (createAnimationCsv) {
     animationAtoms.emplace(initHwPos, initFaPos, *arch);
     animation += animationAtoms->placeInitAtoms();
-    animationMachine = arch->getAnimationMachine(shuttlingSpeedFactor);
+    animationArchitecture =
+        arch->getAnimationArchitecture(shuttlingSpeedFactor);
   }
 
   int index = 0;

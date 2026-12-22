@@ -577,23 +577,23 @@ public:
   }
 
   /**
-   * @brief Generate CSV content describing the device for animation.
+   * @brief Return the architecture as JSON for MQT NAViz playback.
    * @param shuttlingSpeedFactor Scaling factor applied to shuttling speeds.
-   * @return CSV string describing layout and timing parameters.
+   * @return JSON string describing the layout and timing parameters.
    */
   [[nodiscard]] std::string
-  getAnimationMachine(qc::fp shuttlingSpeedFactor) const;
+  getAnimationArchitecture(qc::fp shuttlingSpeedFactor) const;
 
   /**
-   * @brief Save the device animation CSV to a file.
-   * @param filename Output CSV filename.
+   * @brief Write the architecture to a JSON file for MQT NAViz playback.
+   * @param filename Path to the JSON architecture file.
    * @param shuttlingSpeedFactor Scaling factor applied to shuttling speeds.
    */
   [[maybe_unused]] void
-  saveAnimationMachine(const std::string& filename,
-                       const qc::fp shuttlingSpeedFactor) const {
+  saveAnimationArchitecture(const std::string& filename,
+                            const qc::fp shuttlingSpeedFactor) const {
     std::ofstream file(filename);
-    file << getAnimationMachine(shuttlingSpeedFactor);
+    file << getAnimationArchitecture(shuttlingSpeedFactor);
   }
 };
 

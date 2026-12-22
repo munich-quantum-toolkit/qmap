@@ -105,7 +105,7 @@ class NeutralAtomScheduler {
 protected:
   const NeutralAtomArchitecture* arch;
   std::string animation;
-  std::string animationMachine;
+  std::string animationArchitecture;
 
 public:
   NeutralAtomScheduler() = delete;
@@ -141,11 +141,10 @@ public:
 
   /**
    * @brief Return the architecture as JSON for MQT NAViz playback.
-   * @return Machine description string.
    * @note Populated only if schedule() ran with createAnimationCsv=true.
    */
-  [[nodiscard]] std::string getAnimationMachine() const {
-    return animationMachine;
+  [[nodiscard]] std::string getAnimationArchitecture() const {
+    return animationArchitecture;
   }
   /**
    * @brief Retrieve visualization event log (.naviz content).
@@ -162,7 +161,7 @@ public:
    * artifact extensions).
    */
   void saveAnimationFiles(const std::string& filename) const {
-    if (animation.empty() || animationMachine.empty()) {
+    if (animation.empty() || animationArchitecture.empty()) {
       SPDLOG_WARN("No animation data to save; did you run schedule() with "
                   "createAnimationCsv=true?");
       return;
@@ -170,15 +169,13 @@ public:
     const auto filenameWithoutExtension =
         filename.substr(0, filename.find_last_of('.'));
     const auto filenameViz = filenameWithoutExtension + ".naviz";
-    const auto filenameMachine = filenameWithoutExtension + ".json";
+    const auto filenameArchitecture = filenameWithoutExtension + ".json";
 
-    // save animation
     auto file = std::ofstream(filenameViz);
     file << getAnimationViz();
     file.close();
-    // save machine
-    file.open(filenameMachine);
-    file << getAnimationMachine();
+    file.open(filenameArchitecture);
+    file << getAnimationArchitecture();
     file.close();
   }
 
