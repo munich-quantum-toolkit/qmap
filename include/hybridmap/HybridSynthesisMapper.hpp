@@ -101,10 +101,11 @@ public:
 
   /// Map any pending operations and schedule the resulting native circuit.
   [[nodiscard]] SchedulerResults
-  schedule(const bool verboseArg = false, const bool createAnimationCsv = false,
+  schedule(const bool verboseArg = false,
+           const bool generateNAVizOutput = false,
            const qc::fp shuttlingSpeedFactor = 1.0) {
     mapPending(synthesizedQc.size());
-    return NeutralAtomMapper::schedule(verboseArg, createAnimationCsv,
+    return NeutralAtomMapper::schedule(verboseArg, generateNAVizOutput,
                                        shuttlingSpeedFactor);
   }
 

@@ -14,6 +14,7 @@
 #include "NeutralAtomDefinitions.hpp"
 #include "ir/Definitions.hpp"
 #include "ir/operations/Operation.hpp"
+#include "na/Playback.hpp"
 
 #include <map>
 #include <memory>
@@ -22,12 +23,8 @@
 
 namespace na {
 /**
- * @brief Helper to generate NaViz-style animation strings for neutral-atom
- * layouts.
- * @details Maintains bidirectional mappings between coordinate indices and
- * atom identifiers, as well as continuous coordinates derived from the
- * architecture's grid geometry. Provides utilities to emit initial placement
- * lines and per-operation animation snippets.
+ * @brief Generate the MQT NAViz program and architecture for a schedule.
+ * @details Track atom positions to include flying atoms in CZ gates.
  * @note The architecture reference passed to the constructor must remain valid
  * for the lifetime of this object.
  */
@@ -38,45 +35,28 @@ protected:
   /** Map from atom id to continuous (x,y) coordinates. */
   std::map<HwQubit, std::pair<qc::fp, qc::fp>> idToCoord;
   const NeutralAtomArchitecture* arch;
-
-  /**
-   * @brief Initialize coordinate/id maps from initial hardware and ancilla
-   * positions.
-   * @details For hardware qubits, places atoms at grid points based on
-   * architecture columns and inter-qubit distance. Flying ancilla qubits are
-   * offset from the grid using a small per-index displacement that depends on
-   * the architecture's AOD intermediate levels, and their id space follows the
-   * hardware ids.
-   * @param initHwPos Initial mapping of hardware qubit id -> coordinate index.
-   * @param initFaPos Initial mapping of flying-ancilla id -> coordinate index.
-   */
-  void initPositions(const std::map<HwQubit, CoordIndex>& initHwPos,
-                     const std::map<HwQubit, CoordIndex>& initFaPos);
+  Playback playback;
 
 public:
   /**
-   * @brief Construct animation helper with initial positions.
-   * @param initHwPos Initial hardware id -> coordinate index mapping.
-   * @param initFaPos Initial flying-ancilla id -> coordinate index mapping.
-   * @param architecture Reference to the neutral atom architecture providing
-   * grid geometry and distances.
+   * @brief Set the initial atom positions and playback settings.
+   * @param initHwPos Initial grid position of each hardware qubit.
+   * @param initFaPos Initial grid position of each flying ancilla.
+   * @param architecture The hybrid mapper's architecture.
+   * @param shuttlingSpeedFactor Factor applied to the shuttling speed.
    */
   AnimationAtoms(const std::map<HwQubit, CoordIndex>& initHwPos,
                  const std::map<HwQubit, CoordIndex>& initFaPos,
-                 const NeutralAtomArchitecture& architecture)
-      : arch(&architecture) {
-    initPositions(initHwPos, initFaPos);
-  }
+                 const NeutralAtomArchitecture& architecture,
+                 qc::fp shuttlingSpeedFactor);
 
   /**
-   * @brief Emit NaViz lines that place all initial atoms.
-   * @details One line per atom with absolute coordinates and an atom label
-   * (e.g., "atom (x, y) atom<ID>").
-   * @return Concatenated lines suitable for a NaViz animation file.
+   * @brief Place the atoms at their initial positions in MQT NAViz.
+   * @return One MQT NAViz instruction per atom with its position and label.
    */
   [[nodiscard]] std::string placeInitAtoms() const;
   /**
-   * @brief Convert a quantum operation into NaViz animation commands.
+   * @brief Convert a quantum operation into MQT NAViz instructions.
    * @details Supports AOD load/store/move operations and standard gates.
    * - AodActivate: emits a load block with listed atoms.
    * - AodDeactivate: emits a store block with listed atoms.
@@ -89,10 +69,13 @@ public:
    * - Other operations are currently not supported for animation output.
    * @param op The operation to translate (uses coordinate indices as qubits).
    * @param startTime The animation timestamp to annotate the command with.
-   * @return NaViz command string for the operation at the given time.
+   * @return MQT NAViz instructions for the operation at the given time.
    */
-  std::string opToNaViz(const std::unique_ptr<qc::Operation>& op,
+  std::string opToNAViz(const std::unique_ptr<qc::Operation>& op,
                         qc::fp startTime);
+
+  /// Return the architecture for the generated MQT NAViz program as JSON.
+  [[nodiscard]] std::string getNAVizArchitectureString() const;
 };
 
 } // namespace na

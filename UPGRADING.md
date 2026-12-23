@@ -12,6 +12,12 @@ ABI.
 
 ### Hybrid neutral-atom mapping
 
+To save a schedule for MQT NAViz, call `schedule` with
+`generate_naviz_output=True` in Python or `generateNAVizOutput` set to `true` in
+C++. Save the program and architecture file separately with `save_naviz_program`
+and `save_naviz_architecture_json` in Python or `saveNAVizProgram` and
+`saveNAVizArchitectureJSON` in C++.
+
 Each call to `map` starts from the initial atom placement. Use
 `HybridSynthesisMapper.append_with_mapping` to continue routing from the current
 placement. To export native operations, use `get_mapped_qc_aod_qasm`. The
