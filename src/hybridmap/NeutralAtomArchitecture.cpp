@@ -29,7 +29,8 @@
 #include <fstream>
 #include <map>
 #include <nlohmann/json.hpp>
-#include <numbers> // added
+#include <nlohmann/json_fwd.hpp>
+#include <numbers>
 #include <ranges>
 #include <set>
 #include <stdexcept>
@@ -44,7 +45,8 @@ void NeutralAtomArchitecture::loadJson(const std::string& filename) {
   std::ifstream architectureFile(filename);
 
   if (!architectureFile.is_open()) {
-    throw std::runtime_error("Could not open file " + filename);
+    throw std::runtime_error(
+        "Cannot open the hybrid mapper's architecture file: " + filename);
   }
   try {
     architectureFile >> jsonData;
@@ -150,8 +152,9 @@ void NeutralAtomArchitecture::loadJson(const std::string& filename) {
     };
 
   } catch (std::exception& e) {
-    throw std::runtime_error("Could not parse JSON file " + filename + ": " +
-                             e.what());
+    throw std::runtime_error(
+        "Cannot parse the hybrid mapper's architecture file: " + filename +
+        ": " + e.what());
   }
 
   // apply changes to the object
@@ -268,61 +271,6 @@ NeutralAtomArchitecture::getNN(const CoordIndex idx) const {
     nn.emplace_back(idx + getNcolumns());
   }
   return nn;
-}
-std::string NeutralAtomArchitecture::getAnimationMachine(
-    const qc::fp shuttlingSpeedFactor) const {
-  if (shuttlingSpeedFactor <= 0) {
-    throw std::runtime_error(
-        "Shuttling speed factor must be positive, but is " +
-        std::to_string(shuttlingSpeedFactor));
-  }
-  std::string animationMachine = "name: \"Hybrid_" + name + "\"\n";
-
-  animationMachine += "movement {\n\tmax_speed: " +
-                      std::to_string(getShuttlingTime(NAOpType::AodMove) *
-                                     shuttlingSpeedFactor) +
-                      "\n}\n";
-
-  animationMachine += "time {\n\tload: " +
-                      std::to_string(getShuttlingTime(NAOpType::AodActivate) /
-                                     shuttlingSpeedFactor) +
-                      "\n\tstore: " +
-                      std::to_string(getShuttlingTime(NAOpType::AodDeactivate) /
-                                     shuttlingSpeedFactor) +
-                      "\n\trz: " + std::to_string(getGateTime("x")) +
-                      "\n\try: " + std::to_string(getGateTime("x")) +
-                      "\n\tcz: " + std::to_string(getGateTime("cz")) +
-                      "\n\tunit: \"us\"\n}\n";
-
-  animationMachine +=
-      "distance {\n\tinteraction: " +
-      std::to_string(getInteractionRadius() * getInterQubitDistance()) +
-      "\n\tunit: \"um\"\n}\n";
-  const auto zoneStart = -getInterQubitDistance();
-  const auto zoneEndX =
-      getNcolumns() * getInterQubitDistance() + getInterQubitDistance();
-  const auto zoneEndY =
-      getNrows() * getInterQubitDistance() + getInterQubitDistance();
-  animationMachine += "zone hybrid {\n\tfrom: (" + std::to_string(zoneStart) +
-                      ", " + std::to_string(zoneStart) + ")\n\tto: (" +
-                      std::to_string(zoneEndX) + ", " +
-                      std::to_string(zoneEndY) + ") \n}\n";
-
-  for (size_t colIdx = 0; colIdx < getNcolumns(); colIdx++) {
-    for (size_t rowIdx = 0; rowIdx < getNrows(); rowIdx++) {
-      const auto coordIdx = colIdx + (rowIdx * getNcolumns());
-      animationMachine += "trap trap" + std::to_string(coordIdx) +
-                          " {\n\tposition: (" +
-                          std::to_string(static_cast<qc::fp>(colIdx) *
-                                         getInterQubitDistance()) +
-                          ", " +
-                          std::to_string(static_cast<qc::fp>(rowIdx) *
-                                         getInterQubitDistance()) +
-                          ")\n}\n";
-    }
-  }
-
-  return animationMachine;
 }
 
 qc::fp NeutralAtomArchitecture::getOpTime(const qc::Operation* op) const {

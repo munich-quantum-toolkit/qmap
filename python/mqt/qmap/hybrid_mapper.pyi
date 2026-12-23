@@ -7,6 +7,7 @@
 # Licensed under the MIT License
 
 import enum
+import os
 from collections.abc import Sequence
 
 import mqt.core.ir
@@ -160,8 +161,12 @@ class MapperStats:
     def num_pass_by(self, arg: int, /) -> None: ...
 
 class NeutralAtomHybridArchitecture:
-    def __init__(self, filename: str) -> None: ...
-    def load_json(self, json_filename: str) -> None: ...
+    def __init__(self, filename: str) -> None:
+        """Load the hybrid mapper's architecture file."""
+
+    def load_json(self, filename: str) -> None:
+        """Load the hybrid mapper's architecture file."""
+
     @property
     def name(self) -> str:
         """Name of the architecture."""
@@ -230,7 +235,7 @@ class HybridNAMapper:
         """Set the parameters for the Hybrid NA Mapper."""
 
     def get_init_hw_pos(self) -> dict[int, int]:
-        """Get the initial hardware positions, required to create an animation."""
+        """Return the initial positions of the hardware qubits."""
 
     def map(self, qc: mqt.core.ir.QuantumComputation, initial_mapping: InitialCircuitMapping = ...) -> None:
         """Map a quantum circuit object to the neutral atom quantum computer."""
@@ -251,15 +256,42 @@ class HybridNAMapper:
         """Saves the mapped circuit with AOD operations as an extended qasm2 string."""
 
     def schedule(
-        self, verbose: bool = False, create_animation_csv: bool = False, shuttling_speed_factor: float = 1.0
+        self, verbose: bool = False, generate_naviz_output: bool = False, shuttling_speed_factor: float = 1.0
     ) -> dict[str, float]:
-        """Schedule the mapped circuit."""
+        """Schedule the mapped circuit.
 
-    def save_animation_files(self, filename: str) -> None:
-        """Saves the animation files (.naviz and .namachine) for the scheduling."""
+        Args:
+            verbose: Print scheduling details.
+            generate_naviz_output: Generate the program and architecture for MQT NAViz.
+            shuttling_speed_factor: Multiply the shuttling speed by this factor.
 
-    def get_animation_viz(self) -> str:
-        """Returns the .naviz event-log content for the last scheduling."""
+        Returns:
+            The execution times, fidelities, and operation counts.
+        """
+
+    def get_naviz_program_string(self) -> str:
+        """Return the scheduled program for MQT NAViz."""
+
+    def get_naviz_architecture_string(self) -> str:
+        """Return the matching architecture for MQT NAViz as a JSON string."""
+
+    def save_naviz_program(self, path: str | os.PathLike) -> None:
+        """Save the scheduled program for MQT NAViz.
+
+        Call `schedule` with `generate_naviz_output=True` first.
+
+        Args:
+            path: Path to the program file.
+        """
+
+    def save_naviz_architecture_json(self, path: str | os.PathLike) -> None:
+        """Save the matching architecture file for MQT NAViz.
+
+        Call `schedule` with `generate_naviz_output=True` first.
+
+        Args:
+            path: Path to the architecture file.
+        """
 
 class HybridSynthesisMapper:
     """Neutral Atom Mapper that can evaluate different synthesis steps to choose the best one."""
@@ -314,6 +346,39 @@ class HybridSynthesisMapper:
         """Remaps the QuantumComputation to the hardware."""
 
     def schedule(
-        self, verbose: bool = False, create_animation_csv: bool = False, shuttling_speed_factor: float = 1.0
+        self, verbose: bool = False, generate_naviz_output: bool = False, shuttling_speed_factor: float = 1.0
     ) -> dict[str, float]:
-        """Schedule the mapped circuit."""
+        """Schedule the mapped circuit.
+
+        Args:
+            verbose: Print scheduling details.
+            generate_naviz_output: Generate the program and architecture for MQT NAViz.
+            shuttling_speed_factor: Multiply the shuttling speed by this factor.
+
+        Returns:
+            The execution times, fidelities, and operation counts.
+        """
+
+    def get_naviz_program_string(self) -> str:
+        """Return the scheduled program for MQT NAViz."""
+
+    def get_naviz_architecture_string(self) -> str:
+        """Return the matching architecture for MQT NAViz as a JSON string."""
+
+    def save_naviz_program(self, path: str | os.PathLike) -> None:
+        """Save the scheduled program for MQT NAViz.
+
+        Call `schedule` with `generate_naviz_output=True` first.
+
+        Args:
+            path: Path to the program file.
+        """
+
+    def save_naviz_architecture_json(self, path: str | os.PathLike) -> None:
+        """Save the matching architecture file for MQT NAViz.
+
+        Call `schedule` with `generate_naviz_output=True` first.
+
+        Args:
+            path: Path to the architecture file.
+        """

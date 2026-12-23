@@ -49,30 +49,6 @@ TEST(NeutralAtomArchitectureMethods, GetIndexRoundTrip) {
   EXPECT_EQ(idxBack, idx);
 }
 
-TEST(NeutralAtomArchitectureMethods, AnimationAPIsProduceContent) {
-  const auto arch =
-      NeutralAtomArchitecture("architectures/rubidium_shuttling.json");
-
-  // getAnimationMachine should return a non-empty string with known sections
-  const auto machine = arch.getAnimationMachine(1.0);
-  EXPECT_FALSE(machine.empty());
-  EXPECT_NE(machine.find("movement"), std::string::npos);
-  EXPECT_NE(machine.find("time"), std::string::npos);
-  EXPECT_NE(machine.find("zone hybrid"), std::string::npos);
-  EXPECT_NE(machine.find("trap"), std::string::npos);
-
-  // Save to temp files
-  const std::filesystem::path tmpMachine =
-      std::filesystem::temp_directory_path() / "arch_anim_machine.csv";
-  arch.saveAnimationMachine(tmpMachine.string(), 1.0);
-  // Verify files exist and are non-empty
-  ASSERT_TRUE(std::filesystem::exists(tmpMachine));
-  EXPECT_GT(std::filesystem::file_size(tmpMachine), 0U);
-  // Cleanup best-effort
-  std::error_code ec;
-  std::filesystem::remove(tmpMachine, ec);
-}
-
 TEST(NeutralAtomArchitectureMethods, BasicCountsAndOffsetDistance) {
   const auto arch =
       NeutralAtomArchitecture("architectures/rubidium_shuttling.json");

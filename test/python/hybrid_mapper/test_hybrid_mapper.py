@@ -57,7 +57,7 @@ def test_hybrid_na_mapper(
 
     # Map directly from QASM file using the pybind-exposed convenience method
     mapper.map_qasm_file(str(circuit_dir / circuit_filename))
-    results = mapper.schedule(create_animation_csv=False)
+    results = mapper.schedule()
     # Validate QASM exports (mapped abstract and AOD-annotated)
     mapped_qasm = mapper.get_mapped_qc_qasm()
     # AOD QASM retrieval currently not exposed in Python API; just sanity check mapped_qasm
@@ -82,7 +82,9 @@ def test_keep_alive() -> None:
     qc = load(circuit_dir / "dj_nativegates_rigetti_qiskit_opt3_10.qasm")
 
     mapper.map(qc)
-    results = mapper.schedule(create_animation_csv=False)
+    results = mapper.schedule(generate_naviz_output=True)
+    assert mapper.get_naviz_program_string()
+    assert mapper.get_naviz_architecture_string()
     mapped_qasm = mapper.get_mapped_qc_qasm()
     assert mapped_qasm.strip()
 

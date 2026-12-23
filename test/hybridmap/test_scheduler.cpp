@@ -8,9 +8,61 @@
  * Licensed under the MIT License
  */
 
+#include "hybridmap/NeutralAtomArchitecture.hpp"
 #include "hybridmap/NeutralAtomScheduler.hpp"
+#include "ir/QuantumComputation.hpp"
+#include "na/ir/operations/NAOpType.hpp"
 
+#include <cmath>
 #include <gtest/gtest.h>
+#include <limits>
+#include <nlohmann/json.hpp>
+#include <nlohmann/json_fwd.hpp>
+#include <stdexcept>
+
+TEST(NeutralAtomSchedulerTests, NAVizArchitecture) {
+  const na::NeutralAtomArchitecture arch(
+      "architectures/rubidium_shuttling.json");
+  na::NeutralAtomScheduler scheduler(arch);
+  qc::QuantumComputation circuit(2);
+  circuit.cz(0, 1);
+  scheduler.schedule(circuit, {{0, 0}, {1, 1}}, {}, false, true);
+  const auto architecture =
+      nlohmann::json::parse(scheduler.getNAVizArchitectureString());
+  EXPECT_EQ(architecture.at("version"), 1);
+  EXPECT_EQ(architecture.at("zones").at(0).at("id"), "hybrid");
+  EXPECT_EQ(architecture.at("traps").size(), arch.getNpositions());
+  EXPECT_EQ(architecture.at("traps").at(0).at("position"),
+            (nlohmann::json{0, 0}));
+  EXPECT_EQ(architecture.at("time").at("unit"), "us");
+  EXPECT_EQ(architecture.at("movement").at("max_speed"),
+            1.5 * arch.getShuttlingTime(na::NAOpType::AodMove));
+  EXPECT_EQ(architecture.at("distance").at("interaction"),
+            arch.getInteractionRadius() * arch.getInterQubitDistance());
+
+  EXPECT_THROW(scheduler.schedule(circuit, {}, {}, false, true,
+                                  std::numeric_limits<double>::quiet_NaN()),
+               std::invalid_argument);
+  EXPECT_THROW((void)scheduler.getNAVizProgramString(), std::logic_error);
+  EXPECT_THROW((void)scheduler.getNAVizArchitectureString(), std::logic_error);
+}
+
+TEST(NeutralAtomSchedulerTests, PlaybackIncludesOffsetCZPair) {
+  const na::NeutralAtomArchitecture arch(
+      "architectures/rubidium_shuttling.json");
+  na::NeutralAtomScheduler scheduler(arch);
+  // Place the flying atom two columns away, just beyond the grid radius.
+  const auto flying = 2U * arch.getNpositions() + 2U;
+  qc::QuantumComputation circuit(flying + 1);
+  circuit.cz(0, flying);
+  scheduler.schedule(circuit, {{0, 0}}, {{0, 2}}, false, true);
+  const auto playback =
+      nlohmann::json::parse(scheduler.getNAVizArchitectureString());
+  const auto spacing = arch.getInterQubitDistance();
+  const auto offset = arch.getOffsetDistance();
+  EXPECT_GE(playback.at("distance").at("interaction").get<double>(),
+            std::hypot(2 * spacing + offset, offset));
+}
 
 TEST(NeutralAtomSchedulerTests, SchedulerResultsToMapForPython) {
   // Given some arbitrary scheduler result values
