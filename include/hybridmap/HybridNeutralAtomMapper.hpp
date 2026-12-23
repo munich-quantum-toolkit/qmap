@@ -94,6 +94,9 @@ class NeutralAtomMapper {
 
   NeutralAtomMapper(const NeutralAtomMapper& source, Operations prefix);
 
+  /// Map any gates that the synthesis mapper buffered before scheduling.
+  virtual void mapBufferedGates() {}
+
 protected:
   /// Start routing at the current placement with read-only access to the
   /// previous gates.
@@ -631,6 +634,7 @@ public:
   SchedulerResults schedule(const bool verboseArg = false,
                             const bool generateNAVizOutput = false,
                             const qc::fp shuttlingSpeedFactor = 1.0) {
+    mapBufferedGates();
     return scheduler.schedule(nativeCircuit(), hardwareQubits.getInitHwPos(),
                               flyingAncillas.getInitHwPos(), verboseArg,
                               generateNAVizOutput, shuttlingSpeedFactor);
