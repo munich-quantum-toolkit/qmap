@@ -148,7 +148,7 @@ NB_MODULE(MQT_QMAP_MODULE_NAME, m) {
   nb::class_<na::NeutralAtomArchitecture>(m, "NeutralAtomHybridArchitecture")
       .def(nb::init<const std::string&>(),
            "Load the hybrid mapper's architecture file.", "filename"_a)
-      .def("load_json", &na::NeutralAtomArchitecture::loadJson,
+      .def("load_json", &na::NeutralAtomArchitecture::loadJSON,
            "Load the hybrid mapper's architecture file.", "filename"_a)
       .def_rw("name", &na::NeutralAtomArchitecture::name,
               "Name of the architecture.")
