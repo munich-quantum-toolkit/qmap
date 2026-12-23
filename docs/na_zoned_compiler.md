@@ -177,8 +177,7 @@ counts.
 
 Each trap must have a distinct position. In each entry of `array_pairs`, the
 arrays must have the same number of rows and columns. Traps at matching row and
-column indices form a CZ pair. Keep storage traps outside all CZ zones,
-including their boundaries.
+column indices form a CZ pair. Keep storage traps outside all CZ zones.
 
 Create either compiler with the architecture.
 
@@ -259,9 +258,9 @@ program = RoutingAgnosticCompiler(architecture).compile(circuit)
 _ = Path("four_atoms.naviz").write_text(program, encoding="utf-8")
 ```
 
-MQT NAViz can display individual traps, but the zoned compilers require arrays.
-To use the same file in both tools, describe the storage arrays in `storage` and
-the entanglement arrays in `array_pairs`.
+The zoned compilers in MQT QMAP require arrays. Describe storage arrays in
+`storage` and pairs of entanglement arrays in `array_pairs`. MQT NAViz can also
+display individual traps.
 
 MQT QMAP reads the arrays in declaration order. Give array origins and spacings
 in whole micrometers. Coordinates must be nonnegative and spacings must be
