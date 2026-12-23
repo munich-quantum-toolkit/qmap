@@ -679,17 +679,15 @@ def main() -> None:
 
     print(
         "\033[32m[INFO]\033[0m =============================================================\n"
-        "\033[32m[INFO]\033[0m Now, \n"
+        "\033[32m[INFO]\033[0m Now,\n"
         "\033[32m[INFO]\033[0m    - the results are located in `results.csv`,\n"
-        "\033[32m[INFO]\033[0m    - the input circuits in the QASM format are located in\n"
-        "\033[32m[INFO]\033[0m      the `in` directory,\n"
-        "\033[32m[INFO]\033[0m    - the compiled MQT NAViz programs are located\n"
-        "\033[32m[INFO]\033[0m      in the `out` directory separated for each compiler and\n"
-        "\033[32m[INFO]\033[0m      setting, and\n"
-        "\033[32m[INFO]\033[0m    - the architecture file is `square.json`\n"
+        "\033[32m[INFO]\033[0m    - the input circuits in the QASM format are located in the\n"
+        "\033[32m[INFO]\033[0m      `in` directory,\n"
+        "\033[32m[INFO]\033[0m    - the compiled MQT NAViz programs are located in the `out`\n"
+        "\033[32m[INFO]\033[0m      directory, separated for each compiler and setting, and\n"
+        "\033[32m[INFO]\033[0m    - the architecture file is `square.json`.\n"
         "\033[32m[INFO]\033[0m \n"
-        "\033[32m[INFO]\033[0m The generated `.naviz` files can be animated with the\n"
-        "\033[32m[INFO]\033[0m MQT NAViz tool."
+        "\033[32m[INFO]\033[0m You can animate the generated `.naviz` files with MQT NAViz."
     )
 
 
