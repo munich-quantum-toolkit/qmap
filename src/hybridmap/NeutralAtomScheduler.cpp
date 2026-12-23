@@ -124,7 +124,7 @@ na::SchedulerResults na::NeutralAtomScheduler::schedule(
     const auto qubits = op->getUsedQubits();
     auto opTime = arch->getOpTime(op.get());
     if (isAodOperation(*op)) {
-      opTime *= shuttlingSpeedFactor;
+      opTime /= shuttlingSpeedFactor;
     }
     const auto opFidelity = arch->getOpFidelity(op.get());
 
