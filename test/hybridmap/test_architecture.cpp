@@ -69,13 +69,14 @@ TEST(NeutralAtomArchitectureExceptions, NonexistentFileThrows) {
                std::runtime_error);
 }
 
-TEST(NeutralAtomArchitectureExceptions, ParseInvalidJsonThrows) {
+TEST(NeutralAtomArchitectureExceptions, ParseInvalidJSONThrows) {
   const auto tmp = std::filesystem::temp_directory_path() / "invalid_arch.json";
   {
     std::ofstream ofs(tmp);
     ofs << "{ invalid json }";
   }
-  EXPECT_THROW((void)NeutralAtomArchitecture(tmp.string()), std::runtime_error);
+  auto arch = NeutralAtomArchitecture("architectures/rubidium_hybrid.json");
+  EXPECT_THROW(arch.loadJSON(tmp.string()), std::runtime_error);
   std::error_code ec;
   std::filesystem::remove(tmp, ec);
 }

@@ -217,7 +217,7 @@ public:
    * @param filename Path to the hybrid mapper's architecture file.
    * @throw std::runtime_error If the file cannot be opened or parsed.
    */
-  void loadJson(const std::string& filename);
+  void loadJSON(const std::string& filename);
 
   // Getters
   /**

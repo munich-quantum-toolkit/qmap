@@ -12,6 +12,9 @@ ABI.
 
 ### Hybrid neutral-atom mapping
 
+In C++, use `NeutralAtomArchitecture::loadJSON` to load the hybrid mapper's
+architecture file. The Python method remains `load_json`.
+
 To save a schedule for MQT NAViz, call `schedule` with
 `generate_naviz_output=True` in Python or `generateNAVizOutput` set to `true` in
 C++. Save the program and architecture file separately with `save_naviz_program`

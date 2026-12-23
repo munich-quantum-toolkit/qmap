@@ -40,7 +40,7 @@
 
 namespace na {
 
-void NeutralAtomArchitecture::loadJson(const std::string& filename) {
+void NeutralAtomArchitecture::loadJSON(const std::string& filename) {
   nlohmann::basic_json<> jsonData;
   std::ifstream architectureFile(filename);
 
@@ -175,7 +175,7 @@ void NeutralAtomArchitecture::createCoordinates() {
   }
 }
 NeutralAtomArchitecture::NeutralAtomArchitecture(const std::string& filename) {
-  loadJson(filename);
+  loadJSON(filename);
 }
 
 void NeutralAtomArchitecture::computeSwapDistances(
