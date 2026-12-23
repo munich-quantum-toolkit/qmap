@@ -404,6 +404,10 @@ auto Architecture::toFile(const std::string& filename) const -> void {
   }
 }
 
+auto Architecture::toString() const -> std::string {
+  return toJSON().dump(2) + "\n";
+}
+
 auto Architecture::toJSON() const -> Json {
   if (storageZones.empty() || entanglementZones.empty()) {
     throw std::runtime_error(
@@ -479,10 +483,6 @@ auto Architecture::toJSON() const -> Json {
     result["qubit_spec"] = {{"T", finiteNumber(*qubitT1)}};
   }
   return result;
-}
-
-auto Architecture::toString() const -> std::string {
-  return toJSON().dump(2) + "\n";
 }
 
 auto Architecture::getGlobalZone() const -> GlobalZone {

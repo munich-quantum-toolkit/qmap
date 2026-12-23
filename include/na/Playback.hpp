@@ -25,18 +25,27 @@ struct Playback {
   double cz = 1;
   double interaction = 10;
 
-  /// Use the range of decimal powers that fit in a ratio of two uint64_t
-  /// values. Both readers apply these limits after conversion to double.
-  void validate() const {
-    for (const auto value : {maxSpeed, load, store, ry, rz, cz, interaction}) {
-      if (!std::isfinite(value) || value < 1e-19 || value >= 0x1p64) {
-        throw std::invalid_argument(
-            "Number exceeds the MQT NAViz playback range.");
-      }
+  /**
+   * @brief Check that a positive value is in the MQT NAViz playback range.
+   * @details Both readers use the powers of ten that fit in a ratio of two
+   * unsigned 64-bit integers after conversion to double.
+   * @throws std::invalid_argument If the value is outside the playback range.
+   */
+  static void validateMagnitude(const double value) {
+    if (!std::isfinite(value) || value < 1e-19 || value >= 0x1p64) {
+      throw std::invalid_argument(
+          "Number exceeds the MQT NAViz playback range.");
     }
   }
 
-  /// Write the same playback fields for zoned and hybrid architectures.
+  /// Check the speed, durations, and interaction radius for MQT NAViz.
+  void validate() const {
+    for (const auto value : {maxSpeed, load, store, ry, rz, cz, interaction}) {
+      validateMagnitude(value);
+    }
+  }
+
+  /// Write the playback settings to the architecture.
   void writeTo(nlohmann::json& json) const {
     validate();
     json["movement"] = {{"max_speed", maxSpeed}};

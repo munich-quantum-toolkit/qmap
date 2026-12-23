@@ -251,6 +251,25 @@ public:
    */
   [[nodiscard]] static auto fromJSON(const nlohmann::json& json)
       -> Architecture;
+  /**
+   * @brief Write the architecture to a JSON file.
+   * @param filename Path to the architecture file.
+   * @throws std::runtime_error If arrays are missing or the file cannot be
+   * written.
+   * @throws std::invalid_argument If IDs are ambiguous, a CZ pair exceeds the
+   * interaction radius, or MQT NAViz cannot represent a name or value.
+   */
+  auto toFile(const std::string& filename) const -> void;
+  /**
+   * @brief Return the architecture as a JSON string.
+   * @return A JSON string with the declared array order and native gates.
+   * @throws std::runtime_error If storage or paired arrays are missing.
+   * @throws std::invalid_argument If IDs are ambiguous, a CZ pair exceeds the
+   * interaction radius, or MQT NAViz cannot represent a name or value.
+   */
+  [[nodiscard]] auto toString() const -> std::string;
+  /// Return the architecture as a JSON object.
+  [[nodiscard]] auto toJSON() const -> nlohmann::json;
   /// Creates an empty Architecture.
   Architecture() = default;
   // Explicitly delete copy constructor and copy assignment operator because the
@@ -277,26 +296,6 @@ public:
    * @throws std::runtime_error If the architecture has no arrays.
    */
   [[nodiscard]] auto getGlobalZone() const -> GlobalZone;
-  /// Return the architecture as a JSON object.
-  [[nodiscard]] auto toJSON() const -> nlohmann::json;
-  /**
-   * @brief Return the architecture as a JSON string.
-   * @return The JSON string preserves the declared array order and native
-   * gates.
-   * @throws std::runtime_error If storage or paired arrays are missing.
-   * @throws std::invalid_argument If IDs are ambiguous, a CZ pair exceeds the
-   * interaction radius, or MQT NAViz cannot represent a name or value.
-   */
-  [[nodiscard]] auto toString() const -> std::string;
-  /**
-   * @brief Write the architecture to a JSON file.
-   * @param filename Path to the architecture file.
-   * @throws std::runtime_error If arrays are missing or the file cannot be
-   * written.
-   * @throws std::invalid_argument If IDs are ambiguous, a CZ pair exceeds the
-   * interaction radius, or MQT NAViz cannot represent a name or value.
-   */
-  auto toFile(const std::string& filename) const -> void;
   /// Reject a CZ pulse if it would couple a different set of qubit pairs.
   void validateCZLayer(const Placement& placement,
                        std::span<const QubitPair> gates) const;

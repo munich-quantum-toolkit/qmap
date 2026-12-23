@@ -60,7 +60,7 @@ class ZonedNeutralAtomArchitecture:
         """Return the architecture as a JSON string.
 
         Returns:
-            The JSON string preserves the declared array order and native gates.
+            A JSON string with the declared array order and native gates.
 
         Raises:
             RuntimeError: If storage or paired arrays are missing.
@@ -146,7 +146,7 @@ class RoutingAgnosticCompiler:
                 column indices. Omit this argument for automatic placement.
 
         Returns:
-            The compiled program in .naviz format.
+            The compiled program as a string for MQT NAViz.
 
         Raises:
             ValueError: If the number of sites differs from the number of qubits,
@@ -235,7 +235,7 @@ class RoutingAwareCompiler:
                 column indices. Omit this argument for automatic placement.
 
         Returns:
-            The compiled program in .naviz format.
+            The compiled program as a string for MQT NAViz.
 
         Raises:
             ValueError: If the number of sites differs from the number of qubits,
