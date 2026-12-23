@@ -17,6 +17,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <filesystem>
 #include <map>
 #include <spdlog/spdlog.h>
 #include <sstream>
@@ -125,8 +126,8 @@ public:
    * @param initFaPos Initial AOD focus array positions indexed by hardware
    * qubit.
    * @param verbose If true, prints progress and summary to stdout.
-   * @param createAnimationCsv If true, records animation artifacts
-   * (.naviz/.json).
+   * @param createAnimationCsv If true, generate the program and architecture
+   * for MQT NAViz.
    * @param shuttlingSpeedFactor Factor applied to the shuttling speed
    * (1.0 = unchanged).
    * @return SchedulerResults containing makespan, idle time, fidelity metrics,
@@ -146,19 +147,19 @@ public:
     return animationArchitecture;
   }
   /**
-   * @brief Retrieve visualization event log (.naviz content).
-   * @return Event log string.
+   * @brief Return the program for MQT NAViz.
    * @note Populated only if schedule() ran with createAnimationCsv=true.
    */
   [[nodiscard]] std::string getAnimationViz() const { return animation; }
 
   /**
-   * @brief Save the program and architecture for MQT NAViz playback.
-   * @param filename Replace this path's extension with .naviz and .json.
-   * @throws std::invalid_argument If either path refers to the hybrid input.
+   * @brief Save the scheduled program and architecture for MQT NAViz.
+   * @param programPath Path to the program file.
+   * @param architecturePath Path to the architecture file.
    * @throws std::runtime_error If an output file cannot be written.
    */
-  void saveAnimationFiles(const std::string& filename) const;
+  void saveAnimationFiles(const std::filesystem::path& programPath,
+                          const std::filesystem::path& architecturePath) const;
 
   // Helper Print functions
   /**

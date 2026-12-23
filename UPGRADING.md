@@ -12,11 +12,11 @@ ABI.
 
 ### Hybrid neutral-atom mapping
 
-The hybrid mapper now exports a `.json` architecture for MQT NAViz playback. Its
-input format stays the same. In C++, use `getAnimationArchitecture` and
-`saveAnimationArchitecture` to retrieve or save the JSON description. Saving an
-animation now raises an error if either output would overwrite the hybrid input
-file.
+The hybrid mapper still reads its own JSON format. To save a schedule for MQT
+NAViz, call `save_animation_files` in Python or `saveAnimationFiles` in C++.
+Both methods now take two paths, one for the program and one for the
+architecture file, in that order. The mapper replaces any existing files at
+these paths.
 
 A `shuttling_speed_factor` of 2 now halves the time for each move, load, and
 store in both the schedule and the animation.

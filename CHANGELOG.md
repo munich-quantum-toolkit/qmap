@@ -24,6 +24,8 @@ releases may include breaking changes.
 
 ### Changed
 
+- 💥 Change `save_animation_files` and `saveAnimationFiles` to take explicit
+  paths for the program and the architecture file ([#1286]) ([**@denialhaag**])
 - 🐛 Make larger shuttling speed factors shorten hybrid schedules and animations
   ([#1286]) ([**@burgholzer**])
 - 💥 Use one JSON architecture file for zoned compilation and MQT NAViz playback

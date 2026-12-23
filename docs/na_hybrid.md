@@ -52,8 +52,9 @@ qc.draw(output="mpl")
 
 ### Load a hybrid NA architecture
 
-The hybrid mapper expects an architecture specification in JSON. This repository
-ships several ready-to-use examples.
+The hybrid mapper reads its own JSON format. In the architecture file,
+`properties` describes the grid and `parameters` gives the gate times,
+fidelities, and shuttling times.
 
 ```{code-cell} ipython3
 
@@ -62,9 +63,6 @@ import tempfile
 import os
 from mqt.qmap.hybrid_mapper import NeutralAtomHybridArchitecture
 
-# Create a minimal architecture from an in-code JSON string and instantiate
-# the NeutralAtomHybridArchitecture using a temporary file. The mapper's
-# constructor expects a filename, so we write the JSON to a temp file first.
 arch_json = '''{
   "name": "example arch",
   "properties": {
@@ -203,21 +201,20 @@ coordinates.
 
 ### Export animation files (optional)
 
-HyRoNA can write animation output files that can be visualized with
-[MQT NAViz](https://github.com/munich-quantum-toolkit/naviz). Typically one has
-to accelerate the shuttling speed for better visualization by setting
-`shuttling_speed_factor`.
+To visualize the schedule in
+[MQT NAViz](https://github.com/munich-quantum-toolkit/naviz), save the program
+and the matching architecture file. The hybrid mapper generates this file from
+the layout and the schedule. Increase `shuttling_speed_factor` to speed up the
+moves.
 
 ```{code-cell} ipython3
 # Re-run scheduling with animation output enabled
 _ = mapper.schedule(verbose=False, create_animation_csv=True, shuttling_speed_factor=100)
 
-# Save the program and architecture with the same base name.
-mapper.save_animation_files("ghz8_hyrona_animation")
+mapper.save_animation_files("ghz8.naviz", "ghz8.json")
 ```
 
-Open `ghz8_hyrona_animation.json` and `ghz8_hyrona_animation.naviz` in MQT NAViz
-to play the animation.
+Open `ghz8.json` and `ghz8.naviz` together in MQT NAViz.
 
 ![Animation](images/hybrid_shuttling.gif)
 

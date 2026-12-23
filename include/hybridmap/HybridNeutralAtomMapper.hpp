@@ -24,6 +24,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -622,7 +623,8 @@ public:
    * @details Lazily converts to AOD if needed, then computes start times with
    * blocking, timing and optional animation.
    * @param verboseArg Enable verbose scheduler output.
-   * @param createAnimationCsv Generate animation CSV artifacts.
+   * @param createAnimationCsv Generate the program and architecture for MQT
+   * NAViz.
    * @param shuttlingSpeedFactor Factor applied to the shuttling speed.
    * @return Scheduler results (timings, animation, metrics).
    */
@@ -635,19 +637,22 @@ public:
   }
 
   /**
-   * @brief Retrieve animation CSV content produced by scheduler.
-   * @return CSV string.
+   * @brief Return the scheduled program for MQT NAViz.
    */
   [[maybe_unused]] [[nodiscard]] std::string getAnimationViz() const {
     return scheduler.getAnimationViz();
   }
 
   /**
-   * @brief Persist animation CSV assets to disk.
-   * @param filename Base filename for output.
+   * @brief Save the scheduled program and architecture for MQT NAViz.
+   * @param programPath Path to the program file.
+   * @param architecturePath Path to the architecture file.
+   * @throws std::runtime_error If an output file cannot be written.
    */
-  [[maybe_unused]] void saveAnimationFiles(const std::string& filename) const {
-    scheduler.saveAnimationFiles(filename);
+  [[maybe_unused]] void
+  saveAnimationFiles(const std::filesystem::path& programPath,
+                     const std::filesystem::path& architecturePath) const {
+    scheduler.saveAnimationFiles(programPath, architecturePath);
   }
 
   void decomposeBridgeGates(qc::QuantumComputation& qc) const;

@@ -7,6 +7,7 @@
 # Licensed under the MIT License
 
 import enum
+import os
 from collections.abc import Sequence
 
 import mqt.core.ir
@@ -255,11 +256,22 @@ class HybridNAMapper:
     ) -> dict[str, float]:
         """Schedule the mapped circuit."""
 
-    def save_animation_files(self, filename: str) -> None:
-        """Replace the filename extension with .naviz and .json to save the program and architecture. Neither file may overwrite the hybrid input."""
+    def save_animation_files(self, program_path: str | os.PathLike, architecture_path: str | os.PathLike) -> None:
+        """Save the scheduled program and architecture for MQT NAViz.
+
+        Call `schedule` with `create_animation_csv=True` first. Existing files at
+        the specified paths are replaced.
+
+        Args:
+            program_path: Path to the program file.
+            architecture_path: Path to the architecture file.
+
+        Raises:
+            RuntimeError: If either file cannot be written.
+        """
 
     def get_animation_viz(self) -> str:
-        """Returns the .naviz event-log content for the last scheduling."""
+        """Return the scheduled program for MQT NAViz."""
 
 class HybridSynthesisMapper:
     """Neutral Atom Mapper that can evaluate different synthesis steps to choose the best one."""

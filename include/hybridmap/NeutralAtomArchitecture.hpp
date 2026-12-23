@@ -25,7 +25,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
 #include <iostream>
 #include <iterator>
 #include <map>
@@ -178,8 +177,6 @@ protected:
   Properties properties{};
   Parameters parameters;
 
-  /// Keep the input path so that playback exports cannot replace it.
-  std::filesystem::path sourcePath;
   std::vector<Location> coordinates;
   qc::SymmetricMatrix<SwapDistance> swapDistances;
   std::vector<std::set<CoordIndex>> nearbyCoordinates;
@@ -209,20 +206,18 @@ public:
   std::string name;
 
   /**
-   * @brief Construct an architecture by loading its JSON description.
-   * @param filename Path to the JSON file.
+   * @brief Load the architecture for the hybrid mapper.
+   * @param filename Path to the architecture file.
    * @details Loads properties and parameters, then derives coordinates,
    * connectivity, and proximity tables.
-   * @throw std::runtime_error If the file cannot be opened or parsed (depending
-   * on JSON loader implementation).
+   * @throw std::runtime_error If the file cannot be opened or parsed.
    */
   explicit NeutralAtomArchitecture(const std::string& filename);
 
   /**
-   * @brief Load (or reload) properties and parameters from JSON.
-   * @param filename Path to the JSON file.
-   * @throw std::runtime_error If the file cannot be opened or parsed (depending
-   * on JSON loader implementation).
+   * @brief Load the properties and parameters for the hybrid mapper.
+   * @param filename Path to the architecture file.
+   * @throw std::runtime_error If the file cannot be opened or parsed.
    */
   void loadJson(const std::string& filename);
 
@@ -587,20 +582,6 @@ public:
   [[nodiscard]] std::string
   getAnimationArchitecture(qc::fp shuttlingSpeedFactor,
                            qc::fp minInteraction = 0) const;
-
-  /// Reject a playback destination that would overwrite the hybrid input.
-  void checkAnimationPath(const std::filesystem::path& path) const;
-
-  /**
-   * @brief Write the architecture to a JSON file for MQT NAViz playback.
-   * @throws std::invalid_argument If the path refers to the hybrid input.
-   * @throws std::runtime_error If the output file cannot be written.
-   * @param filename Path to the JSON architecture file.
-   * @param shuttlingSpeedFactor Scaling factor applied to shuttling speeds.
-   */
-  [[maybe_unused]] void
-  saveAnimationArchitecture(const std::string& filename,
-                            qc::fp shuttlingSpeedFactor) const;
 };
 
 } // namespace na

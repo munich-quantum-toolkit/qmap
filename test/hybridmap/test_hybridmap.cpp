@@ -17,8 +17,12 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 #include <iostream>
+#include <nlohmann/json.hpp>
+#include <nlohmann/json_fwd.hpp>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -232,31 +236,19 @@ TEST_F(NeutralAtomMapperTest, Output) {
   EXPECT_GT(animationViz.size(), 0);
   const auto outputDir = tempDir / "mqt.qmap.animation";
   std::filesystem::create_directories(outputDir);
-  const auto animationPath = outputDir / "test";
-  EXPECT_THROW(
-      mapper.saveAnimationFiles((outputDir / "missing" / "test").string()),
-      std::runtime_error);
-  mapper.saveAnimationFiles(animationPath.string());
-  const auto architecturePath = animationPath.string() + ".json";
-  const auto vizPath = animationPath.string() + ".naviz";
-  EXPECT_TRUE(std::filesystem::exists(architecturePath));
-  EXPECT_GT(std::filesystem::file_size(architecturePath), 0);
-  std::filesystem::remove(architecturePath);
-  EXPECT_TRUE(std::filesystem::exists(vizPath));
-  EXPECT_GT(std::filesystem::file_size(vizPath), 0);
-  std::filesystem::remove(vizPath);
-
-  // Use a copy so a regression cannot overwrite the fixture.
-  std::filesystem::copy_file(testArchitecturePath, architecturePath);
-  const na::NeutralAtomArchitecture input(architecturePath);
-  na::NeutralAtomMapper other(input, mapperParameters);
-  other.map(qc, initialMapping);
-  other.schedule(false, true);
-  EXPECT_THROW(other.saveAnimationFiles(animationPath.string()),
-               std::invalid_argument);
-  EXPECT_FALSE(std::filesystem::exists(vizPath));
-  EXPECT_EQ(std::filesystem::file_size(architecturePath),
-            std::filesystem::file_size(testArchitecturePath));
+  const auto programPath = outputDir / "circuit.naviz";
+  const auto architecturePath = outputDir / "device.json";
+  EXPECT_THROW(mapper.saveAnimationFiles(
+                   outputDir / "missing" / "circuit.naviz", architecturePath),
+               std::runtime_error);
+  mapper.saveAnimationFiles(programPath, architecturePath);
+  std::ostringstream savedProgram;
+  savedProgram << std::ifstream(programPath).rdbuf();
+  EXPECT_EQ(savedProgram.str(), animationViz);
+  const auto architecture =
+      nlohmann::json::parse(std::ifstream(architecturePath));
+  EXPECT_EQ(architecture.at("traps").size(), arch.getNpositions());
+  std::filesystem::remove(programPath);
   std::filesystem::remove(architecturePath);
   std::filesystem::remove(outputDir);
 

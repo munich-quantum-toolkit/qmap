@@ -53,7 +53,7 @@ TEST(NeutralAtomArchitectureMethods, GetIndexRoundTrip) {
   EXPECT_EQ(idxBack, idx);
 }
 
-TEST(NeutralAtomArchitectureMethods, AnimationAPIsProduceContent) {
+TEST(NeutralAtomArchitectureMethods, AnimationArchitecture) {
   const auto arch =
       NeutralAtomArchitecture("architectures/rubidium_shuttling.json");
 
@@ -75,17 +75,6 @@ TEST(NeutralAtomArchitectureMethods, AnimationAPIsProduceContent) {
                std::runtime_error);
   EXPECT_THROW((void)arch.getAnimationArchitecture(1e30),
                std::invalid_argument);
-
-  // Save to temp files
-  const std::filesystem::path tmpArchitecture =
-      std::filesystem::temp_directory_path() / "hybrid.json";
-  arch.saveAnimationArchitecture(tmpArchitecture.string(), 1.0);
-  // Verify files exist and are non-empty
-  ASSERT_TRUE(std::filesystem::exists(tmpArchitecture));
-  EXPECT_GT(std::filesystem::file_size(tmpArchitecture), 0U);
-  // Cleanup best-effort
-  std::error_code ec;
-  std::filesystem::remove(tmpArchitecture, ec);
 }
 
 TEST(NeutralAtomArchitectureMethods, BasicCountsAndOffsetDistance) {
