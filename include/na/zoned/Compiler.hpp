@@ -143,7 +143,8 @@ public:
    * column) in qubit order. Omit to fill the storage arrays automatically.
    * @return The compiled neutral atom computation.
    * @throws std::invalid_argument If the circuit violates the native gate set,
-   * a placement is invalid, or the compiler has too few vacant traps.
+   * a placement is invalid, a CZ pulse would couple unintended pairs, or
+   * the compiler has too few vacant traps.
    */
   [[nodiscard]] auto compile(
       const qc::QuantumComputation& qComp,
@@ -263,6 +264,11 @@ public:
 
     SPDLOG_DEBUG("Generating code...");
     const auto codeGenerationStart = std::chrono::system_clock::now();
+    for (std::size_t layer = 0; layer < decomposedTwoQubitGateLayers.size();
+         ++layer) {
+      architecture.validateCZLayer(placement[2 * layer + 1],
+                                   decomposedTwoQubitGateLayers[layer]);
+    }
     NAComputation code =
         SELF.generate(decomposedSingleQubitGateLayers, placement, routing);
     const auto codeGenerationEnd = std::chrono::system_clock::now();

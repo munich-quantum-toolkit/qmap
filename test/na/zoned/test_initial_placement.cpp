@@ -39,6 +39,22 @@ using Compilers =
     ::testing::Types<RoutingAgnosticCompiler, RoutingAwareCompiler>;
 TYPED_TEST_SUITE(InitialPlacementTest, Compilers);
 
+TYPED_TEST(InitialPlacementTest, RejectUnintendedCZPairs) {
+  auto architecture =
+      Architecture::fromFile(TEST_TWO_STORAGE_ARRAYS_ARCHITECTURE);
+  architecture.playback.interaction = 10;
+  typename TypeParam::Config config;
+  config.schedulerConfig.maxFillingFactor = 1;
+  TypeParam compiler(architecture, config);
+  qc::QuantumComputation circuit(4);
+  circuit.cz(0, 1);
+  // An empty neighboring pair is harmless. Occupying it puts two atoms
+  // from different gates exactly one interaction radius apart.
+  EXPECT_NO_THROW((void)compiler.compile(circuit));
+  circuit.cz(2, 3);
+  EXPECT_THROW((void)compiler.compile(circuit), std::invalid_argument);
+}
+
 TYPED_TEST(InitialPlacementTest, FillsBothStorageArrays) {
   for (const bool reverseRows : {false, true}) {
     SCOPED_TRACE(::testing::Message() << "reverseRows = " << reverseRows);

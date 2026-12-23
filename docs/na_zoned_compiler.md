@@ -161,7 +161,7 @@ arch = ZonedNeutralAtomArchitecture.from_string("""{
   "aods": [{"id": 0, "spacing": 2, "rows": 100, "columns": 100}],
   "movement": {"max_speed": 30},
   "time": {"load": 1, "store": 1, "ry": 1, "rz": 1, "cz": 1, "unit": "us"},
-  "distance": {"interaction": 10, "unit": "um"}
+  "distance": {"interaction": 5, "unit": "um"}
 }""")
 ```
 
@@ -271,7 +271,9 @@ Array-pair IDs are optional and must be unique when supplied.
 CZ instructions use the names of zones with `"role": "cz"`. A zone can cover
 several array pairs. When the architecture supports CZ, both traps of each CZ
 pair must lie in the same zone and within the interaction radius of each other.
-MQT NAViz derives the `global` rotation zone from the array bounds.
+During a pulse, atoms from different pairs must be farther apart than the
+interaction radius. MQT NAViz derives the `global` rotation zone from the array
+bounds.
 
 The `movement`, `time`, and `distance` fields set the playback speed, operation
 times, and interaction radius. Use micrometers and microseconds. The optional

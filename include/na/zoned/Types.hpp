@@ -13,7 +13,6 @@
 #include "ir/operations/Operation.hpp"
 #include "na/zoned/Architecture.hpp"
 
-#include <array>
 #include <memory>
 #include <unordered_map>
 #include <unordered_set>
@@ -26,8 +25,6 @@ using SingleQubitGateRefLayer =
     std::vector<std::reference_wrapper<const qc::Operation>>;
 /// An owning layer of single-qubit gates (used after decomposition).
 using SingleQubitGateLayer = std::vector<std::unique_ptr<const qc::Operation>>;
-/// A pair of qubits as an array that allows iterating over the qubits.
-using QubitPair = std::array<qc::Qubit, 2>;
 /// A list of two-qubit gates representing a two-qubit gate layer.
 using TwoQubitGateLayer = std::vector<QubitPair>;
 /**

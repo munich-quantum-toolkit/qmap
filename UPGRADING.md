@@ -39,6 +39,9 @@ the architecture with `ZonedNeutralAtomArchitecture.from_file` in Python or
 `Architecture::fromFile` in C++. Open the same file with the compiled `.naviz`
 program in MQT NAViz.
 
+Both zoned compilers reject a CZ layer if the pulse would couple unintended
+pairs. Check the interaction radius and the spacing between occupied pairs.
+
 Both zoned compilers now reject unsupported input gates before scheduling when
 the architecture declares its native gates. To enable this check, add
 `native_gates` to the architecture.

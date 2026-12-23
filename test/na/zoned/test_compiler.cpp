@@ -469,7 +469,7 @@ constexpr std::string_view architectureSpecification727 = R"({
   "aods": [{"id": 0, "rows": 100, "columns": 100, "spacing": 2}],
   "movement": {"max_speed": 30},
   "time": {"load": 1, "store": 1, "ry": 1, "rz": 1, "cz": 1, "unit": "us"},
-  "distance": {"interaction": 10, "unit": "um"}
+  "distance": {"interaction": 5, "unit": "um"}
 })";
 
 TEST(RoutingAwareCompilerTest, Issue727) {
@@ -504,7 +504,7 @@ constexpr std::string_view architectureSpecification792 = R"({
   "aods": [{"id": 0, "rows": 10, "columns": 10, "spacing": 2}],
   "movement": {"max_speed": 30},
   "time": {"load": 1, "store": 1, "ry": 1, "rz": 1, "cz": 1, "unit": "us"},
-  "distance": {"interaction": 10, "unit": "um"}
+  "distance": {"interaction": 5, "unit": "um"}
 })";
 
 // this configuration was not used in the original issue. It purposefully
@@ -593,7 +593,7 @@ constexpr std::string_view architectureSpecificationGraphstate = R"({
   "aods": [{"id": 0, "rows": 100, "columns": 100, "spacing": 2}],
   "movement": {"max_speed": 30},
   "time": {"load": 1, "store": 1, "ry": 1, "rz": 1, "cz": 1, "unit": "us"},
-  "distance": {"interaction": 10, "unit": "um"}
+  "distance": {"interaction": 5, "unit": "um"}
 })";
 
 constexpr std::string_view circuitGraphstate = R"(OPENQASM 3.0;

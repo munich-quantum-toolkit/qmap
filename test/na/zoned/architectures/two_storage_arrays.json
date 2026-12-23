@@ -32,5 +32,5 @@
   "aods": [{ "id": 0, "rows": 4, "columns": 4, "spacing": 2 }],
   "movement": { "max_speed": 30 },
   "time": { "load": 1, "store": 1, "ry": 1, "rz": 1, "cz": 1, "unit": "us" },
-  "distance": { "interaction": 10, "unit": "um" }
+  "distance": { "interaction": 5, "unit": "um" }
 }
