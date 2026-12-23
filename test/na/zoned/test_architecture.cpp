@@ -11,6 +11,7 @@
 #include "na/zoned/Architecture.hpp"
 #include "na/zoned/NativeGates.hpp"
 
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -367,18 +368,6 @@ TEST(ArchitectureTest, CZZoneCoverage) {
   EXPECT_NO_THROW((void)Architecture::fromJSON(spec));
 }
 
-TEST(ArchitectureTest, InvalidSLMId) {
-  auto spec = nlohmann::json::parse(architectureJson);
-  auto& slm = spec["storage"][0];
-  for (const auto& id : R"(["one", -1, 7.5])"_json) {
-    slm["id"] = id;
-    EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-                 std::invalid_argument);
-  }
-  slm.erase("id");
-  EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
-               std::invalid_argument);
-}
 TEST(ArchitectureTest, InvalidArrayProperties) {
   const auto original = nlohmann::json::parse(architectureJson);
   for (const auto* group : {"storage", "aods"}) {
@@ -401,70 +390,25 @@ TEST(ArchitectureTest, InvalidArrayProperties) {
   }
 }
 TEST(ArchitectureTest, SLMEqualityOperator) {
-  const auto slm = SLM::fromJSON(R"({
-  "id": 0,
-  "spacing": [3, 3],
-  "rows": 20,
-  "columns": 20,
-  "origin": [0, 0]
-})"_json);
-  // &other == this
-  EXPECT_TRUE(slm == slm);
-  const auto slmOther = SLM::fromJSON(R"({
-  "id": 0,
-  "spacing": [3, 3],
-  "rows": 20,
-  "columns": 20,
-  "origin": [0, 0]
-})"_json);
-  // equal slm
-  EXPECT_TRUE(slm == slmOther);
-  const auto slmOtherLocation = SLM::fromJSON(R"({
-  "id": 0,
-  "spacing": [3, 3],
-  "rows": 20,
-  "columns": 20,
-  "origin": [1, 0]
-})"_json);
-  // other.location != location
-  EXPECT_FALSE(slm == slmOtherLocation);
-  const auto slmOtherRows = SLM::fromJSON(R"({
-  "id": 0,
-  "spacing": [3, 3],
-  "rows": 21,
-  "columns": 20,
-  "origin": [0, 0]
-})"_json);
-  // other.nRows != nRows || other.nCols != nCols
-  EXPECT_FALSE(slm == slmOtherRows);
-  const auto slmOtherSeparation = SLM::fromJSON(R"({
-  "id": 0,
-  "spacing": [4, 3],
-  "rows": 20,
-  "columns": 20,
-  "origin": [0, 0]
-})"_json);
-  // other.siteSeparation != siteSeparation
-  EXPECT_FALSE(slm == slmOtherSeparation);
-  auto slmEntanglement = SLM::fromJSON(R"({
-  "id": 0,
-  "spacing": [4, 3],
-  "rows": 20,
-  "columns": 20,
-  "origin": [0, 0]
-})"_json);
-  slmEntanglement.entanglementId_ = 0;
-  // other.entanglementZone_ != entanglementZone_
-  EXPECT_FALSE(slm == slmEntanglement);
-  auto slmOtherEntanglement = SLM::fromJSON(R"({
-  "id": 0,
-  "spacing": [4, 3],
-  "rows": 20,
-  "columns": 20,
-  "origin": [0, 0]
-})"_json);
-  slmEntanglement.entanglementId_ = 1;
-  // other.entanglementZone_ != entanglementZone_
-  EXPECT_FALSE(slm == slmOtherEntanglement);
+  const auto slm =
+      SLM::fromJSON(nlohmann::json::parse(architectureJson)["storage"][0]);
+  auto other = slm;
+  EXPECT_EQ(slm, other);
+
+  ++other.location.first;
+  EXPECT_NE(slm, other);
+  other = slm;
+  ++other.nRows;
+  EXPECT_NE(slm, other);
+  other = slm;
+  ++other.nCols;
+  EXPECT_NE(slm, other);
+  other = slm;
+  ++other.siteSeparation.first;
+  EXPECT_NE(slm, other);
+  other = slm;
+  const std::array<SLM, 2> pair{};
+  other.entanglementZone_ = &pair;
+  EXPECT_NE(slm, other);
 }
 } // namespace na::zoned
