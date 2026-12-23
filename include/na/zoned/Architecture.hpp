@@ -225,7 +225,7 @@ private:
 public:
   /**
    * @brief Load a zoned architecture from a JSON file.
-   * @param filename Path to the JSON architecture file.
+   * @param filename Path to the architecture file.
    * @return The zoned architecture with its declared array order and native
    * gates.
    * @throws std::invalid_argument If the file cannot be read or the
@@ -290,7 +290,7 @@ public:
   [[nodiscard]] auto toString() const -> std::string;
   /**
    * @brief Write the architecture to a JSON file.
-   * @param filename Path to the JSON architecture file.
+   * @param filename Path to the architecture file.
    * @throws std::runtime_error If arrays are missing or the file cannot be
    * written.
    * @throws std::invalid_argument If IDs are ambiguous, a CZ pair exceeds the

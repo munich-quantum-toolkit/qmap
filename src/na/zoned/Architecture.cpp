@@ -279,8 +279,7 @@ auto Architecture::fromString(std::string_view json) -> Architecture try {
   };
   return fromJSON(Json::parse(json, checkKeys));
 } catch (const Json::exception& e) {
-  throw std::invalid_argument("Invalid architecture JSON: " +
-                              std::string(e.what()));
+  throw std::invalid_argument("Invalid JSON: " + std::string(e.what()));
 }
 
 auto Architecture::fromJSON(const Json& json) -> Architecture try {

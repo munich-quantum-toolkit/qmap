@@ -133,10 +133,10 @@ not involved in a cz-gate are stored.
 
 Both compilers take a
 {py:class}`~mqt.qmap.na.zoned.ZonedNeutralAtomArchitecture`. MQT QMAP and MQT
-NAViz read the same JSON architecture file. Use
+NAViz read the same architecture file. Use
 {py:meth}`~mqt.qmap.na.zoned.ZonedNeutralAtomArchitecture.from_file` to load a
 file or {py:meth}`~mqt.qmap.na.zoned.ZonedNeutralAtomArchitecture.from_string`
-to load JSON text. The
+to load a JSON string. The
 {download}`JSON Schema <../json/na/architecture.schema.json>` describes the file
 format.
 

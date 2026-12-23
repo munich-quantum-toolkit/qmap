@@ -21,7 +21,7 @@ class ZonedNeutralAtomArchitecture:
         """Load a zoned architecture from a JSON file.
 
         Args:
-            filename: Path to the JSON architecture file.
+            filename: Path to the architecture file.
 
         Returns:
             The zoned architecture with its declared array order and native gates.
@@ -48,7 +48,7 @@ class ZonedNeutralAtomArchitecture:
         """Write the architecture to a JSON file.
 
         Args:
-            filename: Path to the JSON architecture file.
+            filename: Path to the architecture file.
 
         Raises:
             RuntimeError: If arrays are missing or the file cannot be written.

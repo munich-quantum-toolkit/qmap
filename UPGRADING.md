@@ -36,11 +36,11 @@ returns `unknown`. An interrupted search cannot certify optimality.
 
 ### Zoned neutral-atom compilation
 
-The zoned compilers and MQT NAViz now share a JSON architecture file. The new
-format replaces both the previous architecture JSON and `.namachine` files. Load
-the architecture with `ZonedNeutralAtomArchitecture.from_file` in Python or
-`Architecture::fromFile` in C++. Open the same file with the compiled `.naviz`
-program in MQT NAViz.
+The zoned compilers and MQT NAViz now share one JSON architecture file. The new
+format replaces the previous JSON format for zoned compilation and the
+`.namachine` format for playback. Load the architecture with
+`ZonedNeutralAtomArchitecture.from_file` in Python or `Architecture::fromFile`
+in C++. Open the same file with the compiled `.naviz` program in MQT NAViz.
 
 Both zoned compilers reject a CZ layer if the pulse would couple unintended
 pairs. Check the interaction radius and the spacing between occupied pairs.
