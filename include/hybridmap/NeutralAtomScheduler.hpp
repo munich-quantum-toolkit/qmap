@@ -17,7 +17,6 @@
 
 #include <cstdint>
 #include <deque>
-#include <fstream>
 #include <map>
 #include <spdlog/spdlog.h>
 #include <sstream>
@@ -154,30 +153,12 @@ public:
   [[nodiscard]] std::string getAnimationViz() const { return animation; }
 
   /**
-   * @brief Write animation artifacts (.naviz/.json) to disk.
-   * @details Uses the stem of the provided filename to derive target paths for
-   * each artifact.
-   * @param filename Base filename (its extension is stripped before appending
-   * artifact extensions).
+   * @brief Save the program and architecture for MQT NAViz playback.
+   * @param filename Replace this path's extension with .naviz and .json.
+   * @throws std::invalid_argument If either path refers to the hybrid input.
+   * @throws std::runtime_error If an output file cannot be written.
    */
-  void saveAnimationFiles(const std::string& filename) const {
-    if (animation.empty() || animationArchitecture.empty()) {
-      SPDLOG_WARN("No animation data to save; did you run schedule() with "
-                  "createAnimationCsv=true?");
-      return;
-    }
-    const auto filenameWithoutExtension =
-        filename.substr(0, filename.find_last_of('.'));
-    const auto filenameViz = filenameWithoutExtension + ".naviz";
-    const auto filenameArchitecture = filenameWithoutExtension + ".json";
-
-    auto file = std::ofstream(filenameViz);
-    file << getAnimationViz();
-    file.close();
-    file.open(filenameArchitecture);
-    file << getAnimationArchitecture();
-    file.close();
-  }
+  void saveAnimationFiles(const std::string& filename) const;
 
   // Helper Print functions
   /**

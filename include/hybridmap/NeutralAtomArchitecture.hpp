@@ -25,7 +25,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <fstream>
+#include <filesystem>
 #include <iostream>
 #include <iterator>
 #include <map>
@@ -178,6 +178,8 @@ protected:
   Properties properties{};
   Parameters parameters;
 
+  /// Keep the input path so that playback exports cannot replace it.
+  std::filesystem::path sourcePath;
   std::vector<Location> coordinates;
   qc::SymmetricMatrix<SwapDistance> swapDistances;
   std::vector<std::set<CoordIndex>> nearbyCoordinates;
@@ -584,17 +586,19 @@ public:
   [[nodiscard]] std::string
   getAnimationArchitecture(qc::fp shuttlingSpeedFactor) const;
 
+  /// Reject a playback destination that would overwrite the hybrid input.
+  void checkAnimationPath(const std::filesystem::path& path) const;
+
   /**
    * @brief Write the architecture to a JSON file for MQT NAViz playback.
+   * @throws std::invalid_argument If the path refers to the hybrid input.
+   * @throws std::runtime_error If the output file cannot be written.
    * @param filename Path to the JSON architecture file.
    * @param shuttlingSpeedFactor Scaling factor applied to shuttling speeds.
    */
   [[maybe_unused]] void
   saveAnimationArchitecture(const std::string& filename,
-                            const qc::fp shuttlingSpeedFactor) const {
-    std::ofstream file(filename);
-    file << getAnimationArchitecture(shuttlingSpeedFactor);
-  }
+                            qc::fp shuttlingSpeedFactor) const;
 };
 
 } // namespace na

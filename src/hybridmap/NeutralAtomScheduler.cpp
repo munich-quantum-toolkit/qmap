@@ -24,13 +24,42 @@
 #include <cstdint>
 #include <cstdlib>
 #include <deque>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <optional>
 #include <spdlog/spdlog.h>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
+
+void na::NeutralAtomScheduler::saveAnimationFiles(
+    const std::string& filename) const {
+  if (animation.empty() || animationArchitecture.empty()) {
+    SPDLOG_WARN("No animation data to save; did you run schedule() with "
+                "createAnimationCsv=true?");
+    return;
+  }
+  const auto program =
+      std::filesystem::path(filename).replace_extension(".naviz");
+  const auto json = std::filesystem::path(filename).replace_extension(".json");
+  arch->checkAnimationPath(program);
+  arch->checkAnimationPath(json);
+
+  const auto write = [](const std::filesystem::path& path,
+                        const std::string& data) {
+    std::ofstream file(path);
+    file << data;
+    file.close();
+    if (!file) {
+      throw std::runtime_error("Cannot write animation file: " + path.string());
+    }
+  };
+  write(program, animation);
+  write(json, animationArchitecture);
+}
 
 na::SchedulerResults na::NeutralAtomScheduler::schedule(
     const qc::QuantumComputation& qc,

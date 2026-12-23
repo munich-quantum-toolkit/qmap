@@ -14,7 +14,9 @@ ABI.
 
 The hybrid mapper now exports a `.json` architecture for MQT NAViz playback. Its
 input format stays the same. In C++, use `getAnimationArchitecture` and
-`saveAnimationArchitecture` to retrieve or save the JSON description.
+`saveAnimationArchitecture` to retrieve or save the JSON description. Saving an
+animation now raises an error if either output would overwrite the hybrid input
+file.
 
 Each call to `map` starts from the initial atom placement. Use
 `HybridSynthesisMapper.append_with_mapping` to continue routing from the current

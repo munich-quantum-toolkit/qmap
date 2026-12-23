@@ -217,7 +217,12 @@ TEST_F(NeutralAtomMapperTest, Output) {
   const auto scheduleResults = mapper.schedule(true, true);
   const auto animationViz = mapper.getAnimationViz();
   EXPECT_GT(animationViz.size(), 0);
-  const auto animationPath = tempDir / "test";
+  const auto outputDir = tempDir / "mqt.qmap.animation";
+  std::filesystem::create_directories(outputDir);
+  const auto animationPath = outputDir / "test";
+  EXPECT_THROW(
+      mapper.saveAnimationFiles((outputDir / "missing" / "test").string()),
+      std::runtime_error);
   mapper.saveAnimationFiles(animationPath.string());
   const auto architecturePath = animationPath.string() + ".json";
   const auto vizPath = animationPath.string() + ".naviz";
@@ -227,6 +232,20 @@ TEST_F(NeutralAtomMapperTest, Output) {
   EXPECT_TRUE(std::filesystem::exists(vizPath));
   EXPECT_GT(std::filesystem::file_size(vizPath), 0);
   std::filesystem::remove(vizPath);
+
+  // Use a copy so a regression cannot overwrite the fixture.
+  std::filesystem::copy_file(testArchitecturePath, architecturePath);
+  const na::NeutralAtomArchitecture input(architecturePath);
+  na::NeutralAtomMapper other(input, mapperParameters);
+  other.map(qc, initialMapping);
+  other.schedule(false, true);
+  EXPECT_THROW(other.saveAnimationFiles(animationPath.string()),
+               std::invalid_argument);
+  EXPECT_FALSE(std::filesystem::exists(vizPath));
+  EXPECT_EQ(std::filesystem::file_size(architecturePath),
+            std::filesystem::file_size(testArchitecturePath));
+  std::filesystem::remove(architecturePath);
+  std::filesystem::remove(outputDir);
 
   std::cout << scheduleResults.toCsv();
 

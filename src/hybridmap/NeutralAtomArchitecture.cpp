@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <nlohmann/json.hpp>
@@ -156,6 +157,7 @@ void NeutralAtomArchitecture::loadJson(const std::string& filename) {
   }
 
   // apply changes to the object
+  sourcePath = std::filesystem::absolute(filename);
   name = jsonData["name"];
 
   createCoordinates();
@@ -270,6 +272,29 @@ NeutralAtomArchitecture::getNN(const CoordIndex idx) const {
   }
   return nn;
 }
+
+void NeutralAtomArchitecture::checkAnimationPath(
+    const std::filesystem::path& path) const {
+  if (std::filesystem::exists(path) && std::filesystem::exists(sourcePath) &&
+      std::filesystem::equivalent(path, sourcePath)) {
+    throw std::invalid_argument(
+        "Animation output would overwrite the hybrid architecture: " +
+        path.string());
+  }
+}
+
+void NeutralAtomArchitecture::saveAnimationArchitecture(
+    const std::string& filename, const qc::fp shuttlingSpeedFactor) const {
+  checkAnimationPath(filename);
+  const auto json = getAnimationArchitecture(shuttlingSpeedFactor);
+  std::ofstream file(filename);
+  file << json;
+  file.close();
+  if (!file) {
+    throw std::runtime_error("Cannot write architecture file: " + filename);
+  }
+}
+
 std::string NeutralAtomArchitecture::getAnimationArchitecture(
     const qc::fp shuttlingSpeedFactor) const {
   if (shuttlingSpeedFactor <= 0) {

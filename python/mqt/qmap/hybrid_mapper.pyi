@@ -256,7 +256,7 @@ class HybridNAMapper:
         """Schedule the mapped circuit."""
 
     def save_animation_files(self, filename: str) -> None:
-        """Save the scheduled program (.naviz) and architecture (.json)."""
+        """Replace the filename extension with .naviz and .json to save the program and architecture. Neither file may overwrite the hybrid input."""
 
     def get_animation_viz(self) -> str:
         """Returns the .naviz event-log content for the last scheduling."""
