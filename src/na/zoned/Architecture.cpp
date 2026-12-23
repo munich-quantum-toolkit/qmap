@@ -41,10 +41,10 @@
 
 namespace na::zoned {
 namespace {
-using Json = nlohmann::json;
+using JSON = nlohmann::json;
 
 /// Reject unknown fields before reading the values in a JSON object.
-void checkFields(const Json& object,
+void checkFields(const JSON& object,
                  std::initializer_list<std::string_view> allowed) {
   if (!object.is_object()) {
     throw std::invalid_argument("Expected an architecture object.");
@@ -57,7 +57,7 @@ void checkFields(const Json& object,
 }
 
 /// Read a nonnegative integer without rounding or wrapping negative values.
-auto unsignedInteger(const Json& object, const char* key, bool positive = false)
+auto unsignedInteger(const JSON& object, const char* key, bool positive = false)
     -> std::size_t {
   if (!object.contains(key) || !object[key].is_number_integer() ||
       object[key] < (positive ? 1 : 0)) {
@@ -111,7 +111,7 @@ auto isPosition(const nlohmann::json& point) -> bool {
 }
 } // namespace
 
-auto AOD::fromJSON(const Json& aodSpec) -> AOD {
+auto AOD::fromJSON(const JSON& aodSpec) -> AOD {
   checkFields(aodSpec, {"id", "spacing", "rows", "columns"});
   AOD aod;
   aod.id = unsignedInteger(aodSpec, "id");
@@ -121,7 +121,7 @@ auto AOD::fromJSON(const Json& aodSpec) -> AOD {
   return aod;
 }
 
-auto SLM::fromJSON(const Json& slmSpec) -> SLM {
+auto SLM::fromJSON(const JSON& slmSpec) -> SLM {
   checkFields(slmSpec, {"id", "origin", "rows", "columns", "spacing"});
   SLM slm;
   slm.id = unsignedInteger(slmSpec, "id");
@@ -264,25 +264,25 @@ auto Architecture::fromFile(const std::string& filename) -> Architecture {
 auto Architecture::fromString(std::string_view json) -> Architecture try {
   // A repeated key can silently replace a gate restriction or an array.
   std::vector<std::set<std::string>> fields;
-  const auto checkKeys = [&](int, Json::parse_event_t event,
-                             const Json& value) {
-    if (event == Json::parse_event_t::object_start) {
+  const auto checkKeys = [&](int, JSON::parse_event_t event,
+                             const JSON& value) {
+    if (event == JSON::parse_event_t::object_start) {
       fields.emplace_back();
-    } else if (event == Json::parse_event_t::object_end) {
+    } else if (event == JSON::parse_event_t::object_end) {
       fields.pop_back();
-    } else if (event == Json::parse_event_t::key &&
+    } else if (event == JSON::parse_event_t::key &&
                !fields.back().insert(value.get<std::string>()).second) {
       throw std::invalid_argument("Duplicate architecture property: " +
                                   value.get<std::string>());
     }
     return true;
   };
-  return fromJSON(Json::parse(json, checkKeys));
-} catch (const Json::exception& e) {
+  return fromJSON(JSON::parse(json, checkKeys));
+} catch (const JSON::exception& e) {
   throw std::invalid_argument("Invalid JSON: " + std::string(e.what()));
 }
 
-auto Architecture::fromJSON(const Json& json) -> Architecture try {
+auto Architecture::fromJSON(const JSON& json) -> Architecture try {
   checkFields(json,
               {"version", "name", "storage", "array_pairs", "zones", "aods",
                "native_gates", "operation_duration", "operation_fidelity",
@@ -340,7 +340,7 @@ auto Architecture::fromJSON(const Json& json) -> Architecture try {
   arch.validate();
   arch.preprocessing();
   return arch;
-} catch (const Json::exception& e) {
+} catch (const JSON::exception& e) {
   throw std::invalid_argument("Invalid architecture field: " +
                               std::string(e.what()));
 }
@@ -408,21 +408,21 @@ auto Architecture::toString() const -> std::string {
   return toJSON().dump(2) + "\n";
 }
 
-auto Architecture::toJSON() const -> Json {
+auto Architecture::toJSON() const -> JSON {
   if (storageZones.empty() || entanglementZones.empty()) {
     throw std::runtime_error(
         "Cannot export an architecture without storage and paired arrays.");
   }
   validate();
-  Json result = {
+  JSON result = {
       {"version", 1},
       {"name", name},
-      {"storage", Json::array()},
-      {"array_pairs", Json::array()},
-      {"zones", Json::array()},
+      {"storage", JSON::array()},
+      {"array_pairs", JSON::array()},
+      {"zones", JSON::array()},
   };
   playback.writeTo(result);
-  const auto array = [](const SLM& slm) -> Json {
+  const auto array = [](const SLM& slm) -> JSON {
     return {{"id", slm.id},
             {"origin", slm.location},
             {"rows", slm.nRows},
@@ -433,7 +433,7 @@ auto Architecture::toJSON() const -> Json {
     result["storage"].push_back(array(*slm));
   }
   for (const auto& pair : entanglementZones) {
-    Json entry = {{"arrays", {array(pair->front()), array(pair->back())}}};
+    JSON entry = {{"arrays", {array(pair->front()), array(pair->back())}}};
     if (const auto id = pair->front().entanglementId_) {
       entry["id"] = *id;
     }
@@ -462,7 +462,7 @@ auto Architecture::toJSON() const -> Json {
                               {"spacing", aod->siteSeparation}});
   }
   const auto calibration = [](double rydberg, double single,
-                              double transfer) -> Json {
+                              double transfer) -> JSON {
     return {{"rydberg_gate", finiteNumber(rydberg)},
             {"single_qubit_gate", finiteNumber(single)},
             {"atom_transfer", finiteNumber(transfer)}};

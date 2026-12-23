@@ -27,7 +27,7 @@
 #include <utility>
 
 namespace na::zoned {
-constexpr std::string_view architectureJson = R"({
+constexpr std::string_view architectureJSON = R"({
   "version": 1,
   "name": "full_compute_store_architecture",
   "operation_duration": {"rydberg_gate": 0.36, "single_qubit_gate": 52, "atom_transfer": 15},
@@ -54,7 +54,7 @@ class TwoZoneArchitectureTest : public ::testing::Test {
 protected:
   Architecture arch;
   TwoZoneArchitectureTest()
-      : arch(Architecture::fromString(architectureJson)) {}
+      : arch(Architecture::fromString(architectureJSON)) {}
 };
 TEST_F(TwoZoneArchitectureTest, Load) {}
 TEST_F(TwoZoneArchitectureTest, Storage) {
@@ -109,7 +109,7 @@ TEST_F(TwoZoneArchitectureTest, NearestEntanglementSite) {
   }
 }
 TEST(ArchitectureTest, NearestSitesAcrossArrays) {
-  auto spec = nlohmann::json::parse(architectureJson);
+  auto spec = nlohmann::json::parse(architectureJSON);
   spec["zones"][0]["from"][1] = 65;
   auto& storage = spec["storage"];
   storage[0].update(
@@ -166,7 +166,7 @@ TEST(ArchitectureTest, ExportEmptyArchitecture) {
   EXPECT_THROW(std::ignore = Architecture{}.toString(), std::runtime_error);
 }
 TEST(ArchitectureTest, MultipleCZTargets) {
-  auto spec = nlohmann::json::parse(architectureJson);
+  auto spec = nlohmann::json::parse(architectureJSON);
   spec["zones"][0]["to"][1] = 85;
   spec["zones"].push_back(
       {{"id", "second"}, {"role", "cz"}, {"from", {0, 86}}, {"to", {65, 105}}});
@@ -206,7 +206,7 @@ TEST(ArchitectureTest, ImportOrderedArraysAndZoneIds) {
 }
 
 TEST(ArchitectureTest, RejectInvalidArchitecture) {
-  const auto original = nlohmann::json::parse(architectureJson);
+  const auto original = nlohmann::json::parse(architectureJSON);
   for (const auto& patch : R"([
     {"version":null}, {"version":2}, {"name":false}, {"name":null},
     {"storage":null}, {"array_pairs":[]}, {"array_pairs":[{"arrays":[]}]},
@@ -245,7 +245,7 @@ TEST(ArchitectureTest, RejectInvalidArchitecture) {
 }
 
 TEST(ArchitectureTest, InteractionRadius) {
-  auto spec = nlohmann::json::parse(architectureJson);
+  auto spec = nlohmann::json::parse(architectureJSON);
   auto& pair = spec["array_pairs"][0]["arrays"];
   // The maximum x and y offsets occur at different ends of their axes.
   pair[1]["origin"] = {7, 78};
@@ -270,7 +270,7 @@ TEST(ArchitectureTest, InvalidNativeGates) {
 }
 TEST(ArchitectureTest, InvalidCalibration) {
   for (const auto* block : {"operation_duration", "operation_fidelity"}) {
-    auto spec = nlohmann::json::parse(architectureJson);
+    auto spec = nlohmann::json::parse(architectureJSON);
     for (const auto* key :
          {"rydberg_gate", "atom_transfer", "single_qubit_gate"}) {
       auto invalid = spec;
@@ -286,7 +286,7 @@ TEST(ArchitectureTest, InvalidCalibration) {
   }
 }
 TEST(ArchitectureTest, InvalidStorage) {
-  auto spec = nlohmann::json::parse(architectureJson);
+  auto spec = nlohmann::json::parse(architectureJSON);
   auto& slms = spec["storage"];
   for (const auto count : {-1, 0}) {
     slms[0]["rows"] = count;
@@ -317,7 +317,7 @@ TEST(ArchitectureTest, InvalidStorage) {
                std::invalid_argument);
 }
 TEST(ArchitectureTest, SharedStorageCoordinates) {
-  auto spec = nlohmann::json::parse(architectureJson);
+  auto spec = nlohmann::json::parse(architectureJSON);
   auto& slms = spec["storage"];
   slms.push_back(
       R"({"id": 3, "rows": 2, "columns": 2, "spacing": [4, 2], "origin": [53, 55]})"_json);
@@ -330,7 +330,7 @@ TEST(ArchitectureTest, SharedStorageCoordinates) {
   EXPECT_NO_THROW(std::ignore = Architecture::fromJSON(spec));
 }
 TEST(ArchitectureTest, PairedTraps) {
-  auto spec = nlohmann::json::parse(architectureJson);
+  auto spec = nlohmann::json::parse(architectureJSON);
   auto& pair = spec["array_pairs"][0]["arrays"];
   for (const auto* dimension : {"rows", "columns"}) {
     pair[1][dimension] = 3;
@@ -348,7 +348,7 @@ TEST(ArchitectureTest, PairedTraps) {
 }
 
 TEST(ArchitectureTest, CZZoneCoverage) {
-  auto spec = nlohmann::json::parse(architectureJson);
+  auto spec = nlohmann::json::parse(architectureJSON);
   auto& ranges = spec["zones"];
   ranges.push_back({{"id", "gap"},
                     {"role", "cz"},
@@ -369,7 +369,7 @@ TEST(ArchitectureTest, CZZoneCoverage) {
 }
 
 TEST(ArchitectureTest, InvalidArrayProperties) {
-  const auto original = nlohmann::json::parse(architectureJson);
+  const auto original = nlohmann::json::parse(architectureJSON);
   for (const auto* group : {"storage", "aods"}) {
     for (const auto* key : {"id", "spacing", "rows", "columns"}) {
       auto spec = original;
@@ -391,7 +391,7 @@ TEST(ArchitectureTest, InvalidArrayProperties) {
 }
 TEST(ArchitectureTest, SLMEqualityOperator) {
   const auto slm =
-      SLM::fromJSON(nlohmann::json::parse(architectureJson)["storage"][0]);
+      SLM::fromJSON(nlohmann::json::parse(architectureJSON)["storage"][0]);
   auto other = slm;
   EXPECT_EQ(slm, other);
 
