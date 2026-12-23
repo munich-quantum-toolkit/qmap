@@ -8,9 +8,31 @@
  * Licensed under the MIT License
  */
 
+#include "hybridmap/NeutralAtomArchitecture.hpp"
 #include "hybridmap/NeutralAtomScheduler.hpp"
+#include "ir/QuantumComputation.hpp"
 
+#include <cmath>
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+#include <nlohmann/json_fwd.hpp>
+
+TEST(NeutralAtomSchedulerTests, PlaybackIncludesOffsetCZPair) {
+  const na::NeutralAtomArchitecture arch(
+      "architectures/rubidium_shuttling.json");
+  na::NeutralAtomScheduler scheduler(arch);
+  // Place the flying atom two columns away, just beyond the grid radius.
+  const auto flying = 2U * arch.getNpositions() + 2U;
+  qc::QuantumComputation circuit(flying + 1);
+  circuit.cz(0, flying);
+  scheduler.schedule(circuit, {{0, 0}}, {{0, 2}}, false, true);
+  const auto playback =
+      nlohmann::json::parse(scheduler.getAnimationArchitecture());
+  const auto spacing = arch.getInterQubitDistance();
+  const auto offset = spacing / arch.getNAodIntermediateLevels();
+  EXPECT_GE(playback.at("distance").at("interaction").get<double>(),
+            std::hypot(2 * spacing + offset, offset));
+}
 
 TEST(NeutralAtomSchedulerTests, SchedulerResultsToMapForPython) {
   // Given some arbitrary scheduler result values

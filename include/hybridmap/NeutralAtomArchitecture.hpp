@@ -581,10 +581,12 @@ public:
   /**
    * @brief Return the architecture as JSON for MQT NAViz playback.
    * @param shuttlingSpeedFactor Scaling factor applied to shuttling speeds.
+   * @param minInteraction Minimum radius needed for the scheduled CZ gates.
    * @return JSON string describing the layout and timing parameters.
    */
   [[nodiscard]] std::string
-  getAnimationArchitecture(qc::fp shuttlingSpeedFactor) const;
+  getAnimationArchitecture(qc::fp shuttlingSpeedFactor,
+                           qc::fp minInteraction = 0) const;
 
   /// Reject a playback destination that would overwrite the hybrid input.
   void checkAnimationPath(const std::filesystem::path& path) const;

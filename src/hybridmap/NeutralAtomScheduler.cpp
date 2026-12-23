@@ -89,8 +89,6 @@ na::SchedulerResults na::NeutralAtomScheduler::schedule(
   if (createAnimationCsv) {
     animationAtoms.emplace(initHwPos, initFaPos, *arch);
     animation += animationAtoms->placeInitAtoms();
-    animationArchitecture =
-        arch->getAnimationArchitecture(shuttlingSpeedFactor);
   }
 
   int index = 0;
@@ -201,6 +199,10 @@ na::SchedulerResults na::NeutralAtomScheduler::schedule(
     if (createAnimationCsv) {
       animation += animationAtoms->opToNaViz(op, maxTime);
     }
+  }
+  if (animationAtoms) {
+    animationArchitecture = arch->getAnimationArchitecture(
+        shuttlingSpeedFactor, animationAtoms->getMaxCZDistance());
   }
   if (verbose) {
     spdlog::info("* schedule end!");

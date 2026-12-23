@@ -16,6 +16,7 @@
 #include "na/ir/operations/AodOperation.hpp"
 #include "na/ir/operations/NAOpType.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
@@ -178,8 +179,15 @@ std::string AnimationAtoms::opToNaViz(const std::unique_ptr<qc::Operation>& op,
     // - All single-qubit gates → rz
   } else if (op->getNqubits() > 1) {
     opString += prefix + "cz {";
-    for (const auto& coordIdx : op->getUsedQubits()) {
+    const auto targets = op->getUsedQubits();
+    const auto& [x, y] = idToCoord.at(coordIdxToId.at(*targets.begin()));
+    for (const auto& coordIdx : targets) {
       const auto id = coordIdxToId.at(coordIdx);
+      // A flying atom can sit just beyond the nominal grid radius. Allow for
+      // rounding both positions to six decimal places in the program.
+      const auto& [otherX, otherY] = idToCoord.at(id);
+      maxCZDistance =
+          std::max(maxCZDistance, std::hypot(otherX - x, otherY - y) + 2e-6);
       opString += " atom" + std::to_string(id) + ",";
     }
     opString.pop_back();

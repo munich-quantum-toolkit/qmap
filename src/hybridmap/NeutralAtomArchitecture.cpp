@@ -297,7 +297,7 @@ void NeutralAtomArchitecture::saveAnimationArchitecture(
 }
 
 std::string NeutralAtomArchitecture::getAnimationArchitecture(
-    const qc::fp shuttlingSpeedFactor) const {
+    const qc::fp shuttlingSpeedFactor, const qc::fp minInteraction) const {
   if (!std::isfinite(shuttlingSpeedFactor) || shuttlingSpeedFactor <= 0) {
     throw std::runtime_error(
         "Shuttling speed factor must be positive, but is " +
@@ -314,7 +314,7 @@ std::string NeutralAtomArchitecture::getAnimationArchitecture(
       .ry = getGateTime("x"),
       .rz = getGateTime("x"),
       .cz = getGateTime("cz"),
-      .interaction = getInteractionRadius() * spacing,
+      .interaction = std::max(getInteractionRadius() * spacing, minInteraction),
   };
   const nlohmann::json zone = {
       {"id", "hybrid"},
