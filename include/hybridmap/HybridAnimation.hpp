@@ -38,7 +38,6 @@ protected:
   /** Map from atom id to continuous (x,y) coordinates. */
   std::map<HwQubit, std::pair<qc::fp, qc::fp>> idToCoord;
   const NeutralAtomArchitecture* arch;
-  qc::fp maxCZDistance = 0;
 
   /**
    * @brief Initialize coordinate/id maps from initial hardware and ancilla
@@ -94,11 +93,6 @@ public:
    */
   std::string opToNaViz(const std::unique_ptr<qc::Operation>& op,
                         qc::fp startTime);
-
-  /// Return the playback radius needed to include each named CZ pair.
-  [[nodiscard]] auto getMaxCZDistance() const -> qc::fp {
-    return maxCZDistance;
-  }
 };
 
 } // namespace na

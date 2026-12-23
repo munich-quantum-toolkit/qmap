@@ -17,7 +17,7 @@
 
 #include <cstdint>
 #include <deque>
-#include <filesystem>
+#include <fstream>
 #include <map>
 #include <spdlog/spdlog.h>
 #include <sstream>
@@ -105,7 +105,7 @@ class NeutralAtomScheduler {
 protected:
   const NeutralAtomArchitecture* arch;
   std::string animation;
-  std::string animationArchitecture;
+  std::string animationMachine;
 
 public:
   NeutralAtomScheduler() = delete;
@@ -126,9 +126,9 @@ public:
    * @param initFaPos Initial AOD focus array positions indexed by hardware
    * qubit.
    * @param verbose If true, prints progress and summary to stdout.
-   * @param createAnimationCsv If true, generate the program and architecture
-   * for MQT NAViz.
-   * @param shuttlingSpeedFactor Factor applied to the shuttling speed
+   * @param createAnimationCsv If true, records animation artifacts
+   * (.naviz/.namachine).
+   * @param shuttlingSpeedFactor Factor scaling AOD move/activation durations
    * (1.0 = unchanged).
    * @return SchedulerResults containing makespan, idle time, fidelity metrics,
    * and operation counts.
@@ -140,26 +140,47 @@ public:
                             qc::fp shuttlingSpeedFactor = 1.0);
 
   /**
-   * @brief Return the architecture as JSON for MQT NAViz playback.
+   * @brief Retrieve machine/layout description (.namachine content).
+   * @return Machine description string.
    * @note Populated only if schedule() ran with createAnimationCsv=true.
    */
-  [[nodiscard]] std::string getAnimationArchitecture() const {
-    return animationArchitecture;
+  [[nodiscard]] std::string getAnimationMachine() const {
+    return animationMachine;
   }
   /**
-   * @brief Return the program for MQT NAViz.
+   * @brief Retrieve visualization event log (.naviz content).
+   * @return Event log string.
    * @note Populated only if schedule() ran with createAnimationCsv=true.
    */
   [[nodiscard]] std::string getAnimationViz() const { return animation; }
 
   /**
-   * @brief Save the scheduled program and architecture for MQT NAViz.
-   * @param programPath Path to the program file.
-   * @param architecturePath Path to the architecture file.
-   * @throws std::runtime_error If an output file cannot be written.
+   * @brief Write animation artifacts (.naviz/.namachine) to disk.
+   * @details Uses the stem of the provided filename to derive target paths for
+   * each artifact.
+   * @param filename Base filename (its extension is stripped before appending
+   * artifact extensions).
    */
-  void saveAnimationFiles(const std::filesystem::path& programPath,
-                          const std::filesystem::path& architecturePath) const;
+  void saveAnimationFiles(const std::string& filename) const {
+    if (animation.empty() || animationMachine.empty()) {
+      SPDLOG_WARN("No animation data to save; did you run schedule() with "
+                  "createAnimationCsv=true?");
+      return;
+    }
+    const auto filenameWithoutExtension =
+        filename.substr(0, filename.find_last_of('.'));
+    const auto filenameViz = filenameWithoutExtension + ".naviz";
+    const auto filenameMachine = filenameWithoutExtension + ".namachine";
+
+    // save animation
+    auto file = std::ofstream(filenameViz);
+    file << getAnimationViz();
+    file.close();
+    // save machine
+    file.open(filenameMachine);
+    file << getAnimationMachine();
+    file.close();
+  }
 
   // Helper Print functions
   /**

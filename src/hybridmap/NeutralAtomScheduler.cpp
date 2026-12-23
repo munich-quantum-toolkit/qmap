@@ -24,37 +24,13 @@
 #include <cstdint>
 #include <cstdlib>
 #include <deque>
-#include <filesystem>
-#include <fstream>
 #include <map>
 #include <memory>
 #include <optional>
 #include <spdlog/spdlog.h>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
-
-void na::NeutralAtomScheduler::saveAnimationFiles(
-    const std::filesystem::path& programPath,
-    const std::filesystem::path& architecturePath) const {
-  if (animation.empty() || animationArchitecture.empty()) {
-    SPDLOG_WARN("No animation data to save; did you run schedule() with "
-                "createAnimationCsv=true?");
-    return;
-  }
-  const auto write = [](const std::filesystem::path& path,
-                        const std::string& data) {
-    std::ofstream file(path);
-    file << data;
-    file.close();
-    if (!file) {
-      throw std::runtime_error("Cannot write animation file: " + path.string());
-    }
-  };
-  write(programPath, animation);
-  write(architecturePath, animationArchitecture);
-}
 
 na::SchedulerResults na::NeutralAtomScheduler::schedule(
     const qc::QuantumComputation& qc,
@@ -62,11 +38,7 @@ na::SchedulerResults na::NeutralAtomScheduler::schedule(
     const std::map<HwQubit, CoordIndex>& initFaPos, const bool verbose,
     const bool createAnimationCsv, const qc::fp shuttlingSpeedFactor) {
   animation.clear();
-  animationArchitecture.clear();
-  if (!std::isfinite(shuttlingSpeedFactor) || shuttlingSpeedFactor <= 0) {
-    throw std::invalid_argument(
-        "Shuttling speed factor must be finite and positive.");
-  }
+  animationMachine.clear();
   if (verbose) {
     spdlog::info("* schedule start!");
   }
@@ -84,6 +56,7 @@ na::SchedulerResults na::NeutralAtomScheduler::schedule(
   if (createAnimationCsv) {
     animationAtoms.emplace(initHwPos, initFaPos, *arch);
     animation += animationAtoms->placeInitAtoms();
+    animationMachine = arch->getAnimationMachine(shuttlingSpeedFactor);
   }
 
   int index = 0;
@@ -106,7 +79,7 @@ na::SchedulerResults na::NeutralAtomScheduler::schedule(
     const auto qubits = op->getUsedQubits();
     auto opTime = arch->getOpTime(op.get());
     if (isAodOperation(*op)) {
-      opTime /= shuttlingSpeedFactor;
+      opTime *= shuttlingSpeedFactor;
     }
     const auto opFidelity = arch->getOpFidelity(op.get());
 
@@ -194,10 +167,6 @@ na::SchedulerResults na::NeutralAtomScheduler::schedule(
     if (createAnimationCsv) {
       animation += animationAtoms->opToNaViz(op, maxTime);
     }
-  }
-  if (animationAtoms) {
-    animationArchitecture = arch->getAnimationArchitecture(
-        shuttlingSpeedFactor, animationAtoms->getMaxCZDistance());
   }
   if (verbose) {
     spdlog::info("* schedule end!");

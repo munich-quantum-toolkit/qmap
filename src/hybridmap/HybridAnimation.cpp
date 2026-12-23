@@ -16,17 +16,13 @@
 #include "na/ir/operations/AodOperation.hpp"
 #include "na/ir/operations/NAOpType.hpp"
 
-#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
-#include <iomanip>
-#include <ios>
 #include <limits>
 #include <map>
 #include <memory>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 
@@ -71,22 +67,17 @@ std::string AnimationAtoms::placeInitAtoms() const {
 }
 std::string AnimationAtoms::opToNaViz(const std::unique_ptr<qc::Operation>& op,
                                       qc::fp startTime) {
-  // Rounding each start time to six decimal places can start a CZ before a
-  // fast move ends. Keep the extra digits in fixed notation for MQT NAViz.
-  std::ostringstream timestamp;
-  timestamp << '@' << std::fixed << std::setprecision(9) << startTime << ' ';
-  const auto prefix = timestamp.str();
   std::string opString;
 
   if (hasNAOpType(*op, NAOpType::AodActivate)) {
-    opString += prefix + "load [\n";
+    opString += "@" + std::to_string(startTime) + " load [\n";
     for (const auto& coordIdx : op->getTargets()) {
       const auto id = coordIdxToId.at(coordIdx);
       opString += "\t atom" + std::to_string(id) + "\n";
     }
     opString += "]\n";
   } else if (hasNAOpType(*op, NAOpType::AodDeactivate)) {
-    opString += prefix + "store [\n";
+    opString += "@" + std::to_string(startTime) + " store [\n";
     for (const auto& coordIdx : op->getTargets()) {
       const auto id = coordIdxToId.at(coordIdx);
       opString += "\t atom" + std::to_string(id) + "\n";
@@ -154,8 +145,9 @@ std::string AnimationAtoms::opToNaViz(const std::unique_ptr<qc::Operation>& op,
           // Y coord is the same as before if no matching start is found.
           newY = idToCoord.at(id).second;
         }
-        opString += prefix + "move (" + std::to_string(newX) + ", " +
-                    std::to_string(newY) + ") atom" + std::to_string(id) + "\n";
+        opString += "@" + std::to_string(startTime) + " move (" +
+                    std::to_string(newX) + ", " + std::to_string(newY) +
+                    ") atom" + std::to_string(id) + "\n";
         auto& coords = idToCoord.at(id);
         coords.first = newX;
         coords.second = newY;
@@ -178,16 +170,9 @@ std::string AnimationAtoms::opToNaViz(const std::unique_ptr<qc::Operation>& op,
     // - All multi-qubit gates → cz
     // - All single-qubit gates → rz
   } else if (op->getNqubits() > 1) {
-    opString += prefix + "cz {";
-    const auto targets = op->getUsedQubits();
-    const auto& [x, y] = idToCoord.at(coordIdxToId.at(*targets.begin()));
-    for (const auto& coordIdx : targets) {
+    opString += "@" + std::to_string(startTime) + " cz {";
+    for (const auto& coordIdx : op->getUsedQubits()) {
       const auto id = coordIdxToId.at(coordIdx);
-      // A flying atom can sit just beyond the nominal grid radius. Allow for
-      // rounding both positions to six decimal places in the program.
-      const auto& [otherX, otherY] = idToCoord.at(id);
-      maxCZDistance =
-          std::max(maxCZDistance, std::hypot(otherX - x, otherY - y) + 2e-6);
       opString += " atom" + std::to_string(id) + ",";
     }
     opString.pop_back();
@@ -196,7 +181,8 @@ std::string AnimationAtoms::opToNaViz(const std::unique_ptr<qc::Operation>& op,
     // single qubit gate
     const auto coordIdx = op->getTargets().front();
     const auto id = coordIdxToId.at(coordIdx);
-    opString += prefix + "rz 1 atom" + std::to_string(id) + "\n";
+    opString += "@" + std::to_string(startTime) + " rz 1" + " atom" +
+                std::to_string(id) + "\n";
   }
 
   return opString;

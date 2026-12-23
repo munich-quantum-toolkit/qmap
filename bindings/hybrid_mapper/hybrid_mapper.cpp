@@ -18,7 +18,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <nanobind/nanobind.h>
-#include <nanobind/stl/filesystem.h>    // NOLINT(misc-include-cleaner)
 #include <nanobind/stl/map.h>           // NOLINT(misc-include-cleaner)
 #include <nanobind/stl/set.h>           // NOLINT(misc-include-cleaner)
 #include <nanobind/stl/string.h>        // NOLINT(misc-include-cleaner)
@@ -207,20 +206,11 @@ NB_MODULE(MQT_QMAP_MODULE_NAME, m) {
           "Schedule the mapped circuit.", "verbose"_a = false,
           "create_animation_csv"_a = false, "shuttling_speed_factor"_a = 1.0)
       .def("save_animation_files", &na::NeutralAtomMapper::saveAnimationFiles,
-           R"pb(Save the scheduled program and architecture for MQT NAViz.
-
-Call `schedule` with `create_animation_csv=True` first. Existing files at
-the specified paths are replaced.
-
-Args:
-    program_path: Path to the program file.
-    architecture_path: Path to the architecture file.
-
-Raises:
-    RuntimeError: If either file cannot be written.)pb",
-           "program_path"_a, "architecture_path"_a)
+           "Saves the animation files (.naviz and .namachine) for the "
+           "scheduling.",
+           "filename"_a)
       .def("get_animation_viz", &na::NeutralAtomMapper::getAnimationViz,
-           "Return the scheduled program for MQT NAViz.");
+           "Returns the .naviz event-log content for the last scheduling.");
 
   nb::class_<na::HybridSynthesisMapper>(
       m, "HybridSynthesisMapper",

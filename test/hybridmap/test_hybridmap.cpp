@@ -17,12 +17,8 @@
 
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <gtest/gtest.h>
 #include <iostream>
-#include <nlohmann/json.hpp>
-#include <nlohmann/json_fwd.hpp>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -183,20 +179,7 @@ TEST_F(NeutralAtomMapperTest, MapRestoresPlacementAfterShuttling) {
 
   mapper.map(circuit, na::Identity);
   EXPECT_EQ(mapper.getMappedQcQasm(), routed);
-  const auto schedule = mapper.schedule(false, true);
-  EXPECT_EQ(schedule.nCZs, 1U);
-  // Only shuttling precedes the CZ, so its start time scales with the speed.
-  const auto czStart = [&] {
-    const auto program = mapper.getAnimationViz();
-    const auto at = program.rfind('@', program.find(" cz {"));
-    return std::stod(program.substr(at + 1));
-  };
-  const auto start = czStart();
-  constexpr auto speed = 300000.;
-  EXPECT_LT(mapper.schedule(false, true, speed).totalExecutionTime,
-            schedule.totalExecutionTime);
-  EXPECT_NEAR(czStart(), start / speed, 1e-9);
-  EXPECT_THROW((void)mapper.schedule(false, false, 0), std::invalid_argument);
+  EXPECT_EQ(mapper.schedule(false, true).nCZs, 1U);
 }
 
 TEST_F(NeutralAtomMapperTest, Output) {
@@ -234,23 +217,16 @@ TEST_F(NeutralAtomMapperTest, Output) {
   const auto scheduleResults = mapper.schedule(true, true);
   const auto animationViz = mapper.getAnimationViz();
   EXPECT_GT(animationViz.size(), 0);
-  const auto outputDir = tempDir / "mqt.qmap.animation";
-  std::filesystem::create_directories(outputDir);
-  const auto programPath = outputDir / "circuit.naviz";
-  const auto architecturePath = outputDir / "device.json";
-  EXPECT_THROW(mapper.saveAnimationFiles(
-                   outputDir / "missing" / "circuit.naviz", architecturePath),
-               std::runtime_error);
-  mapper.saveAnimationFiles(programPath, architecturePath);
-  std::ostringstream savedProgram;
-  savedProgram << std::ifstream(programPath).rdbuf();
-  EXPECT_EQ(savedProgram.str(), animationViz);
-  const auto architecture =
-      nlohmann::json::parse(std::ifstream(architecturePath));
-  EXPECT_EQ(architecture.at("traps").size(), arch.getNpositions());
-  std::filesystem::remove(programPath);
-  std::filesystem::remove(architecturePath);
-  std::filesystem::remove(outputDir);
+  const auto animationPath = tempDir / "test";
+  mapper.saveAnimationFiles(animationPath.string());
+  const auto machinePath = animationPath.string() + ".namachine";
+  const auto vizPath = animationPath.string() + ".naviz";
+  EXPECT_TRUE(std::filesystem::exists(machinePath));
+  EXPECT_GT(std::filesystem::file_size(machinePath), 0);
+  std::filesystem::remove(machinePath);
+  EXPECT_TRUE(std::filesystem::exists(vizPath));
+  EXPECT_GT(std::filesystem::file_size(vizPath), 0);
+  std::filesystem::remove(vizPath);
 
   std::cout << scheduleResults.toCsv();
 

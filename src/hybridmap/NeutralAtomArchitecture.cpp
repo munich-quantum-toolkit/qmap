@@ -16,7 +16,6 @@
 #include "ir/Definitions.hpp"
 #include "ir/operations/OpType.hpp"
 #include "ir/operations/Operation.hpp"
-#include "na/Playback.hpp"
 #include "na/ir/entities/Location.hpp"
 #include "na/ir/operations/AodOperation.hpp"
 #include "na/ir/operations/NAOpType.hpp"
@@ -30,7 +29,6 @@
 #include <fstream>
 #include <map>
 #include <nlohmann/json.hpp>
-#include <nlohmann/json_fwd.hpp>
 #include <numbers> // added
 #include <ranges>
 #include <set>
@@ -46,7 +44,7 @@ void NeutralAtomArchitecture::loadJson(const std::string& filename) {
   std::ifstream architectureFile(filename);
 
   if (!architectureFile.is_open()) {
-    throw std::runtime_error("Cannot open architecture file: " + filename);
+    throw std::runtime_error("Could not open file " + filename);
   }
   try {
     architectureFile >> jsonData;
@@ -152,8 +150,8 @@ void NeutralAtomArchitecture::loadJson(const std::string& filename) {
     };
 
   } catch (std::exception& e) {
-    throw std::runtime_error("Cannot parse architecture file: " + filename +
-                             ": " + e.what());
+    throw std::runtime_error("Could not parse JSON file " + filename + ": " +
+                             e.what());
   }
 
   // apply changes to the object
@@ -271,51 +269,60 @@ NeutralAtomArchitecture::getNN(const CoordIndex idx) const {
   }
   return nn;
 }
-
-std::string NeutralAtomArchitecture::getAnimationArchitecture(
-    const qc::fp shuttlingSpeedFactor, const qc::fp minInteraction) const {
-  if (!std::isfinite(shuttlingSpeedFactor) || shuttlingSpeedFactor <= 0) {
+std::string NeutralAtomArchitecture::getAnimationMachine(
+    const qc::fp shuttlingSpeedFactor) const {
+  if (shuttlingSpeedFactor <= 0) {
     throw std::runtime_error(
         "Shuttling speed factor must be positive, but is " +
         std::to_string(shuttlingSpeedFactor));
   }
-  const auto spacing = getInterQubitDistance();
-  const Playback playback{
-      // MQT NAViz uses a smooth move whose peak speed is 1.5 times its
-      // average speed. The scheduler uses the average speed.
-      .maxSpeed =
-          1.5 * getShuttlingTime(NAOpType::AodMove) * shuttlingSpeedFactor,
-      .load = getShuttlingTime(NAOpType::AodActivate) / shuttlingSpeedFactor,
-      .store = getShuttlingTime(NAOpType::AodDeactivate) / shuttlingSpeedFactor,
-      .ry = getGateTime("x"),
-      .rz = getGateTime("x"),
-      .cz = getGateTime("cz"),
-      .interaction = std::max(getInteractionRadius() * spacing, minInteraction),
-  };
-  const nlohmann::json zone = {
-      {"id", "hybrid"},
-      {"from", {-spacing, -spacing}},
-      {"to", {(getNcolumns() + 1) * spacing, (getNrows() + 1) * spacing}},
-  };
-  nlohmann::json architecture = {
-      {"version", 1},
-      {"name", "Hybrid_" + name},
-      {"zones", {zone}},
-      {"traps", nlohmann::json::array()},
-  };
-  playback.writeTo(architecture);
-  for (size_t col = 0; col < getNcolumns(); ++col) {
-    for (size_t row = 0; row < getNrows(); ++row) {
-      const auto index = col + (row * getNcolumns());
-      const auto x = static_cast<qc::fp>(col) * spacing;
-      const auto y = static_cast<qc::fp>(row) * spacing;
-      architecture["traps"].push_back({
-          {"id", "trap" + std::to_string(index)},
-          {"position", {x, y}},
-      });
+  std::string animationMachine = "name: \"Hybrid_" + name + "\"\n";
+
+  animationMachine += "movement {\n\tmax_speed: " +
+                      std::to_string(getShuttlingTime(NAOpType::AodMove) *
+                                     shuttlingSpeedFactor) +
+                      "\n}\n";
+
+  animationMachine += "time {\n\tload: " +
+                      std::to_string(getShuttlingTime(NAOpType::AodActivate) /
+                                     shuttlingSpeedFactor) +
+                      "\n\tstore: " +
+                      std::to_string(getShuttlingTime(NAOpType::AodDeactivate) /
+                                     shuttlingSpeedFactor) +
+                      "\n\trz: " + std::to_string(getGateTime("x")) +
+                      "\n\try: " + std::to_string(getGateTime("x")) +
+                      "\n\tcz: " + std::to_string(getGateTime("cz")) +
+                      "\n\tunit: \"us\"\n}\n";
+
+  animationMachine +=
+      "distance {\n\tinteraction: " +
+      std::to_string(getInteractionRadius() * getInterQubitDistance()) +
+      "\n\tunit: \"um\"\n}\n";
+  const auto zoneStart = -getInterQubitDistance();
+  const auto zoneEndX =
+      getNcolumns() * getInterQubitDistance() + getInterQubitDistance();
+  const auto zoneEndY =
+      getNrows() * getInterQubitDistance() + getInterQubitDistance();
+  animationMachine += "zone hybrid {\n\tfrom: (" + std::to_string(zoneStart) +
+                      ", " + std::to_string(zoneStart) + ")\n\tto: (" +
+                      std::to_string(zoneEndX) + ", " +
+                      std::to_string(zoneEndY) + ") \n}\n";
+
+  for (size_t colIdx = 0; colIdx < getNcolumns(); colIdx++) {
+    for (size_t rowIdx = 0; rowIdx < getNrows(); rowIdx++) {
+      const auto coordIdx = colIdx + (rowIdx * getNcolumns());
+      animationMachine += "trap trap" + std::to_string(coordIdx) +
+                          " {\n\tposition: (" +
+                          std::to_string(static_cast<qc::fp>(colIdx) *
+                                         getInterQubitDistance()) +
+                          ", " +
+                          std::to_string(static_cast<qc::fp>(rowIdx) *
+                                         getInterQubitDistance()) +
+                          ")\n}\n";
     }
   }
-  return architecture.dump(2) + "\n";
+
+  return animationMachine;
 }
 
 qc::fp NeutralAtomArchitecture::getOpTime(const qc::Operation* op) const {

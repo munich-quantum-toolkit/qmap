@@ -25,6 +25,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <fstream>
 #include <iostream>
 #include <iterator>
 #include <map>
@@ -206,18 +207,20 @@ public:
   std::string name;
 
   /**
-   * @brief Load the architecture for the hybrid mapper.
-   * @param filename Path to the architecture file.
+   * @brief Construct an architecture by loading its JSON description.
+   * @param filename Path to the JSON file.
    * @details Loads properties and parameters, then derives coordinates,
    * connectivity, and proximity tables.
-   * @throw std::runtime_error If the file cannot be opened or parsed.
+   * @throw std::runtime_error If the file cannot be opened or parsed (depending
+   * on JSON loader implementation).
    */
   explicit NeutralAtomArchitecture(const std::string& filename);
 
   /**
-   * @brief Load the properties and parameters for the hybrid mapper.
-   * @param filename Path to the architecture file.
-   * @throw std::runtime_error If the file cannot be opened or parsed.
+   * @brief Load (or reload) properties and parameters from JSON.
+   * @param filename Path to the JSON file.
+   * @throw std::runtime_error If the file cannot be opened or parsed (depending
+   * on JSON loader implementation).
    */
   void loadJson(const std::string& filename);
 
@@ -574,14 +577,24 @@ public:
   }
 
   /**
-   * @brief Return the architecture as JSON for MQT NAViz playback.
+   * @brief Generate CSV content describing the device for animation.
    * @param shuttlingSpeedFactor Scaling factor applied to shuttling speeds.
-   * @param minInteraction Minimum radius needed for the scheduled CZ gates.
-   * @return JSON string describing the layout and timing parameters.
+   * @return CSV string describing layout and timing parameters.
    */
   [[nodiscard]] std::string
-  getAnimationArchitecture(qc::fp shuttlingSpeedFactor,
-                           qc::fp minInteraction = 0) const;
+  getAnimationMachine(qc::fp shuttlingSpeedFactor) const;
+
+  /**
+   * @brief Save the device animation CSV to a file.
+   * @param filename Output CSV filename.
+   * @param shuttlingSpeedFactor Scaling factor applied to shuttling speeds.
+   */
+  [[maybe_unused]] void
+  saveAnimationMachine(const std::string& filename,
+                       const qc::fp shuttlingSpeedFactor) const {
+    std::ofstream file(filename);
+    file << getAnimationMachine(shuttlingSpeedFactor);
+  }
 };
 
 } // namespace na
