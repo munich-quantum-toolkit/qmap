@@ -127,7 +127,7 @@ public:
    * @param verbose If true, prints progress and summary to stdout.
    * @param createAnimationCsv If true, records animation artifacts
    * (.naviz/.json).
-   * @param shuttlingSpeedFactor Factor scaling AOD move/activation durations
+   * @param shuttlingSpeedFactor Factor applied to the shuttling speed
    * (1.0 = unchanged).
    * @return SchedulerResults containing makespan, idle time, fidelity metrics,
    * and operation counts.

@@ -68,6 +68,10 @@ na::SchedulerResults na::NeutralAtomScheduler::schedule(
     const bool createAnimationCsv, const qc::fp shuttlingSpeedFactor) {
   animation.clear();
   animationArchitecture.clear();
+  if (!std::isfinite(shuttlingSpeedFactor) || shuttlingSpeedFactor <= 0) {
+    throw std::invalid_argument(
+        "Shuttling speed factor must be finite and positive.");
+  }
   if (verbose) {
     spdlog::info("* schedule start!");
   }
@@ -109,7 +113,7 @@ na::SchedulerResults na::NeutralAtomScheduler::schedule(
     const auto qubits = op->getUsedQubits();
     auto opTime = arch->getOpTime(op.get());
     if (isAodOperation(*op)) {
-      opTime *= shuttlingSpeedFactor;
+      opTime /= shuttlingSpeedFactor;
     }
     const auto opFidelity = arch->getOpFidelity(op.get());
 

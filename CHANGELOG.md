@@ -24,6 +24,8 @@ releases may include breaking changes.
 
 ### Changed
 
+- 🐛 Make larger shuttling speed factors shorten hybrid schedules and animations
+  ([#1286]) ([**@burgholzer**])
 - 💥 Use one JSON architecture file for zoned compilation and MQT NAViz playback
   ([#1283], [#1286]) ([**@denialhaag**], [**@burgholzer**])
 - 🐛 Require distinct trap positions, matching dimensions for paired arrays, and

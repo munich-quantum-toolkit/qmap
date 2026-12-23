@@ -18,6 +18,9 @@ input format stays the same. In C++, use `getAnimationArchitecture` and
 animation now raises an error if either output would overwrite the hybrid input
 file.
 
+A `shuttling_speed_factor` of 2 now halves the time for each move, load, and
+store in both the schedule and the animation.
+
 Each call to `map` starts from the initial atom placement. Use
 `HybridSynthesisMapper.append_with_mapping` to continue routing from the current
 placement. To export native operations, use `get_mapped_qc_aod_qasm`. The

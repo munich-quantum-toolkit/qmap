@@ -10,6 +10,7 @@
 
 #include "hybridmap/NeutralAtomArchitecture.hpp"
 #include "hybridmap/NeutralAtomDefinitions.hpp"
+#include "na/ir/operations/NAOpType.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -64,6 +65,8 @@ TEST(NeutralAtomArchitectureMethods, AnimationAPIsProduceContent) {
   EXPECT_EQ(architecture.at("traps").at(0).at("position"),
             (nlohmann::json{0, 0}));
   EXPECT_EQ(architecture.at("time").at("unit"), "us");
+  EXPECT_EQ(architecture.at("movement").at("max_speed"),
+            1.5 * arch.getShuttlingTime(NAOpType::AodMove));
   EXPECT_EQ(architecture.at("distance").at("interaction"),
             arch.getInteractionRadius() * arch.getInterQubitDistance());
 

@@ -305,7 +305,10 @@ std::string NeutralAtomArchitecture::getAnimationArchitecture(
   }
   const auto spacing = getInterQubitDistance();
   const Playback playback{
-      .maxSpeed = getShuttlingTime(NAOpType::AodMove) * shuttlingSpeedFactor,
+      // MQT NAViz uses a smooth move whose peak speed is 1.5 times its
+      // average speed. The scheduler uses the average speed.
+      .maxSpeed =
+          1.5 * getShuttlingTime(NAOpType::AodMove) * shuttlingSpeedFactor,
       .load = getShuttlingTime(NAOpType::AodActivate) / shuttlingSpeedFactor,
       .store = getShuttlingTime(NAOpType::AodDeactivate) / shuttlingSpeedFactor,
       .ry = getGateTime("x"),

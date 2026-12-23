@@ -623,7 +623,7 @@ public:
    * blocking, timing and optional animation.
    * @param verboseArg Enable verbose scheduler output.
    * @param createAnimationCsv Generate animation CSV artifacts.
-   * @param shuttlingSpeedFactor Factor to scale shuttling durations.
+   * @param shuttlingSpeedFactor Factor applied to the shuttling speed.
    * @return Scheduler results (timings, animation, metrics).
    */
   [[maybe_unused]] SchedulerResults

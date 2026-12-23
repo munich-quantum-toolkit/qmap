@@ -20,9 +20,12 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
+#include <iomanip>
+#include <ios>
 #include <limits>
 #include <map>
 #include <memory>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 
@@ -67,17 +70,22 @@ std::string AnimationAtoms::placeInitAtoms() const {
 }
 std::string AnimationAtoms::opToNaViz(const std::unique_ptr<qc::Operation>& op,
                                       qc::fp startTime) {
+  // Rounding each start time to six decimal places can start a CZ before a
+  // fast move ends. Keep the extra digits in fixed notation for MQT NAViz.
+  std::ostringstream timestamp;
+  timestamp << '@' << std::fixed << std::setprecision(9) << startTime << ' ';
+  const auto prefix = timestamp.str();
   std::string opString;
 
   if (hasNAOpType(*op, NAOpType::AodActivate)) {
-    opString += "@" + std::to_string(startTime) + " load [\n";
+    opString += prefix + "load [\n";
     for (const auto& coordIdx : op->getTargets()) {
       const auto id = coordIdxToId.at(coordIdx);
       opString += "\t atom" + std::to_string(id) + "\n";
     }
     opString += "]\n";
   } else if (hasNAOpType(*op, NAOpType::AodDeactivate)) {
-    opString += "@" + std::to_string(startTime) + " store [\n";
+    opString += prefix + "store [\n";
     for (const auto& coordIdx : op->getTargets()) {
       const auto id = coordIdxToId.at(coordIdx);
       opString += "\t atom" + std::to_string(id) + "\n";
@@ -145,9 +153,8 @@ std::string AnimationAtoms::opToNaViz(const std::unique_ptr<qc::Operation>& op,
           // Y coord is the same as before if no matching start is found.
           newY = idToCoord.at(id).second;
         }
-        opString += "@" + std::to_string(startTime) + " move (" +
-                    std::to_string(newX) + ", " + std::to_string(newY) +
-                    ") atom" + std::to_string(id) + "\n";
+        opString += prefix + "move (" + std::to_string(newX) + ", " +
+                    std::to_string(newY) + ") atom" + std::to_string(id) + "\n";
         auto& coords = idToCoord.at(id);
         coords.first = newX;
         coords.second = newY;
@@ -170,7 +177,7 @@ std::string AnimationAtoms::opToNaViz(const std::unique_ptr<qc::Operation>& op,
     // - All multi-qubit gates → cz
     // - All single-qubit gates → rz
   } else if (op->getNqubits() > 1) {
-    opString += "@" + std::to_string(startTime) + " cz {";
+    opString += prefix + "cz {";
     for (const auto& coordIdx : op->getUsedQubits()) {
       const auto id = coordIdxToId.at(coordIdx);
       opString += " atom" + std::to_string(id) + ",";
@@ -181,8 +188,7 @@ std::string AnimationAtoms::opToNaViz(const std::unique_ptr<qc::Operation>& op,
     // single qubit gate
     const auto coordIdx = op->getTargets().front();
     const auto id = coordIdxToId.at(coordIdx);
-    opString += "@" + std::to_string(startTime) + " rz 1" + " atom" +
-                std::to_string(id) + "\n";
+    opString += prefix + "rz 1 atom" + std::to_string(id) + "\n";
   }
 
   return opString;

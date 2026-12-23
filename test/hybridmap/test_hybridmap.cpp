@@ -179,7 +179,20 @@ TEST_F(NeutralAtomMapperTest, MapRestoresPlacementAfterShuttling) {
 
   mapper.map(circuit, na::Identity);
   EXPECT_EQ(mapper.getMappedQcQasm(), routed);
-  EXPECT_EQ(mapper.schedule(false, true).nCZs, 1U);
+  const auto schedule = mapper.schedule(false, true);
+  EXPECT_EQ(schedule.nCZs, 1U);
+  // Only shuttling precedes the CZ, so its start time scales with the speed.
+  const auto czStart = [&] {
+    const auto program = mapper.getAnimationViz();
+    const auto at = program.rfind('@', program.find(" cz {"));
+    return std::stod(program.substr(at + 1));
+  };
+  const auto start = czStart();
+  constexpr auto speed = 300000.;
+  EXPECT_LT(mapper.schedule(false, true, speed).totalExecutionTime,
+            schedule.totalExecutionTime);
+  EXPECT_NEAR(czStart(), start / speed, 1e-9);
+  EXPECT_THROW((void)mapper.schedule(false, false, 0), std::invalid_argument);
 }
 
 TEST_F(NeutralAtomMapperTest, Output) {
