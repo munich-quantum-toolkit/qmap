@@ -15,7 +15,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -34,7 +33,6 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
@@ -45,6 +43,7 @@ namespace na::zoned {
 namespace {
 using Json = nlohmann::json;
 
+/// Reject unknown fields before reading the values in a JSON object.
 void checkFields(const Json& object,
                  std::initializer_list<std::string_view> allowed) {
   if (!object.is_object()) {
@@ -57,6 +56,7 @@ void checkFields(const Json& object,
   }
 }
 
+/// Read a nonnegative integer without rounding or wrapping negative values.
 auto unsignedInteger(const Json& object, const char* key, bool positive = false)
     -> std::size_t {
   if (!object.contains(key) || !object[key].is_number_integer() ||
@@ -68,6 +68,7 @@ auto unsignedInteger(const Json& object, const char* key, bool positive = false)
   return object[key].get<std::size_t>();
 }
 
+/// Reject non-finite values before JSON serialization turns them into null.
 auto finiteNumber(double value) -> double {
   if (!std::isfinite(value)) {
     throw std::invalid_argument("Architecture values must be finite.");
@@ -75,6 +76,7 @@ auto finiteNumber(double value) -> double {
   return value;
 }
 
+/// MQT NAViz parses the prefixes true and false as Boolean literals.
 auto identifier(std::string_view s) -> bool {
   constexpr std::string_view letters =
       "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_";
@@ -85,44 +87,8 @@ auto identifier(std::string_view s) -> bool {
          !s.starts_with("false");
 }
 
-// MQT NAViz represents playback numbers as fractions with two 64-bit
-// components.
-auto playbackNumber(double value) -> double {
-  if (finiteNumber(value) <= 0) {
-    throw std::invalid_argument("Playback values must be positive.");
-  }
-  auto digits = Json(value).dump();
-  const auto exponent = digits.find('e');
-  int scale = 0;
-  if (exponent != std::string::npos) {
-    scale = std::stoi(digits.substr(exponent + 1));
-    digits.resize(exponent);
-  }
-  if (const auto dot = digits.find('.'); dot != std::string::npos) {
-    scale -= static_cast<int>(digits.size() - dot - 1);
-    digits.erase(dot, 1);
-  }
-  while (digits.back() == '0') {
-    digits.pop_back();
-    ++scale;
-  }
-  digits.erase(0, digits.find_first_not_of('0'));
-  if (scale > 0) {
-    digits.append(static_cast<std::size_t>(scale), '0');
-  }
-  std::uint64_t numerator = 0;
-  const auto [end, error] =
-      std::from_chars(digits.data(), digits.data() + digits.size(), numerator);
-  if (scale < -std::numeric_limits<std::uint64_t>::digits10 ||
-      error != std::errc{} || end != digits.data() + digits.size()) {
-    throw std::invalid_argument("Number exceeds the MQT NAViz playback range.");
-  }
-  return value;
-}
-
+/// Leave room for the global zone boundary and signed routing offsets.
 void checkDimensions(const SLM& slm) {
-  // The global zone extends one pitch past the last trap. Routing uses
-  // signed coordinates for offsets between traps.
   constexpr auto limit =
       static_cast<size_t>(std::numeric_limits<int64_t>::max());
   const auto fits = [](size_t origin, size_t count, size_t pitch) {
@@ -136,6 +102,7 @@ void checkDimensions(const SLM& slm) {
   }
 }
 
+/// Zoned trap coordinates are pairs of nonnegative whole micrometers.
 auto isPosition(const nlohmann::json& point) -> bool {
   return point.is_array() && point.size() == 2 &&
          std::ranges::all_of(point, [](const auto& value) {
@@ -232,13 +199,14 @@ void Architecture::readSettings(const nlohmann::json& spec) {
     throw std::invalid_argument(
         "Zoned compilation requires time in us and distance in um.");
   }
-  playback.maxSpeed = playbackNumber(number("movement", "max_speed"));
-  playback.load = playbackNumber(number("time", "load"));
-  playback.store = playbackNumber(number("time", "store"));
-  playback.ry = playbackNumber(number("time", "ry"));
-  playback.rz = playbackNumber(number("time", "rz"));
-  playback.cz = playbackNumber(number("time", "cz"));
-  playback.interaction = playbackNumber(number("distance", "interaction"));
+  playback.maxSpeed = number("movement", "max_speed");
+  playback.load = number("time", "load");
+  playback.store = number("time", "store");
+  playback.ry = number("time", "ry");
+  playback.rz = number("time", "rz");
+  playback.cz = number("time", "cz");
+  playback.interaction = number("distance", "interaction");
+  playback.validate();
   if (spec.contains("operation_duration")) {
     checkFields(spec.at("operation_duration"),
                 {"atom_transfer", "rydberg_gate", "single_qubit_gate"});
@@ -449,17 +417,8 @@ auto Architecture::toJSON() const -> Json {
       {"storage", Json::array()},
       {"array_pairs", Json::array()},
       {"zones", Json::array()},
-      {"movement", {{"max_speed", playbackNumber(playback.maxSpeed)}}},
-      {"time",
-       {{"load", playbackNumber(playback.load)},
-        {"store", playbackNumber(playback.store)},
-        {"ry", playbackNumber(playback.ry)},
-        {"rz", playbackNumber(playback.rz)},
-        {"cz", playbackNumber(playback.cz)},
-        {"unit", "us"}}},
-      {"distance",
-       {{"interaction", playbackNumber(playback.interaction)},
-        {"unit", "um"}}}};
+  };
+  playback.writeTo(result);
   const auto array = [](const SLM& slm) -> Json {
     return {{"id", slm.id},
             {"origin", slm.location},

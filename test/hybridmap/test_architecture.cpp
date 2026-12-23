@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <limits>
 #include <nlohmann/json.hpp>
 #include <nlohmann/json_fwd.hpp>
 #include <stdexcept>
@@ -65,6 +66,12 @@ TEST(NeutralAtomArchitectureMethods, AnimationAPIsProduceContent) {
   EXPECT_EQ(architecture.at("time").at("unit"), "us");
   EXPECT_EQ(architecture.at("distance").at("interaction"),
             arch.getInteractionRadius() * arch.getInterQubitDistance());
+
+  EXPECT_THROW((void)arch.getAnimationArchitecture(
+                   std::numeric_limits<double>::quiet_NaN()),
+               std::runtime_error);
+  EXPECT_THROW((void)arch.getAnimationArchitecture(1e30),
+               std::invalid_argument);
 
   // Save to temp files
   const std::filesystem::path tmpArchitecture =

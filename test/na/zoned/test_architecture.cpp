@@ -211,7 +211,8 @@ TEST(ArchitectureTest, RejectInvalidArchitecture) {
     {"storage":null}, {"array_pairs":[]}, {"array_pairs":[{"arrays":[]}]},
     {"zones":[]}, {"zones":null}, {"zones":[{"id":"a","role":"cz","from":[1,2],"to":[0,1]}]},
     {"traps":[]}, {"native_gate":{}}, {"aods":{}}, {"movement":{"max_speed":0}},
-    {"movement":{"max_speed":1e-20}}, {"time":{"unit":"ns"}}, {"distance":{"unit":"nm"}},
+    {"movement":{"max_speed":1e-20}}, {"movement":{"max_speed":1e20}},
+    {"time":{"unit":"ns"}}, {"distance":{"unit":"nm"}},
     {"distance":{"interaction":1}}, {"distance":{"interaction":false}},
     {"qubit_spec":0}, {"qubit_spec":{"T":"bad"}}, {"qubit_spec":{"T":null}}
   ])"_json) {

@@ -11,6 +11,7 @@
 #pragma once
 
 #include "ir/Definitions.hpp"
+#include "na/Playback.hpp"
 #include "na/zoned/NativeGates.hpp"
 
 #include <array>
@@ -175,16 +176,8 @@ struct Architecture {
    * class. Outside the class, the AODs are only referenced.
    */
   std::vector<std::unique_ptr<AOD>> aods;
-  /// MQT NAViz playback settings in micrometers and microseconds.
-  struct Playback {
-    double maxSpeed = 30;
-    double load = 1;
-    double store = 1;
-    double ry = 1;
-    double rz = 1;
-    double cz = 1;
-    double interaction = 10;
-  };
+  /// Playback settings shared with the hybrid mapper.
+  using Playback = na::Playback;
   Playback playback;
   /// A named CZ target with inclusive bounds in micrometers.
   struct RydbergZone {

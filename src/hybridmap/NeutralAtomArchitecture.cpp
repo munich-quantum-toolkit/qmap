@@ -16,6 +16,7 @@
 #include "ir/Definitions.hpp"
 #include "ir/operations/OpType.hpp"
 #include "ir/operations/Operation.hpp"
+#include "na/Playback.hpp"
 #include "na/ir/entities/Location.hpp"
 #include "na/ir/operations/AodOperation.hpp"
 #include "na/ir/operations/NAOpType.hpp"
@@ -297,18 +298,21 @@ void NeutralAtomArchitecture::saveAnimationArchitecture(
 
 std::string NeutralAtomArchitecture::getAnimationArchitecture(
     const qc::fp shuttlingSpeedFactor) const {
-  if (shuttlingSpeedFactor <= 0) {
+  if (!std::isfinite(shuttlingSpeedFactor) || shuttlingSpeedFactor <= 0) {
     throw std::runtime_error(
         "Shuttling speed factor must be positive, but is " +
         std::to_string(shuttlingSpeedFactor));
   }
   const auto spacing = getInterQubitDistance();
-  const auto speed = getShuttlingTime(NAOpType::AodMove) * shuttlingSpeedFactor;
-  const auto load =
-      getShuttlingTime(NAOpType::AodActivate) / shuttlingSpeedFactor;
-  const auto store =
-      getShuttlingTime(NAOpType::AodDeactivate) / shuttlingSpeedFactor;
-  const auto interaction = getInteractionRadius() * spacing;
+  const Playback playback{
+      .maxSpeed = getShuttlingTime(NAOpType::AodMove) * shuttlingSpeedFactor,
+      .load = getShuttlingTime(NAOpType::AodActivate) / shuttlingSpeedFactor,
+      .store = getShuttlingTime(NAOpType::AodDeactivate) / shuttlingSpeedFactor,
+      .ry = getGateTime("x"),
+      .rz = getGateTime("x"),
+      .cz = getGateTime("cz"),
+      .interaction = getInteractionRadius() * spacing,
+  };
   const nlohmann::json zone = {
       {"id", "hybrid"},
       {"from", {-spacing, -spacing}},
@@ -317,22 +321,10 @@ std::string NeutralAtomArchitecture::getAnimationArchitecture(
   nlohmann::json architecture = {
       {"version", 1},
       {"name", "Hybrid_" + name},
-      {"movement", {{"max_speed", speed}}},
-      {
-          "time",
-          {
-              {"load", load},
-              {"store", store},
-              {"rz", getGateTime("x")},
-              {"ry", getGateTime("x")},
-              {"cz", getGateTime("cz")},
-              {"unit", "us"},
-          },
-      },
-      {"distance", {{"interaction", interaction}, {"unit", "um"}}},
       {"zones", {zone}},
       {"traps", nlohmann::json::array()},
   };
+  playback.writeTo(architecture);
   for (size_t col = 0; col < getNcolumns(); ++col) {
     for (size_t row = 0; row < getNrows(); ++row) {
       const auto index = col + (row * getNcolumns());

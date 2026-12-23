@@ -46,7 +46,7 @@
       "required": ["max_speed"],
       "properties": {
         "max_speed": {
-          "$ref": "#/$defs/positive"
+          "$ref": "#/$defs/playbackValue"
         }
       }
     },
@@ -56,19 +56,19 @@
       "required": ["load", "store", "ry", "rz", "cz", "unit"],
       "properties": {
         "load": {
-          "$ref": "#/$defs/positive"
+          "$ref": "#/$defs/playbackValue"
         },
         "store": {
-          "$ref": "#/$defs/positive"
+          "$ref": "#/$defs/playbackValue"
         },
         "ry": {
-          "$ref": "#/$defs/positive"
+          "$ref": "#/$defs/playbackValue"
         },
         "rz": {
-          "$ref": "#/$defs/positive"
+          "$ref": "#/$defs/playbackValue"
         },
         "cz": {
-          "$ref": "#/$defs/positive"
+          "$ref": "#/$defs/playbackValue"
         },
         "unit": {
           "type": "string"
@@ -81,7 +81,7 @@
       "required": ["interaction", "unit"],
       "properties": {
         "interaction": {
-          "$ref": "#/$defs/positive"
+          "$ref": "#/$defs/playbackValue"
         },
         "unit": {
           "type": "string"
@@ -153,6 +153,11 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 18446744073709551615
+    },
+    "playbackValue": {
+      "type": "number",
+      "minimum": 1e-19,
+      "exclusiveMaximum": 18446744073709551616
     },
     "positive": {
       "type": "number",
