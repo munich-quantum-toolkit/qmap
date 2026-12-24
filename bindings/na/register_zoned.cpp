@@ -127,7 +127,7 @@ void registerZoned(const nb::module_& m) {
 
   architecture.def_static("from_file", &na::zoned::Architecture::fromFile,
                           "filename"_a,
-                          R"pb(Load a zoned architecture from a JSON file.
+                          R"pb(Load an architecture from a JSON file.
 
 Args:
     filename: Path to the architecture file.
@@ -140,7 +140,7 @@ Raises:
 
   architecture.def_static("from_string", &na::zoned::Architecture::fromString,
                           "json"_a,
-                          R"pb(Load a zoned architecture from a JSON string.
+                          R"pb(Load an architecture from a JSON string.
 
 Args:
     json: The architecture as a JSON string.
@@ -158,20 +158,13 @@ Args:
     filename: Path to the architecture file.
 
 Raises:
-    RuntimeError: If arrays are missing or the file cannot be written.
-    ValueError: If IDs are ambiguous, a CZ pair exceeds the interaction radius,
-        or MQT NAViz cannot represent a name or value.)pb");
+    RuntimeError: If the file cannot be written.)pb");
 
   architecture.def("to_string", &na::zoned::Architecture::toString,
                    R"pb(Return the architecture as a JSON string.
 
 Returns:
-    A JSON string with the declared array order and native gates.
-
-Raises:
-    RuntimeError: If storage or paired arrays are missing.
-    ValueError: If IDs are ambiguous, a CZ pair exceeds the interaction radius,
-        or MQT NAViz cannot represent a name or value.)pb");
+    A JSON string with the declared array order and native gates.)pb");
 
   //===--------------------------------------------------------------------===//
   // Placement Method Enum

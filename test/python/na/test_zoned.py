@@ -49,6 +49,8 @@ def test_architecture_bindings(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="Cannot open architecture file"):
         ZonedNeutralAtomArchitecture.from_file(str(tmp_path / "missing.json"))
+    with pytest.raises(RuntimeError, match="Cannot write architecture file"):
+        source.to_file(str(tmp_path))
 
 
 @pytest.fixture

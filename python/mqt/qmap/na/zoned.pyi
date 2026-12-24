@@ -18,7 +18,7 @@ class ZonedNeutralAtomArchitecture:
 
     @staticmethod
     def from_file(filename: str) -> ZonedNeutralAtomArchitecture:
-        """Load a zoned architecture from a JSON file.
+        """Load an architecture from a JSON file.
 
         Args:
             filename: Path to the architecture file.
@@ -32,7 +32,7 @@ class ZonedNeutralAtomArchitecture:
 
     @staticmethod
     def from_string(json: str) -> ZonedNeutralAtomArchitecture:
-        """Load a zoned architecture from a JSON string.
+        """Load an architecture from a JSON string.
 
         Args:
             json: The architecture as a JSON string.
@@ -51,9 +51,7 @@ class ZonedNeutralAtomArchitecture:
             filename: Path to the architecture file.
 
         Raises:
-            RuntimeError: If arrays are missing or the file cannot be written.
-            ValueError: If IDs are ambiguous, a CZ pair exceeds the interaction radius,
-                or MQT NAViz cannot represent a name or value.
+            RuntimeError: If the file cannot be written.
         """
 
     def to_string(self) -> str:
@@ -61,11 +59,6 @@ class ZonedNeutralAtomArchitecture:
 
         Returns:
             A JSON string with the declared array order and native gates.
-
-        Raises:
-            RuntimeError: If storage or paired arrays are missing.
-            ValueError: If IDs are ambiguous, a CZ pair exceeds the interaction radius,
-                or MQT NAViz cannot represent a name or value.
         """
 
 class PlacementMethod(enum.Enum):

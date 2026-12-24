@@ -224,7 +224,7 @@ private:
 
 public:
   /**
-   * @brief Load a zoned architecture from a JSON file.
+   * @brief Load an architecture from a JSON file.
    * @param filename Path to the architecture file.
    * @return The zoned architecture with its declared array order and native
    * gates.
@@ -234,7 +234,7 @@ public:
   [[nodiscard]] static auto fromFile(const std::string& filename)
       -> Architecture;
   /**
-   * @brief Load a zoned architecture from a JSON string.
+   * @brief Load an architecture from a JSON string.
    * @param json The architecture as a JSON string.
    * @return The zoned architecture with its declared array order and native
    * gates.
@@ -243,9 +243,10 @@ public:
    */
   [[nodiscard]] static auto fromString(std::string_view json) -> Architecture;
   /**
-   * @brief Load a zoned architecture from a JSON object.
-   * @details Uses storage arrays in declaration order. Matching row and column
-   * indices identify partners. CZ instructions use the declared zone names.
+   * @brief Load an architecture from a JSON object.
+   * @param json The architecture as a JSON object.
+   * @return The zoned architecture with its declared array order and native
+   * gates.
    * @throws std::invalid_argument If the architecture is invalid or
    * unsupported.
    */
@@ -254,21 +255,24 @@ public:
   /**
    * @brief Write the architecture to a JSON file.
    * @param filename Path to the architecture file.
-   * @throws std::runtime_error If arrays are missing or the file cannot be
-   * written.
-   * @throws std::invalid_argument If IDs are ambiguous, a CZ pair exceeds the
-   * interaction radius, or MQT NAViz cannot represent a name or value.
+   * @throws std::runtime_error If storage or paired arrays are missing or the
+   * file cannot be written.
+   * @throws std::invalid_argument If the architecture fails validation.
    */
   auto toFile(const std::string& filename) const -> void;
   /**
    * @brief Return the architecture as a JSON string.
    * @return A JSON string with the declared array order and native gates.
    * @throws std::runtime_error If storage or paired arrays are missing.
-   * @throws std::invalid_argument If IDs are ambiguous, a CZ pair exceeds the
-   * interaction radius, or MQT NAViz cannot represent a name or value.
+   * @throws std::invalid_argument If the architecture fails validation.
    */
   [[nodiscard]] auto toString() const -> std::string;
-  /// Return the architecture as a JSON object.
+  /**
+   * @brief Return the architecture as a JSON object.
+   * @return A JSON object with the declared array order and native gates.
+   * @throws std::runtime_error If storage or paired arrays are missing.
+   * @throws std::invalid_argument If the architecture fails validation.
+   */
   [[nodiscard]] auto toJSON() const -> nlohmann::json;
   /// Creates an empty Architecture.
   Architecture() = default;
