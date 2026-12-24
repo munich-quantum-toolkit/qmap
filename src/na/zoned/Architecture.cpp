@@ -623,57 +623,6 @@ auto Architecture::exactSLMLocation(const SLM& slm, const std::size_t r,
           (slm.siteSeparation.second * r) + slm.location.second};
 }
 
-void Architecture::validateCZLayer(const Placement& placement,
-                                   std::span<const QubitPair> gates) const {
-  // All entanglement traps lie in a CZ zone and all storage traps lie outside.
-  struct Atom {
-    std::size_t x;
-    std::size_t y;
-    std::size_t qubit;
-  };
-  std::vector<Atom> atoms;
-  for (std::size_t q = 0; q < placement.size(); ++q) {
-    const auto& [slm, row, col] = placement[q];
-    if (slm.get().isEntanglement()) {
-      const auto [x, y] = exactSLMLocation(slm, row, col);
-      atoms.push_back({x, y, q});
-    }
-  }
-  std::vector<std::size_t> partner(placement.size(), placement.size());
-  for (const auto& [a, b] : gates) {
-    partner.at(a) = b;
-    partner.at(b) = a;
-  }
-
-  // Only compare atoms in the same vertical strip of width one radius.
-  std::ranges::sort(atoms, {}, &Atom::x);
-  std::size_t pairs = 0;
-  for (std::size_t i = 0; i < atoms.size(); ++i) {
-    const auto& a = atoms[i];
-    for (std::size_t j = i + 1; j < atoms.size(); ++j) {
-      const auto& b = atoms[j];
-      const auto dx = static_cast<double>(b.x - a.x);
-      if (dx > playback.interaction) {
-        break;
-      }
-      const auto dy =
-          static_cast<double>(std::max(a.y, b.y) - std::min(a.y, b.y));
-      if (std::hypot(dx, dy) <= playback.interaction) {
-        if (partner[a.qubit] != b.qubit) {
-          throw std::invalid_argument("CZ pulse would also couple qubits " +
-                                      std::to_string(a.qubit) + " and " +
-                                      std::to_string(b.qubit) + ".");
-        }
-        ++pairs;
-      }
-    }
-  }
-  if (pairs != gates.size()) {
-    throw std::invalid_argument(
-        "CZ pulse does not reach every scheduled pair.");
-  }
-}
-
 void Architecture::validateGeometry() const {
   using Position = std::pair<size_t, size_t>;
   const bool cz = !nativeGates || nativeGates->cz;

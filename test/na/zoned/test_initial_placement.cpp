@@ -52,7 +52,9 @@ TYPED_TEST(InitialPlacementTest, RejectUnintendedCZPairs) {
   // from different gates exactly one interaction radius apart.
   EXPECT_NO_THROW((void)compiler.compile(circuit));
   circuit.cz(2, 3);
-  EXPECT_THROW((void)compiler.compile(circuit), std::invalid_argument);
+  EXPECT_THAT([&] { (void)compiler.compile(circuit); },
+              ::testing::ThrowsMessage<std::invalid_argument>(
+                  ::testing::HasSubstr("CZ pulse would also couple qubits")));
 }
 
 TYPED_TEST(InitialPlacementTest, FillsBothStorageArrays) {

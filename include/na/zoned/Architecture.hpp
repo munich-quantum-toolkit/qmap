@@ -90,8 +90,6 @@ struct SLM {
    */
   [[nodiscard]] auto operator==(const SLM& other) const -> bool;
 };
-/// A pair of qubits addressed by a CZ gate.
-using QubitPair = std::array<qc::Qubit, 2>;
 /// Address of a trap in the architecture specification.
 struct SiteAddress {
   std::size_t slmId;
@@ -300,9 +298,6 @@ public:
    * @throws std::runtime_error If the architecture has no arrays.
    */
   [[nodiscard]] auto getGlobalZone() const -> GlobalZone;
-  /// Reject a CZ pulse if it would couple a different set of qubit pairs.
-  void validateCZLayer(const Placement& placement,
-                       std::span<const QubitPair> gates) const;
   /// Return the total number of traps in the storage arrays.
   [[nodiscard]] auto getStorageCapacity() const -> std::size_t;
   /**
