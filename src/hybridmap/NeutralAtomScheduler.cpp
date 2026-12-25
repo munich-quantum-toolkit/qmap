@@ -24,21 +24,66 @@
 #include <cstdint>
 #include <cstdlib>
 #include <deque>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <optional>
 #include <spdlog/spdlog.h>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
+
+namespace {
+void writeFile(const std::filesystem::path& path, const std::string& contents) {
+  std::ofstream file(path);
+  file << contents;
+  file.close();
+  if (!file) {
+    throw std::runtime_error("Cannot write file: " + path.string());
+  }
+}
+} // namespace
+
+const std::string& na::NeutralAtomScheduler::getNAVizProgramString() const {
+  if (navizProgram.empty()) {
+    throw std::logic_error(
+        "Schedule the circuit with MQT NAViz output enabled first.");
+  }
+  return navizProgram;
+}
+
+const std::string&
+na::NeutralAtomScheduler::getNAVizArchitectureString() const {
+  if (navizArchitecture.empty()) {
+    throw std::logic_error(
+        "Schedule the circuit with MQT NAViz output enabled first.");
+  }
+  return navizArchitecture;
+}
+
+void na::NeutralAtomScheduler::saveNAVizProgram(
+    const std::filesystem::path& path) const {
+  writeFile(path, getNAVizProgramString());
+}
+
+void na::NeutralAtomScheduler::saveNAVizArchitectureJSON(
+    const std::filesystem::path& path) const {
+  writeFile(path, getNAVizArchitectureString());
+}
 
 na::SchedulerResults na::NeutralAtomScheduler::schedule(
     const qc::QuantumComputation& qc,
     const std::map<HwQubit, CoordIndex>& initHwPos,
     const std::map<HwQubit, CoordIndex>& initFaPos, const bool verbose,
-    const bool createAnimationCsv, const qc::fp shuttlingSpeedFactor) {
-  animation.clear();
-  animationMachine.clear();
+    const bool generateNAVizOutput, const qc::fp shuttlingSpeedFactor) {
+  navizProgram.clear();
+  navizArchitecture.clear();
+  if (!std::isfinite(shuttlingSpeedFactor) || shuttlingSpeedFactor <= 0) {
+    throw std::invalid_argument(
+        "Shuttling speed factor must be finite and positive.");
+  }
   if (verbose) {
     spdlog::info("* schedule start!");
   }
@@ -52,11 +97,11 @@ na::SchedulerResults na::NeutralAtomScheduler::schedule(
   qc::fp totalGateTime = 0;
   qc::fp totalGateFidelities = 1;
 
+  std::string program;
   std::optional<AnimationAtoms> animationAtoms;
-  if (createAnimationCsv) {
-    animationAtoms.emplace(initHwPos, initFaPos, *arch);
-    animation += animationAtoms->placeInitAtoms();
-    animationMachine = arch->getAnimationMachine(shuttlingSpeedFactor);
+  if (generateNAVizOutput) {
+    animationAtoms.emplace(initHwPos, initFaPos, *arch, shuttlingSpeedFactor);
+    program = animationAtoms->placeInitAtoms();
   }
 
   int index = 0;
@@ -79,7 +124,7 @@ na::SchedulerResults na::NeutralAtomScheduler::schedule(
     const auto qubits = op->getUsedQubits();
     auto opTime = arch->getOpTime(op.get());
     if (isAodOperation(*op)) {
-      opTime *= shuttlingSpeedFactor;
+      opTime /= shuttlingSpeedFactor;
     }
     const auto opFidelity = arch->getOpFidelity(op.get());
 
@@ -163,10 +208,13 @@ na::SchedulerResults na::NeutralAtomScheduler::schedule(
     totalGateFidelities *= opFidelity;
     totalGateTime += opTime;
 
-    // update animation
-    if (createAnimationCsv) {
-      animation += animationAtoms->opToNaViz(op, maxTime);
+    if (animationAtoms) {
+      program += animationAtoms->opToNAViz(op, maxTime);
     }
+  }
+  if (animationAtoms) {
+    navizArchitecture = animationAtoms->getNAVizArchitectureString();
+    navizProgram = std::move(program);
   }
   if (verbose) {
     spdlog::info("* schedule end!");

@@ -94,6 +94,14 @@ def test_hybrid_synthesis_input_output(arch_filename: str, tmp_path: Path) -> No
     filename_synth = tmp_path / f"{arch_filename}_synthesized.qasm"
     synthesis_mapper.save_synthesized_qc_qasm(str(filename_synth))
 
+    synthesis_mapper.schedule(generate_naviz_output=True)
+    program_path = tmp_path / "circuit.naviz"
+    architecture_path = tmp_path / "device.json"
+    synthesis_mapper.save_naviz_program(program_path)
+    synthesis_mapper.save_naviz_architecture_json(architecture_path)
+    assert program_path.read_text(encoding="utf-8") == synthesis_mapper.get_naviz_program_string()
+    assert architecture_path.read_text(encoding="utf-8") == synthesis_mapper.get_naviz_architecture_string()
+
 
 def test_adjacency_matrix() -> None:
     """Test the adjacency matrix of the hybrid Neutral Atom synthesis mapper."""

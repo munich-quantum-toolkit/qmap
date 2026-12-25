@@ -178,7 +178,7 @@ TEST_F(TestHybridSynthesisMapper, BufferedRemapCommitsEachGateOnce) {
   buffered.appendWithMapping(gate);
   NeutralAtomMapper& base = buffered;
   base.setParameters({});
-  EXPECT_EQ(buffered.schedule().nCZs, 2U);
+  EXPECT_EQ(base.schedule(false, true).nCZs, 2U);
   EXPECT_EQ(buffered.getSynthesizedQc().size(), 2U);
   base.reset();
   EXPECT_EQ(buffered.schedule().nCZs, 0U);

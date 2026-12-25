@@ -20,7 +20,6 @@
 #include "NeutralAtomArchitecture.hpp"
 #include "hybridmap/Mapping.hpp"
 #include "hybridmap/NeutralAtomDefinitions.hpp"
-#include "hybridmap/NeutralAtomScheduler.hpp"
 #include "ir/Definitions.hpp"
 #include "ir/QuantumComputation.hpp"
 #include "na/ir/OpenQASMSerializer.hpp"
@@ -56,6 +55,8 @@ class HybridSynthesisMapper : public NeutralAtomMapper {
   /// Route through end. Supplying parameters restarts at the initial placement.
   void mapPending(std::size_t end,
                   const MapperParameters* restartWith = nullptr);
+
+  void mapBufferedGates() override { mapPending(synthesizedQc.size()); }
 
   /// Index of the first operation retained in the buffer after an append.
   [[nodiscard]] std::size_t bufferStart(std::size_t size) const;
@@ -97,15 +98,6 @@ public:
   void completeRemap(bool includeBuffer = true) {
     mapPending(includeBuffer ? synthesizedQc.size() : mappedOps.value_or(0),
                &parameters);
-  }
-
-  /// Map any pending operations and schedule the resulting native circuit.
-  [[nodiscard]] SchedulerResults
-  schedule(const bool verboseArg = false, const bool createAnimationCsv = false,
-           const qc::fp shuttlingSpeedFactor = 1.0) {
-    mapPending(synthesizedQc.size());
-    return NeutralAtomMapper::schedule(verboseArg, createAnimationCsv,
-                                       shuttlingSpeedFactor);
   }
 
   /// Return the logical circuit, including operations still in the buffer.

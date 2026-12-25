@@ -24,6 +24,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -92,6 +93,9 @@ class NeutralAtomMapper {
   Operations routingPrefix;
 
   NeutralAtomMapper(const NeutralAtomMapper& source, Operations prefix);
+
+  /// Map any gates that the synthesis mapper buffered before scheduling.
+  virtual void mapBufferedGates() {}
 
 protected:
   /// Start routing at the current placement with read-only access to the
@@ -620,34 +624,40 @@ public:
   /**
    * @brief Schedule mapped circuit (AOD level) on architecture timeline.
    * @details Lazily converts to AOD if needed, then computes start times with
-   * blocking, timing and optional animation.
+   * blocking and timing constraints.
    * @param verboseArg Enable verbose scheduler output.
-   * @param createAnimationCsv Generate animation CSV artifacts.
-   * @param shuttlingSpeedFactor Factor to scale shuttling durations.
-   * @return Scheduler results (timings, animation, metrics).
+   * @param generateNAVizOutput Generate the program and architecture for MQT
+   * NAViz.
+   * @param shuttlingSpeedFactor Factor applied to the shuttling speed.
+   * @return Execution times, fidelities, and operation counts.
    */
-  [[maybe_unused]] SchedulerResults
-  schedule(const bool verboseArg = false, const bool createAnimationCsv = false,
-           const qc::fp shuttlingSpeedFactor = 1.0) {
+  SchedulerResults schedule(const bool verboseArg = false,
+                            const bool generateNAVizOutput = false,
+                            const qc::fp shuttlingSpeedFactor = 1.0) {
+    mapBufferedGates();
     return scheduler.schedule(nativeCircuit(), hardwareQubits.getInitHwPos(),
                               flyingAncillas.getInitHwPos(), verboseArg,
-                              createAnimationCsv, shuttlingSpeedFactor);
+                              generateNAVizOutput, shuttlingSpeedFactor);
   }
 
-  /**
-   * @brief Retrieve animation CSV content produced by scheduler.
-   * @return CSV string.
-   */
-  [[maybe_unused]] [[nodiscard]] std::string getAnimationViz() const {
-    return scheduler.getAnimationViz();
+  /// Return the scheduled program for MQT NAViz.
+  [[nodiscard]] std::string getNAVizProgramString() const {
+    return scheduler.getNAVizProgramString();
   }
 
-  /**
-   * @brief Persist animation CSV assets to disk.
-   * @param filename Base filename for output.
-   */
-  [[maybe_unused]] void saveAnimationFiles(const std::string& filename) const {
-    scheduler.saveAnimationFiles(filename);
+  /// Return the matching architecture for MQT NAViz as a JSON string.
+  [[nodiscard]] std::string getNAVizArchitectureString() const {
+    return scheduler.getNAVizArchitectureString();
+  }
+
+  /// Write the scheduled program for MQT NAViz to the given path.
+  void saveNAVizProgram(const std::filesystem::path& path) const {
+    scheduler.saveNAVizProgram(path);
+  }
+
+  /// Write the matching architecture file for MQT NAViz to the given path.
+  void saveNAVizArchitectureJSON(const std::filesystem::path& path) const {
+    scheduler.saveNAVizArchitectureJSON(path);
   }
 
   void decomposeBridgeGates(qc::QuantumComputation& qc) const;

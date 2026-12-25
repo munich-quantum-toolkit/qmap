@@ -24,6 +24,10 @@ releases may include breaking changes.
 
 ### Changed
 
+- 💥 Rename `NeutralAtomArchitecture::loadJson` to `loadJSON` in C++ ([#1294])
+  ([**@denialhaag**])
+- 💥 Split the hybrid mapper's MQT NAViz export into separate methods for the
+  program and the architecture file ([#1294]) ([**@denialhaag**])
 - 💥 Use one JSON architecture file for zoned compilation and MQT NAViz playback
   ([#1283], [#1286]) ([**@denialhaag**], [**@burgholzer**])
 - 🐛 Require distinct trap positions, matching dimensions for paired arrays, and
@@ -47,6 +51,10 @@ releases may include breaking changes.
 
 ### Fixed
 
+- 🐛 Include buffered gates when scheduling a `HybridSynthesisMapper` through a
+  `NeutralAtomMapper` reference ([#1294]) ([**@denialhaag**])
+- 🐛 Make larger shuttling speed factors shorten hybrid schedules and animations
+  ([#1294]) ([**@denialhaag**])
 - 🐛 Fill storage arrays in order during automatic placement in both zoned
   compilers ([#1269], [#1283]) ([**@denialhaag**], [**@burgholzer**])
 - 🐛 Correct the direction of $V$ and $V^\dagger$ rotations in both zoned
@@ -427,6 +435,7 @@ _📚 Refer to the [GitHub Release Notes] for previous changelogs._
 
 <!-- PR links (sorted by PR number in descending order) -->
 
+[#1294]: https://github.com/munich-quantum-toolkit/qmap/pull/1294
 [#1286]: https://github.com/munich-quantum-toolkit/qmap/pull/1286
 [#1284]: https://github.com/munich-quantum-toolkit/qmap/pull/1284
 [#1283]: https://github.com/munich-quantum-toolkit/qmap/pull/1283

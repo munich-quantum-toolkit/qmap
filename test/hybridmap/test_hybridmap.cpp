@@ -17,8 +17,12 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 #include <iostream>
+#include <nlohmann/json.hpp>
+#include <nlohmann/json_fwd.hpp>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -179,7 +183,20 @@ TEST_F(NeutralAtomMapperTest, MapRestoresPlacementAfterShuttling) {
 
   mapper.map(circuit, na::Identity);
   EXPECT_EQ(mapper.getMappedQcQasm(), routed);
-  EXPECT_EQ(mapper.schedule(false, true).nCZs, 1U);
+  const auto schedule = mapper.schedule(false, true);
+  EXPECT_EQ(schedule.nCZs, 1U);
+  // Only shuttling precedes the CZ, so its start time scales with the speed.
+  const auto czStart = [&] {
+    const auto program = mapper.getNAVizProgramString();
+    const auto at = program.rfind('@', program.find(" cz {"));
+    return std::stod(program.substr(at + 1));
+  };
+  const auto start = czStart();
+  constexpr auto speed = 300000.;
+  EXPECT_LT(mapper.schedule(false, true, speed).totalExecutionTime,
+            schedule.totalExecutionTime);
+  EXPECT_DOUBLE_EQ(czStart(), start / speed);
+  EXPECT_THROW((void)mapper.schedule(false, false, 0), std::invalid_argument);
 }
 
 TEST_F(NeutralAtomMapperTest, Output) {
@@ -215,18 +232,27 @@ TEST_F(NeutralAtomMapperTest, Output) {
   EXPECT_EQ(initHwPos.size(), arch.getNqubits() - 1 /* flying ancilla */);
 
   const auto scheduleResults = mapper.schedule(true, true);
-  const auto animationViz = mapper.getAnimationViz();
-  EXPECT_GT(animationViz.size(), 0);
-  const auto animationPath = tempDir / "test";
-  mapper.saveAnimationFiles(animationPath.string());
-  const auto machinePath = animationPath.string() + ".namachine";
-  const auto vizPath = animationPath.string() + ".naviz";
-  EXPECT_TRUE(std::filesystem::exists(machinePath));
-  EXPECT_GT(std::filesystem::file_size(machinePath), 0);
-  std::filesystem::remove(machinePath);
-  EXPECT_TRUE(std::filesystem::exists(vizPath));
-  EXPECT_GT(std::filesystem::file_size(vizPath), 0);
-  std::filesystem::remove(vizPath);
+  const auto program = mapper.getNAVizProgramString();
+  EXPECT_FALSE(program.empty());
+  const auto outputDir = tempDir / "mqt.qmap.naviz";
+  std::filesystem::create_directories(outputDir);
+  const auto programPath = outputDir / "circuit.naviz";
+  const auto architecturePath = outputDir / "device.json";
+  EXPECT_THROW(mapper.saveNAVizProgram(outputDir / "missing" / "circuit.naviz"),
+               std::runtime_error);
+  mapper.saveNAVizProgram(programPath);
+  std::ostringstream savedProgram;
+  savedProgram << std::ifstream(programPath).rdbuf();
+  EXPECT_EQ(savedProgram.str(), program);
+  mapper.saveNAVizArchitectureJSON(architecturePath);
+  const auto architecture =
+      nlohmann::json::parse(std::ifstream(architecturePath));
+  EXPECT_EQ(architecture,
+            nlohmann::json::parse(mapper.getNAVizArchitectureString()));
+  EXPECT_EQ(architecture.at("traps").size(), arch.getNpositions());
+  std::filesystem::remove(programPath);
+  std::filesystem::remove(architecturePath);
+  std::filesystem::remove(outputDir);
 
   std::cout << scheduleResults.toCsv();
 

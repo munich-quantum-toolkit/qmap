@@ -21,7 +21,7 @@ exploits both capabilities: it adaptively mixes gate-based routing (SWAP/BRIDGE)
 with atom transport to minimize latency and error. It pairs interaction-aware
 initial placement with fast, capability-specific cost models and an ASAP
 scheduler that respects hardware constraints, and it emits hardware-native
-programs plus optional animation files for visualization.
+programs. You can play the schedule in MQT NAViz.
 
 Below, we show how to use the Hybrid NA Mapper from Python on a small GHZ
 example and how to tune a few key parameters.
@@ -52,8 +52,9 @@ qc.draw(output="mpl")
 
 ### Load a hybrid NA architecture
 
-The hybrid mapper expects an architecture specification in JSON. This repository
-ships several ready-to-use examples.
+The hybrid mapper's architecture file uses a different JSON format from the one
+shared by the zoned compilers and MQT NAViz. The `properties` section describes
+the grid, and `parameters` lists gate times, fidelities, and shuttling times.
 
 ```{code-cell} ipython3
 
@@ -62,9 +63,6 @@ import tempfile
 import os
 from mqt.qmap.hybrid_mapper import NeutralAtomHybridArchitecture
 
-# Create a minimal architecture from an in-code JSON string and instantiate
-# the NeutralAtomHybridArchitecture using a temporary file. The mapper's
-# constructor expects a filename, so we write the JSON to a temp file first.
 arch_json = '''{
   "name": "example arch",
   "properties": {
@@ -169,8 +167,7 @@ Scheduling orders the mapped operations as-soon-as-possible while respecting
 hardware constraints.
 
 ```{code-cell} ipython3
-# Schedule; set create_animation_csv=True to generate visualization data
-results = mapper.schedule(verbose=False, create_animation_csv=False)
+results = mapper.schedule()
 
 results
 ```
@@ -201,24 +198,21 @@ to shuttle atoms around. The first entry corresponds to the x-direction and the
 second to the y-direction; in each pair, the two numbers denote start and end
 coordinates.
 
-### Export animation files (optional)
+### Play the schedule in MQT NAViz
 
-HyRoNA can write animation output files that can be visualized with
-[MQT NAViz](https://github.com/munich-quantum-toolkit/naviz). Typically one has
-to accelerate the shuttling speed for better visualization by setting
-`shuttling_speed_factor`.
+To play the schedule in
+[MQT NAViz](https://github.com/munich-quantum-toolkit/naviz), generate the
+program and the matching architecture file. The hybrid mapper derives the
+architecture for MQT NAViz from the grid and the schedule. Increase
+`shuttling_speed_factor` to speed up the moves.
 
 ```{code-cell} ipython3
-# Re-run scheduling with animation output enabled
-_ = mapper.schedule(verbose=False, create_animation_csv=True, shuttling_speed_factor=100)
-
-# Save the files; the method writes `.naviz` and `.namachine` files
-# next to the given base name
-mapper.save_animation_files("ghz8_hyrona_animation")
+_ = mapper.schedule(generate_naviz_output=True, shuttling_speed_factor=100)
+mapper.save_naviz_program("ghz8.naviz")
+mapper.save_naviz_architecture_json("ghz8.json")
 ```
 
-This creates `.namachine` and `.naviz` files which can then be imported into MQT
-NAViz for visualization.
+Open `ghz8.naviz` and `ghz8.json` together in MQT NAViz.
 
 ![Animation](images/hybrid_shuttling.gif)
 
