@@ -330,6 +330,12 @@ TEST(ArchitectureTest, SharedStorageCoordinates) {
   slms[1]["origin"][1] = 53;
   EXPECT_NO_THROW(std::ignore = Architecture::fromJSON(spec));
 }
+TEST(ArchitectureTest, ExactTrapCoordinates) {
+  auto spec = nlohmann::json::parse(architectureJSON);
+  spec["storage"][0]["origin"][0] = 9007199254740993ULL;
+  EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
+}
+
 TEST(ArchitectureTest, PairedTraps) {
   auto spec = nlohmann::json::parse(architectureJSON);
   auto& pair = spec["array_pairs"][0]["arrays"];

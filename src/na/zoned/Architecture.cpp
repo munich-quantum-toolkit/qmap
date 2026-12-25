@@ -17,7 +17,6 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
-#include <cstdint>
 #include <fstream>
 #include <functional>
 #include <initializer_list>
@@ -86,17 +85,18 @@ auto identifier(std::string_view s) -> bool {
          !s.starts_with("false");
 }
 
-/// Leave room for the global zone boundary and signed routing offsets.
+/// Trap coordinates and the global boundary must be exact in NAComputation.
 void checkDimensions(const SLM& slm) {
-  constexpr auto limit =
-      static_cast<size_t>(std::numeric_limits<int64_t>::max());
+  constexpr auto limit = size_t{1} << std::numeric_limits<double>::digits;
   const auto fits = [](size_t origin, size_t count, size_t pitch) {
     return count > 0 && pitch > 0 && origin <= limit &&
            pitch <= (limit - origin) / count;
   };
   if (!fits(slm.location.first, slm.nCols, slm.siteSeparation.first) ||
       !fits(slm.location.second, slm.nRows, slm.siteSeparation.second) ||
-      slm.nRows > limit / slm.nCols) {
+      slm.nRows >
+          static_cast<size_t>(std::numeric_limits<std::ptrdiff_t>::max()) /
+              slm.nCols) {
     throw std::invalid_argument("SLM dimensions exceed the coordinate range.");
   }
 }

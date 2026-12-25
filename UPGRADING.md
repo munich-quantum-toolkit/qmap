@@ -33,6 +33,10 @@ format replaces the previous JSON format for zoned compilation and the
 `ZonedNeutralAtomArchitecture.from_file` in Python or `Architecture::fromFile`
 in C++. Open the same file with the compiled `.naviz` program in MQT NAViz.
 
+Keep each array's origin plus its full width and height within $2^{53}$
+micrometers on each axis. Larger coordinates can round to the same trap in the
+compiled program.
+
 Both zoned compilers reject a CZ layer if the pulse would couple unintended
 pairs. Check the interaction radius and the spacing between occupied pairs.
 
