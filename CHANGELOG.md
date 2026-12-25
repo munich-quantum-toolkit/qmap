@@ -24,6 +24,8 @@ releases may include breaking changes.
 
 ### Changed
 
+- ⚡️ Reduce copying during routing-aware placement search ([#1286])
+  ([**@burgholzer**])
 - ⚡️ Check zoned architectures without materializing every trap ([#1286])
   ([**@burgholzer**])
 - 💥 Use one JSON architecture file for zoned compilation and MQT NAViz playback

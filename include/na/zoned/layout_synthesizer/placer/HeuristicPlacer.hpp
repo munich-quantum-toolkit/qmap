@@ -21,7 +21,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <map>
 #include <memory>
 #include <optional>
 #include <queue>
@@ -51,8 +50,17 @@ class HeuristicPlacer : public PlacerBase {
   friend class HeuristicPlacerTest_AStarSearch_Test;
   friend class AStarPlacerPlaceTest_NearestFreeStorageColumn_Test;
   using DiscreteSite = std::array<size_t, 2>;
-  using CompatibilityGroup = std::array<std::map<size_t, size_t>, 2>;
+  using Lines = std::vector<std::pair<size_t, size_t>>;
+  struct CompatibilityGroup {
+    std::array<Lines, 2> lines;
+    float maxDistance = 0;
+    /// Extend a compatible group, sharing the other groups with the parent.
+    [[nodiscard]] auto withMove(const DiscreteSite& from,
+                                const DiscreteSite& to, float distance) const
+        -> std::shared_ptr<const CompatibilityGroup>;
+  };
 
+  using Groups = std::vector<std::shared_ptr<const CompatibilityGroup>>;
   std::reference_wrapper<const Architecture> architecture_;
 
 public:
@@ -219,8 +227,7 @@ private:
     float lookaheadCost = 0.0F;
     /// One bit per candidate trap or pair. Index zero stays free for reuse.
     std::vector<bool> occupied;
-    std::vector<CompatibilityGroup> groups;
-    std::vector<float> maxDistancesOfPlacedAtomsPerGroup;
+    Groups groups;
   };
 
 public:
@@ -767,8 +774,7 @@ private:
    */
   [[nodiscard]] static auto
   sumStdDeviationForGroups(const std::array<float, 2>& scaleFactors,
-                           const std::vector<CompatibilityGroup>& groups)
-      -> float;
+                           const Groups& groups) -> float;
 
   /// Estimate the remaining travel time and lookahead cost.
   template <class Job>
@@ -782,47 +788,6 @@ private:
   getNeighbors(const std::vector<Job>& jobs,
                const std::shared_ptr<const SearchNode>& node)
       -> std::vector<std::shared_ptr<const SearchNode>>;
-
-  /**
-   * Checks the compatibility with a new assignment, i.e., a key-value pair,
-   * whether it is compatible with an existing group. The group can either be
-   * a horizontal or vertical group. In case the new assignment is compatible
-   * with the group, an iterator is returned pointing to the assignment in the
-   * group if it already exists or to the element directly following the
-   * new key. Additionally, a boolean is returned indicating whether the new
-   * exists in the group.
-   * @param key the key of the new assignment
-   * @param value the value of the new assignment
-   * @param group the group to which the new assignment is compared
-   * @return an optional pair of an iterator pointing to the key equal or
-   * directly following the new key in the group and a boolean indicating
-   * whether the new assignment exists in the group. If the new assignment is
-   * not compatible with the group, an empty optional is returned.
-   */
-  [[nodiscard]] static auto
-  checkCompatibilityWithGroup(size_t key, size_t value,
-                              const std::map<size_t, size_t>& group)
-      -> std::optional<
-          std::pair<std::map<size_t, size_t>::const_iterator, bool>>;
-
-  /**
-   * Checks for the new placement of the atom whether it is compatible with
-   * one of the existing groups. If yes, the new placement is added to the
-   * respective group. Otherwise, a new group is formed with the new placement.
-   * @param hKey the horizontal start index of the new placement
-   * @param hValue the horizontal target index of the new placement
-   * @param vKey the vertical start index of the new placement
-   * @param vValue the vertical target index of the new placement
-   * @param distance the distance the atom must travel to reach the target site
-   * @param groups the groups to which the new placement can be added
-   * @param maxDistances the maximum distances of placed atoms in each group
-   * @return true if the new placement could be added to an existing group
-   */
-  static auto
-  checkCompatibilityAndAddPlacement(size_t hKey, size_t hValue, size_t vKey,
-                                    size_t vValue, float distance,
-                                    std::vector<CompatibilityGroup>& groups,
-                                    std::vector<float>& maxDistances) -> bool;
 };
 NLOHMANN_JSON_SERIALIZE_ENUM(HeuristicPlacer::Config::Method,
                              {

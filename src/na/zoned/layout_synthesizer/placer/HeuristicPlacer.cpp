@@ -545,19 +545,18 @@ auto HeuristicPlacer::search(std::vector<Job>& jobs,
 
 auto HeuristicPlacer::getCost(const SearchNode& node) -> float {
   float cost = node.lookaheadCost;
-  for (const auto d : node.maxDistancesOfPlacedAtomsPerGroup) {
-    cost += std::sqrt(d);
+  for (const auto& group : node.groups) {
+    cost += std::sqrt(group->maxDistance);
   }
   return cost;
 }
 
 auto HeuristicPlacer::sumStdDeviationForGroups(
-    const std::array<float, 2>& scaleFactors,
-    const std::vector<CompatibilityGroup>& groups) -> float {
+    const std::array<float, 2>& scaleFactors, const Groups& groups) -> float {
   float sumStdDev = 0.F;
   for (const auto& groupPair : groups) {
     for (size_t i = 0; i < 2; ++i) {
-      const auto& group = groupPair[i];
+      const auto& group = groupPair->lines[i];
       if (group.size() <= 1) {
         continue;
       }
@@ -604,8 +603,8 @@ auto HeuristicPlacer::getHeuristic(const std::vector<Job>& jobs,
     }
   }
   float placedDistance = 0.0F;
-  for (const auto d : node.maxDistancesOfPlacedAtomsPerGroup) {
-    placedDistance = std::max(placedDistance, d);
+  for (const auto& group : node.groups) {
+    placedDistance = std::max(placedDistance, group->maxDistance);
   }
   const auto travel =
       remainingDistance <= placedDistance
@@ -640,9 +639,14 @@ auto HeuristicPlacer::getNeighbors(
     const auto moveAtom = [&](const DiscreteSite& from, const DiscreteSite& to,
                               const float distance) {
       child->occupied[option.targetIndex] = true;
-      checkCompatibilityAndAddPlacement(
-          from[0], to[0], from[1], to[1], distance, child->groups,
-          child->maxDistancesOfPlacedAtomsPerGroup);
+      for (auto& group : child->groups) {
+        if (auto extended = group->withMove(from, to, distance)) {
+          group = std::move(extended);
+          return;
+        }
+      }
+      child->groups.push_back(
+          CompatibilityGroup{}.withMove(from, to, distance));
     };
     if constexpr (std::is_same_v<Job, AtomJob>) {
       if (option.targetIndex != 0) {
@@ -658,59 +662,40 @@ auto HeuristicPlacer::getNeighbors(
   return neighbors;
 }
 
-auto HeuristicPlacer::checkCompatibilityWithGroup(
-    const size_t key, const size_t value, const std::map<size_t, size_t>& group)
-    -> std::optional<
-        std::pair<std::map<size_t, size_t>::const_iterator, bool>> {
-  const auto it = group.lower_bound(key);
-  if (it != group.end() && it->first == key) {
-    if (it->second == value) {
-      return std::pair{it, true};
-    }
-    return std::nullopt;
-  }
-  // Distinct lines must keep their order in both dimensions.
-  if ((it != group.end() && value >= it->second) ||
-      (it != group.begin() && value <= std::prev(it)->second)) {
-    return std::nullopt;
-  }
-  return std::pair{it, false};
-}
-
-auto HeuristicPlacer::checkCompatibilityAndAddPlacement(
-    const size_t hKey, const size_t hValue, const size_t vKey,
-    const size_t vValue, const float distance,
-    std::vector<CompatibilityGroup>& groups, std::vector<float>& maxDistances)
-    -> bool {
-  size_t i = 0;
-  for (auto& group : groups) {
-    auto& [hGroup, vGroup] = group;
-    if (const auto& hCompatible =
-            checkCompatibilityWithGroup(hKey, hValue, hGroup);
-        hCompatible) {
-      if (const auto& vCompatible =
-              checkCompatibilityWithGroup(vKey, vValue, vGroup)) {
-        const auto& [hIt, hExists] = *hCompatible;
-        const auto& [vIt, vExists] = *vCompatible;
-        // the new placement is compatible with this group
-        if (!hExists) {
-          hGroup.emplace_hint(hIt, hKey, hValue);
-        }
-        if (!vExists) {
-          vGroup.emplace_hint(vIt, vKey, vValue);
-        }
-        maxDistances[i] = std::max(maxDistances[i], distance);
-        return true;
+auto HeuristicPlacer::CompatibilityGroup::withMove(const DiscreteSite& from,
+                                                   const DiscreteSite& to,
+                                                   const float distance) const
+    -> std::shared_ptr<const CompatibilityGroup> {
+  std::array<Lines::const_iterator, 2> positions;
+  for (size_t i = 0; i < 2; ++i) {
+    const auto& axis = lines[i];
+    const auto it =
+        std::ranges::lower_bound(axis, from[i], {}, &Lines::value_type::first);
+    positions[i] = it;
+    // Equal sources move together. Distinct lines must keep their order.
+    if (it != axis.end() && it->first == from[i]) {
+      if (it->second != to[i]) {
+        return nullptr;
       }
+    } else if ((it != axis.end() && it->second <= to[i]) ||
+               (it != axis.begin() && std::prev(it)->second >= to[i])) {
+      return nullptr;
     }
-    ++i;
   }
-  // no compatible group could be found, and a new group is created
-  auto& [hGroup, vGroup] = groups.emplace_back();
-  hGroup.emplace(hKey, hValue);
-  vGroup.emplace(vKey, vValue);
-  maxDistances.emplace_back(distance);
-  return false;
+  auto next = std::make_shared<CompatibilityGroup>();
+  next->maxDistance = std::max(maxDistance, distance);
+  for (size_t i = 0; i < 2; ++i) {
+    const auto& axis = lines[i];
+    const auto it = positions[i];
+    auto& result = next->lines[i];
+    result.reserve(axis.size() + 1);
+    result.insert(result.end(), axis.begin(), it);
+    if (it == axis.end() || it->first != from[i]) {
+      result.emplace_back(from[i], to[i]);
+    }
+    result.insert(result.end(), it, axis.end());
+  }
+  return next;
 }
 
 auto HeuristicPlacer::Config::createWithAStarDefaults() -> Config {
