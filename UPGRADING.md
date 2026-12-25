@@ -37,6 +37,9 @@ Keep each array's origin plus its full width and height within $2^{53}$
 micrometers on each axis. Larger coordinates can round to the same trap in the
 compiled program.
 
+In C++, `Architecture::nearestStorageSite` now returns a `Site` by value. Store
+the result by value instead of taking its address.
+
 Both zoned compilers reject a CZ layer if the pulse would couple unintended
 pairs. Check the interaction radius and the spacing between occupied pairs.
 

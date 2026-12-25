@@ -153,22 +153,10 @@ auto SLM::nearestSite(const size_t x, const size_t y) const -> Site {
 }
 
 auto SLM::operator==(const SLM& other) const -> bool {
-  if (&other == this) {
-    return true;
-  }
-  if (other.location != location) {
-    return false;
-  }
-  if (other.nRows != nRows || other.nCols != nCols) {
-    return false;
-  }
-  if (other.siteSeparation != siteSeparation) {
-    return false;
-  }
-  if (other.entanglementZone_ != entanglementZone_) {
-    return false;
-  }
-  return true;
+  return this == &other ||
+         (location == other.location && nRows == other.nRows &&
+          nCols == other.nCols && siteSeparation == other.siteSeparation &&
+          entanglementZone_ == other.entanglementZone_);
 }
 
 void Architecture::readSettings(const nlohmann::json& spec) {
@@ -335,7 +323,6 @@ auto Architecture::fromJSON(const JSON& json) -> Architecture try {
     }
   }
   arch.validate();
-  arch.preprocessing();
   return arch;
 } catch (const JSON::exception& e) {
   throw std::invalid_argument("Invalid architecture field: " +
@@ -733,34 +720,6 @@ void Architecture::validateGeometry() const {
   }
 }
 
-auto Architecture::preprocessing() -> void {
-  for (const auto& zone : entanglementZones) {
-    for (const auto& slm : *zone) {
-      auto& rows = entanglementToNearestStorageSite[slm];
-      rows.reserve(slm.nRows);
-      for (size_t row = 0; row < slm.nRows; ++row) {
-        auto& sites = rows.emplace_back();
-        sites.reserve(slm.nCols);
-        for (size_t col = 0; col < slm.nCols; ++col) {
-          const auto [x, y] = exactSLMLocation(slm, row, col);
-          const auto distanceTo = [&](const Site& site) {
-            const auto& [target, r, c] = site;
-            return distance(slm, row, col, target, r, c);
-          };
-          auto nearest = storageZones.front()->nearestSite(x, y);
-          for (const auto& other : storageZones | std::views::drop(1)) {
-            const auto candidate = other->nearestSite(x, y);
-            if (distanceTo(candidate) < distanceTo(nearest)) {
-              nearest = candidate;
-            }
-          }
-          sites.push_back(nearest);
-        }
-      }
-    }
-  }
-}
-
 auto Architecture::distance(const SLM& idx1, const std::size_t r1,
                             const std::size_t c1, const SLM& idx2,
                             const std::size_t r2, const std::size_t c2) const
@@ -772,9 +731,20 @@ auto Architecture::distance(const SLM& idx1, const std::size_t r1,
 }
 
 auto Architecture::nearestStorageSite(const SLM& slm, const std::size_t r,
-                                      const std::size_t c) const
-    -> const Site& {
-  return entanglementToNearestStorageSite.at(slm)[r][c];
+                                      const std::size_t c) const -> Site {
+  const auto [x, y] = exactSLMLocation(slm, r, c);
+  const auto distanceTo = [&](const Site& site) {
+    const auto& [target, row, col] = site;
+    return distance(slm, r, c, target, row, col);
+  };
+  auto nearest = storageZones.at(0)->nearestSite(x, y);
+  for (const auto& other : storageZones | std::views::drop(1)) {
+    const auto candidate = other->nearestSite(x, y);
+    if (distanceTo(candidate) < distanceTo(nearest)) {
+      nearest = candidate;
+    }
+  }
+  return nearest;
 }
 
 auto Architecture::nearestEntanglementSite(
@@ -810,7 +780,9 @@ auto Architecture::nearestEntanglementSite(
       }
     }
   }
-  assert(nearest != nullptr);
+  if (!nearest) {
+    throw std::invalid_argument("No entanglement arrays available.");
+  }
   return nearest->nearestSite(x1, y1);
 }
 

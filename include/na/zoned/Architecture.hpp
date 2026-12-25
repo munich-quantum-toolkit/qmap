@@ -216,11 +216,6 @@ struct Architecture {
   std::optional<OperationFidelities> operationFidelities;
   std::optional<double> qubitT1; ///< T1 time of the qubit in us
 
-private:
-  /// Nearest storage site for each entanglement trap.
-  SLMMap<std::vector<std::vector<Site>>> entanglementToNearestStorageSite;
-
-public:
   /**
    * @brief Load an architecture from a JSON file.
    * @param filename Path to the architecture file.
@@ -347,7 +342,7 @@ public:
       -> double;
   /// Return the nearest storage site for an entanglement site.
   [[nodiscard]] auto nearestStorageSite(const SLM& slm, std::size_t r,
-                                        std::size_t c) const -> const Site&;
+                                        std::size_t c) const -> Site;
   /// Choose an entanglement site for two sites in either order.
   [[nodiscard]] auto nearestEntanglementSite(const SLM& idx1, std::size_t r1,
                                              std::size_t c1, const SLM& idx2,
@@ -377,7 +372,5 @@ private:
   /// Check trap coordinates, paired array dimensions, CZ coverage, and
   /// interaction radius.
   void validateGeometry() const;
-  /// Compute the nearest storage site for each entanglement trap.
-  auto preprocessing() -> void;
 };
 } // namespace na::zoned
