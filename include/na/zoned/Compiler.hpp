@@ -12,6 +12,7 @@
 
 #include "Architecture.hpp"
 #include "NativeGates.hpp"
+#include "Types.hpp"
 #include "code_generator/CodeGenerator.hpp"
 #include "decomposer/NoOpDecomposer.hpp"
 #include "ir/QuantumComputation.hpp"
@@ -24,8 +25,11 @@
 #include "reuse_analyzer/VertexMatchingReuseAnalyzer.hpp"
 #include "scheduler/ASAPScheduler.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <chrono>
+#include <cmath>
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <nlohmann/json.hpp>
@@ -35,6 +39,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace na::zoned {
 #define SELF (*static_cast<ConcreteType*>(this))
@@ -133,6 +138,60 @@ private:
   explicit Compiler(const Architecture& architecture)
       : Compiler(architecture, {}) {}
 
+  /// Reject a CZ pulse if it would couple a different set of qubit pairs.
+  void validateCZLayer(const Placement& placement,
+                       const TwoQubitGateLayer& gates) const {
+    const auto& architecture = architecture_.get();
+    const auto radius = architecture.playback.interaction;
+    // Only entanglement traps lie in CZ zones.
+    struct Atom {
+      std::size_t x;
+      std::size_t y;
+      std::size_t qubit;
+    };
+    std::vector<Atom> atoms;
+    for (std::size_t q = 0; q < placement.size(); ++q) {
+      const auto& [slm, row, col] = placement[q];
+      if (slm.get().isEntanglement()) {
+        const auto [x, y] = architecture.exactSLMLocation(slm, row, col);
+        atoms.push_back({x, y, q});
+      }
+    }
+    std::vector<std::size_t> partner(placement.size(), placement.size());
+    for (const auto& [a, b] : gates) {
+      partner.at(a) = b;
+      partner.at(b) = a;
+    }
+
+    // Sort by x so the search can stop once the gap exceeds the radius.
+    std::ranges::sort(atoms, {}, &Atom::x);
+    std::size_t pairs = 0;
+    for (std::size_t i = 0; i < atoms.size(); ++i) {
+      const auto& a = atoms[i];
+      for (std::size_t j = i + 1; j < atoms.size(); ++j) {
+        const auto& b = atoms[j];
+        const auto dx = static_cast<double>(b.x - a.x);
+        if (dx > radius) {
+          break;
+        }
+        const auto dy =
+            static_cast<double>(std::max(a.y, b.y) - std::min(a.y, b.y));
+        if (std::hypot(dx, dy) <= radius) {
+          if (partner[a.qubit] != b.qubit) {
+            throw std::invalid_argument("CZ pulse would also couple qubits " +
+                                        std::to_string(a.qubit) + " and " +
+                                        std::to_string(b.qubit) + ".");
+          }
+          ++pairs;
+        }
+      }
+    }
+    if (pairs != gates.size()) {
+      throw std::invalid_argument(
+          "CZ pulse does not reach every scheduled pair.");
+    }
+  }
+
 public:
   /**
    * @brief Compile a circuit for a zoned neutral atom architecture.
@@ -143,7 +202,8 @@ public:
    * column) in qubit order. Omit to fill the storage arrays automatically.
    * @return The compiled neutral atom computation.
    * @throws std::invalid_argument If the circuit violates the native gate set,
-   * a placement is invalid, or the compiler has too few vacant traps.
+   * a placement is invalid, a CZ pulse would couple unintended pairs, or
+   * the compiler has too few vacant traps.
    */
   [[nodiscard]] auto compile(
       const qc::QuantumComputation& qComp,
@@ -263,6 +323,11 @@ public:
 
     SPDLOG_DEBUG("Generating code...");
     const auto codeGenerationStart = std::chrono::system_clock::now();
+    for (std::size_t layer = 0; layer < decomposedTwoQubitGateLayers.size();
+         ++layer) {
+      validateCZLayer(placement[2 * layer + 1],
+                      decomposedTwoQubitGateLayers[layer]);
+    }
     NAComputation code =
         SELF.generate(decomposedSingleQubitGateLayers, placement, routing);
     const auto codeGenerationEnd = std::chrono::system_clock::now();

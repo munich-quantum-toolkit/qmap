@@ -27,31 +27,21 @@ returns `unknown`. An interrupted search cannot certify optimality.
 
 ### Zoned neutral-atom compilation
 
+The zoned compilers and MQT NAViz now share one JSON architecture file. The new
+format replaces the previous JSON format for zoned compilation and the
+`.namachine` format for playback. Load the architecture with
+`ZonedNeutralAtomArchitecture.from_file` in Python or `Architecture::fromFile`
+in C++. Open the same file with the compiled `.naviz` program in MQT NAViz.
+
+Both zoned compilers reject a CZ layer if the pulse would couple unintended
+pairs. Check the interaction radius and the spacing between occupied pairs.
+
 Both zoned compilers now reject unsupported input gates before scheduling when
-the architecture declares its native gates. To enable the check for an existing
-architecture, add `native_gates` to its JSON file.
+the architecture declares its native gates. To enable this check, add
+`native_gates` to the architecture.
 
 Both zoned compilers now emit $V$ and $V^\dagger$ in the correct direction.
 Earlier versions interchanged the two gates.
-
-MQT QMAP now reads and writes MQT NAViz machine files with `storage` and
-`array_pair` blocks. Older trap-only exports lack the array spacing, pairing and
-native gate information needed for compilation. To compile from an older export,
-re-export its original JSON architecture. For playback of a new export, use an
-MQT NAViz build that supports array blocks. It derives the `global` rotation
-zone from the arrays. Re-export older machines if global rotations or CZ gates
-miss their targets. JSON architectures use `zone_cz0`, `zone_cz1`, and so on in
-`rydberg_range` order. Machine files keep their declared CZ zone names.
-
-Give each array a unique ID before exporting. Pair IDs and AOD IDs must also be
-unique within each group. When CZ is enabled, paired traps must be within the
-playback interaction radius. The default radius for JSON exports is 10 µm. MQT
-QMAP checks these conditions before it opens the output file.
-
-The C++ zoned architecture replaces the `exportNAVizMachine` overloads with
-separate file and string methods. Use `arch.toNamachineFile(filename)` to write
-a file, `arch.toNamachineString()` to get its contents, or
-`stream << arch.toNamachineString()` to write to a stream.
 
 In C++, replace the separate `rydbergRangeMinX`, `rydbergRangeMinY`,
 `rydbergRangeMaxX`, and `rydbergRangeMaxY` vectors with `arch.rydbergZones`.
@@ -71,8 +61,7 @@ storage for its idle atoms. In Python, pass
 trap can hold one atom. C++ callers can pass a vector of `SiteAddress` values in
 the same order. Omit the placement for automatic filling.
 
-Architecture files now require nonnegative integer SLM IDs. If a placement
-references an ID shared by multiple arrays, give those arrays distinct IDs.
+Each SLM array now requires a unique nonnegative integer ID.
 
 The C++ `place` and `synthesize` methods now take the starting `Placement` as
 their first argument. Update custom overrides to accept
