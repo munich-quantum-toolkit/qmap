@@ -17,9 +17,9 @@
 
 #include <array>
 #include <cassert>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -493,6 +493,21 @@ private:
     }
   };
 
+  /// Keep equal priorities equivalent regardless of node addresses.
+  template <class Node> struct SearchItem {
+    double priority;
+    std::shared_ptr<const Node> node;
+
+    SearchItem(double score, std::shared_ptr<const Node> state)
+        : priority(score), node(std::move(state)) {
+      assert(!std::isnan(priority));
+    }
+
+    auto operator<=>(const SearchItem& other) const {
+      return priority <=> other.priority;
+    }
+  };
+
   /**
    * @brief Performs an iterative diving search (IDS) on the defined graph.
    * @tparam Node is the type of nodes in the graph.
@@ -524,23 +539,10 @@ private:
     if (trials == 0) {
       throw std::invalid_argument("IDS requires trials >= 1");
     }
-    struct Item {
-      double priority;                  //< sum of cost and heuristic
-      std::shared_ptr<const Node> node; //< pointer to the node
-
-      Item(const double priority, std::shared_ptr<const Node> node)
-          : priority(priority), node(node) {
-        assert(!std::isnan(priority));
-      }
-    };
-    struct ItemCompare {
-      auto operator()(const Item& a, const Item& b) const -> bool {
-        return a.priority < b.priority;
-      }
-    };
+    using Item = SearchItem<Node>;
     // Initial capacity accounts for shrinking: popAndShrink() decrements
     // capacity on each trial
-    BoundedPriorityQueue<Item, ItemCompare> queue(queueCapacity + trials);
+    BoundedPriorityQueue<Item> queue(queueCapacity + trials);
     std::optional<Item> goal;
     Item currentItem{getHeuristic(*start), start};
     while (true) {
@@ -646,33 +648,9 @@ private:
     if (maxNodes == 0) {
       throw std::invalid_argument("`maxNodes` must be greater than 0");
     }
-    //===--------------------------------------------------------------------===//
-    // Setup open set structure
-    //===--------------------------------------------------------------------===//
-    // struct for items in the open set
-    struct Item {
-      double priority;                  //< sum of cost and heuristic
-      std::shared_ptr<const Node> node; //< pointer to the node
-
-      Item(const double priority, std::shared_ptr<const Node> node)
-          : priority(priority), node(node) {
-        assert(!std::isnan(priority));
-      }
-    };
-    // compare function for the open set
-    struct ItemCompare {
-      auto operator()(const Item& a, const Item& b) const -> bool {
-        // this way, the item with the lowest priority is on top of the heap
-        return a.priority > b.priority;
-      }
-    };
-    // open list of nodes to be evaluated as a minimum heap based on the
-    // priority.
-    std::priority_queue<Item, std::vector<Item>, ItemCompare> openSet;
+    using Item = SearchItem<Node>;
+    std::priority_queue<Item, std::vector<Item>, std::greater<>> openSet;
     openSet.emplace(getHeuristic(*start), start);
-    //===--------------------------------------------------------------------===//
-    // Perform A* search
-    //===--------------------------------------------------------------------===//
     while (!openSet.empty()) {
       auto itm = openSet.top();
       openSet.pop();
@@ -682,14 +660,9 @@ private:
         return itm.node;
       }
       // expand the current node by adding all neighbors to the open set
-      const auto& neighbors = getNeighbors(itm.node);
-      if (!neighbors.empty()) {
-        for (const auto& neighbor : neighbors) {
-          // getCost returns the total cost to reach the current node
-          const auto cost = getCost(*neighbor);
-          const auto heuristic = getHeuristic(*neighbor);
-          openSet.emplace(cost + heuristic, neighbor);
-        }
+      for (auto& neighbor : getNeighbors(itm.node)) {
+        const auto priority = getCost(*neighbor) + getHeuristic(*neighbor);
+        openSet.emplace(priority, std::move(neighbor));
       }
       if (openSet.size() >= maxNodes) {
         throw std::runtime_error(
