@@ -33,6 +33,7 @@
 #include <stdexcept>
 #include <tuple>
 #include <type_traits>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -499,7 +500,7 @@ auto HeuristicPlacer::placeAtomsInStorageZone(
 }
 
 template <class Job>
-auto HeuristicPlacer::search(const std::vector<Job>& jobs,
+auto HeuristicPlacer::search(std::vector<Job>& jobs,
                              const std::array<float, 2>& scaleFactors) const
     -> std::shared_ptr<const SearchNode> {
   const auto neighbors = [&jobs](const auto& node) {
@@ -511,7 +512,25 @@ auto HeuristicPlacer::search(const std::vector<Job>& jobs,
   const auto heuristic = [&](const SearchNode& node) {
     return getHeuristic(jobs, scaleFactors, node);
   };
-  auto start = std::make_shared<const SearchNode>();
+  // Index only the candidate traps. A pair is reserved in either orientation.
+  std::unordered_map<DiscreteSite, size_t> targets;
+  for (auto& job : jobs) {
+    for (auto& option : job.options) {
+      DiscreteSite site;
+      if constexpr (std::is_same_v<Job, AtomJob>) {
+        if (std::get<0>(option.target).get().isEntanglement()) {
+          continue;
+        }
+        site = option.site;
+      } else {
+        site = std::min(option.sites[0], option.sites[1]);
+      }
+      option.targetIndex =
+          targets.try_emplace(site, targets.size() + 1).first->second;
+    }
+  }
+  auto start = std::make_shared<SearchNode>();
+  start->occupied.resize(targets.size() + 1);
   switch (config_.method) {
   case Config::Method::IDS:
     return iterativeDivingSearch<SearchNode>(std::move(start), neighbors, goal,
@@ -572,7 +591,7 @@ auto HeuristicPlacer::getHeuristic(const std::vector<Job>& jobs,
     lookahead += job.meanLookaheadCost;
     // Options are sorted by distance. Use the first available site or pair.
     for (const auto& option : job.options) {
-      if (!node.available(option)) {
+      if (node.occupied[option.targetIndex]) {
         continue;
       }
       if constexpr (std::is_same_v<Job, AtomJob>) {
@@ -610,7 +629,7 @@ auto HeuristicPlacer::getNeighbors(
   neighbors.reserve(job.options.size());
   for (size_t i = 0; i < job.options.size(); ++i) {
     const auto& option = job.options[i];
-    if (!node->available(option)) {
+    if (node->occupied[option.targetIndex]) {
       continue;
     }
     auto child = std::make_shared<SearchNode>(*node);
@@ -620,13 +639,13 @@ auto HeuristicPlacer::getNeighbors(
     child->lookaheadCost += option.lookaheadCost;
     const auto moveAtom = [&](const DiscreteSite& from, const DiscreteSite& to,
                               const float distance) {
-      child->consumedFreeSites.emplace(to);
+      child->occupied[option.targetIndex] = true;
       checkCompatibilityAndAddPlacement(
           from[0], to[0], from[1], to[1], distance, child->groups,
           child->maxDistancesOfPlacedAtomsPerGroup);
     };
     if constexpr (std::is_same_v<Job, AtomJob>) {
-      if (std::get<0>(option.target).get().isStorage()) {
+      if (option.targetIndex != 0) {
         moveAtom(job.currentSite, option.site, option.distance);
       }
     } else {

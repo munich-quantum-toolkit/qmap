@@ -14,6 +14,7 @@
 #include <gmock/gmock-function-mocker.h>
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
+#include <map>
 #include <src/gtest-internal-inl.h>
 #include <stdexcept>
 #include <string>
@@ -168,6 +169,27 @@ TEST_F(AStarPlacerPlaceTest, FullEntanglementZone) {
   }
   EXPECT_THAT(qubitsLocationsInEntanglement, ::testing::SizeIs(nQubits));
 }
+TEST_F(AStarPlacerPlaceTest, ParallelGatesAcrossRows) {
+  const auto initial = architecture.makeInitialPlacement(24);
+  const TwoQubitGateLayer gates{{0, 23}, {1, 22}, {2, 21}, {3, 20}};
+  for (const auto method : {HeuristicPlacer::Config::Method::ASTAR,
+                            HeuristicPlacer::Config::Method::IDS}) {
+    HeuristicPlacer candidate(architecture,
+                              HeuristicPlacer::Config::createForMethod(method));
+    const auto layers = candidate.place(initial, {gates}, {});
+    ASSERT_EQ(layers.size(), 3);
+    for (const auto& layer : layers) {
+      EXPECT_EQ(SiteSet(layer.begin(), layer.end()).size(), initial.size());
+    }
+    for (const auto& [a, b] : gates) {
+      const auto& [slm, row, col] = layers[1][a];
+      ASSERT_TRUE(slm.get().isEntanglement());
+      EXPECT_EQ(layers[1][b],
+                architecture.otherEntanglementSite(slm, row, col));
+    }
+  }
+}
+
 TEST_F(AStarPlacerPlaceTest, TwoTwoQubitLayerReuse) {
   constexpr size_t nQubits = 3;
   const auto& placement =

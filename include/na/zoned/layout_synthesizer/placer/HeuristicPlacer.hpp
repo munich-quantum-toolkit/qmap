@@ -176,6 +176,7 @@ private:
       float distance;
       /// Additional lookahead distance to next interaction partner
       float lookaheadCost = 0.0F;
+      size_t targetIndex = 0;
     };
     /// A list of all potential target sites ordered by distance (ascending)
     std::vector<Option> options;
@@ -204,6 +205,7 @@ private:
       std::array<float, 2> distance;
       /// The additional lookahead distance to next interaction partner
       float lookaheadCost = 0.0F;
+      size_t targetIndex = 0;
     };
     /// A list of all potential target sites ordered by distance (ascending)
     std::vector<Option> options;
@@ -215,21 +217,10 @@ private:
     size_t level = 0;
     size_t optionIndex = 0;
     float lookaheadCost = 0.0F;
-    std::unordered_set<DiscreteSite> consumedFreeSites;
+    /// One bit per candidate trap or pair. Index zero stays free for reuse.
+    std::vector<bool> occupied;
     std::vector<CompatibilityGroup> groups;
     std::vector<float> maxDistancesOfPlacedAtomsPerGroup;
-
-    /// A reused atom can stay in its pair without reserving a storage site.
-    [[nodiscard]] auto available(const AtomJob::Option& option) const -> bool {
-      return std::get<0>(option.target).get().isEntanglement() ||
-             !consumedFreeSites.contains(option.site);
-    }
-
-    /// Both traps must be free to place a gate.
-    [[nodiscard]] auto available(const GateJob::Option& option) const -> bool {
-      return !consumedFreeSites.contains(option.sites[0]) &&
-             !consumedFreeSites.contains(option.sites[1]);
-    }
   };
 
 public:
@@ -753,7 +744,7 @@ private:
 
   /// Assign one option per job with the configured search method.
   template <class Job>
-  [[nodiscard]] auto search(const std::vector<Job>& jobs,
+  [[nodiscard]] auto search(std::vector<Job>& jobs,
                             const std::array<float, 2>& scaleFactors) const
       -> std::shared_ptr<const SearchNode>;
 
