@@ -7,7 +7,7 @@ permissions: {}
 
 jobs:
   docs:
-    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-docs.yml@ffe0f2765a034310f50e3e17715e744daf9789b1 # v3.0.0
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-docs.yml@13350d1839a72acdcc87c1b12a9239faf5899b5d # v3.1.2
     with:
       apt-packages: libz3-dev
     permissions:

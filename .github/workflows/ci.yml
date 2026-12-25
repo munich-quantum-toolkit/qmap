@@ -17,10 +17,10 @@ permissions: {}
 jobs:
   change-detection:
     name: 🔍 Change
-    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-change-detection.yml@ffe0f2765a034310f50e3e17715e744daf9789b1 # v3.0.0
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-change-detection.yml@13350d1839a72acdcc87c1b12a9239faf5899b5d # v3.1.2
     with:
-      additional-docs-files: >-
-        ["json/na/**"]
+      extend-default-filters: |
+        {"docs": ["json/na/**"]}
     permissions:
       pull-requests: read
 
@@ -28,7 +28,7 @@ jobs:
     name: 📚 Docs
     needs: change-detection
     if: fromJSON(needs.change-detection.outputs.run-docs)
-    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-docs.yml@ffe0f2765a034310f50e3e17715e744daf9789b1 # v3.0.0
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-docs.yml@13350d1839a72acdcc87c1b12a9239faf5899b5d # v3.1.2
     with:
       apt-packages: libz3-dev
     permissions:
@@ -44,7 +44,7 @@ jobs:
       fail-fast: false
       matrix:
         runs-on: [ubuntu-26.04, ubuntu-26.04-arm]
-    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-cpp-tests-ubuntu.yml@ffe0f2765a034310f50e3e17715e744daf9789b1 # v3.0.0
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-cpp-tests-ubuntu.yml@13350d1839a72acdcc87c1b12a9239faf5899b5d # v3.1.2
     with:
       runs-on: ${{ matrix.runs-on }}
       setup-z3: true
@@ -67,7 +67,7 @@ jobs:
           - runs-on: macos-26
             preset: debug
             run-on-draft: true
-    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-cpp-tests-macos.yml@ffe0f2765a034310f50e3e17715e744daf9789b1 # v3.0.0
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-cpp-tests-macos.yml@13350d1839a72acdcc87c1b12a9239faf5899b5d # v3.1.2
     with:
       runs-on: ${{ matrix.runs-on }}
       setup-z3: true
@@ -90,7 +90,7 @@ jobs:
           - runs-on: windows-2025
             preset: debug
             run-on-draft: true
-    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-cpp-tests-windows.yml@ffe0f2765a034310f50e3e17715e744daf9789b1 # v3.0.0
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-cpp-tests-windows.yml@13350d1839a72acdcc87c1b12a9239faf5899b5d # v3.1.2
     with:
       runs-on: ${{ matrix.runs-on }}
       setup-z3: true
@@ -103,7 +103,7 @@ jobs:
     name: 🇨 Coverage
     needs: change-detection
     if: fromJSON(needs.change-detection.outputs.run-cpp-tests)
-    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-cpp-coverage.yml@ffe0f2765a034310f50e3e17715e744daf9789b1 # v3.0.0
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-cpp-coverage.yml@13350d1839a72acdcc87c1b12a9239faf5899b5d # v3.1.2
     with:
       setup-z3: true
     permissions:
@@ -114,7 +114,7 @@ jobs:
     name: 🇨 Lint
     needs: change-detection
     if: fromJSON(needs.change-detection.outputs.run-cpp-linter)
-    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-cpp-linter.yml@ffe0f2765a034310f50e3e17715e744daf9789b1 # v3.0.0
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-cpp-linter.yml@13350d1839a72acdcc87c1b12a9239faf5899b5d # v3.1.2
     with:
       clang-version: 23
       files-changed-only: true
@@ -133,7 +133,7 @@ jobs:
       fail-fast: false
       matrix:
         runs-on: [ubuntu-26.04, ubuntu-26.04-arm, macos-26, windows-2025]
-    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-python-tests.yml@ffe0f2765a034310f50e3e17715e744daf9789b1 # v3.0.0
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-python-tests.yml@13350d1839a72acdcc87c1b12a9239faf5899b5d # v3.1.2
     with:
       runs-on: ${{ matrix.runs-on }}
       setup-z3: true
@@ -144,7 +144,7 @@ jobs:
     name: 🐍 Coverage
     needs: [change-detection, python-tests]
     if: fromJSON(needs.change-detection.outputs.run-python-tests)
-    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-python-coverage.yml@ffe0f2765a034310f50e3e17715e744daf9789b1 # v3.0.0
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-python-coverage.yml@13350d1839a72acdcc87c1b12a9239faf5899b5d # v3.1.2
     permissions:
       contents: read
       id-token: write
@@ -153,11 +153,9 @@ jobs:
     name: 🐍 Lint
     needs: change-detection
     if: fromJSON(needs.change-detection.outputs.run-python-linter)
-    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-python-linter.yml@ffe0f2765a034310f50e3e17715e744daf9789b1 # v3.0.0
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-python-linter.yml@13350d1839a72acdcc87c1b12a9239faf5899b5d # v3.1.2
     with:
       check-stubs: true
-      enable-ty: true
-      enable-mypy: false
       setup-z3: true
     secrets:
       APP_ID: ${{ secrets.APP_ID }}
@@ -169,7 +167,7 @@ jobs:
     name: 🐍 Packaging
     needs: change-detection
     if: fromJSON(needs.change-detection.outputs.run-cd)
-    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-python-packaging-cibuildwheel.yml@ffe0f2765a034310f50e3e17715e744daf9789b1 # v3.0.0
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-python-packaging-cibuildwheel.yml@13350d1839a72acdcc87c1b12a9239faf5899b5d # v3.1.2
     with:
       setup-z3: true
       # 4.13.0 has incorrectly tagged manylinux wheels

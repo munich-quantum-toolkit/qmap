@@ -470,6 +470,8 @@ _📚 Refer to the [GitHub Release Notes] for previous changelogs._
 [#1058]: https://github.com/munich-quantum-toolkit/qmap/pull/1058
 [#1057]: https://github.com/munich-quantum-toolkit/qmap/pull/1057
 [#1020]: https://github.com/munich-quantum-toolkit/qmap/pull/1020
+[#1011]: https://github.com/munich-quantum-toolkit/qmap/pull/1011
+[#976]: https://github.com/munich-quantum-toolkit/qmap/pull/976
 [#953]: https://github.com/munich-quantum-toolkit/qmap/pull/953
 [#924]: https://github.com/munich-quantum-toolkit/qmap/pull/924
 [#921]: https://github.com/munich-quantum-toolkit/qmap/pull/921
