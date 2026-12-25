@@ -244,6 +244,13 @@ TEST(VertexMatchingPlacerTest, MinimumWeightFullBipartiteMatching2) {
   const auto matching =
       VertexMatchingPlacer::minimumWeightFullBipartiteMatching(costMatrix);
   EXPECT_THAT(matching, ::testing::ElementsAre(2, 1, 3));
+
+  // The last source forces both earlier assignments to move.
+  const auto tied = VertexMatchingPlacer::minimumWeightFullBipartiteMatching(
+      {{0, 0, std::nullopt},
+       {std::nullopt, 0, 1},
+       {0, std::nullopt, std::nullopt}});
+  EXPECT_THAT(tied, ::testing::ElementsAre(1, 2, 0));
 }
 TEST(VertexMatchingPlacerTest, MinimumWeightFullBipartiteMatchingEmpty) {
   EXPECT_THAT(VertexMatchingPlacer::minimumWeightFullBipartiteMatching({}),
