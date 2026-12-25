@@ -59,13 +59,14 @@ void checkFields(const JSON& object,
 /// Read a nonnegative integer without rounding or wrapping negative values.
 auto unsignedInteger(const JSON& object, const char* key, bool positive = false)
     -> std::size_t {
-  if (!object.contains(key) || !object[key].is_number_integer() ||
-      object[key] < (positive ? 1 : 0)) {
+  const auto it = object.find(key);
+  if (it == object.end() || !it->is_number_integer() ||
+      *it < (positive ? 1 : 0)) {
     throw std::invalid_argument(std::string(key) +
                                 (positive ? " must be a positive integer."
                                           : " must be a nonnegative integer."));
   }
-  return object[key].get<std::size_t>();
+  return it->get<std::size_t>();
 }
 
 /// Reject non-finite values before JSON serialization turns them into null.
@@ -78,12 +79,10 @@ auto finiteNumber(double value) -> double {
 
 /// MQT NAViz parses the prefixes true and false as Boolean literals.
 auto identifier(std::string_view s) -> bool {
-  constexpr std::string_view letters =
-      "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_";
-  return !s.empty() &&
-         s.find_first_not_of("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLM"
-                             "NOPQRSTUVWXYZ_") == s.npos &&
-         letters.find(s.front()) != letters.npos && !s.starts_with("true") &&
+  constexpr std::string_view characters =
+      "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789";
+  return !s.empty() && !(s.front() >= '0' && s.front() <= '9') &&
+         s.find_first_not_of(characters) == s.npos && !s.starts_with("true") &&
          !s.starts_with("false");
 }
 
@@ -102,11 +101,11 @@ void checkDimensions(const SLM& slm) {
   }
 }
 
-/// Zoned trap coordinates are pairs of nonnegative whole micrometers.
-auto isPosition(const nlohmann::json& point) -> bool {
+/// Origins and spacings are pairs of whole micrometers.
+auto isCoordinatePair(const JSON& point, int minimum = 0) -> bool {
   return point.is_array() && point.size() == 2 &&
-         std::ranges::all_of(point, [](const auto& value) {
-           return value.is_number_integer() && value >= 0;
+         std::ranges::all_of(point, [minimum](const auto& value) {
+           return value.is_number_integer() && value >= minimum;
          });
 }
 } // namespace
@@ -125,19 +124,15 @@ auto SLM::fromJSON(const JSON& slmSpec) -> SLM {
   checkFields(slmSpec, {"id", "origin", "rows", "columns", "spacing"});
   SLM slm;
   slm.id = unsignedInteger(slmSpec, "id");
-  const auto positiveInteger = [](const nlohmann::json& value) {
-    return value.is_number_integer() && value > 0;
-  };
-  if (!slmSpec.contains("spacing") || !slmSpec["spacing"].is_array() ||
-      slmSpec["spacing"].size() != 2 ||
-      !std::ranges::all_of(slmSpec["spacing"], positiveInteger)) {
+  if (!slmSpec.contains("spacing") ||
+      !isCoordinatePair(slmSpec["spacing"], 1)) {
     throw std::invalid_argument(
         "SLM site spacing requires two positive integers.");
   }
   slm.siteSeparation = slmSpec["spacing"];
   slm.nRows = unsignedInteger(slmSpec, "rows", true);
   slm.nCols = unsignedInteger(slmSpec, "columns", true);
-  if (!slmSpec.contains("origin") || !isPosition(slmSpec["origin"])) {
+  if (!slmSpec.contains("origin") || !isCoordinatePair(slmSpec["origin"])) {
     throw std::invalid_argument(
         "SLM location requires two nonnegative integers.");
   }
@@ -185,11 +180,12 @@ void Architecture::readSettings(const nlohmann::json& spec) {
   }
   const auto number = [&](const char* block, const char* field) {
     const auto& values = spec.at(block);
-    if (!values.contains(field) || !values[field].is_number()) {
+    const auto it = values.find(field);
+    if (it == values.end() || !it->is_number()) {
       throw std::invalid_argument(std::string(block) + "." + field +
                                   " must be a number.");
     }
-    return finiteNumber(values[field].get<double>());
+    return finiteNumber(it->get<double>());
   };
   checkFields(spec.at("movement"), {"max_speed"});
   checkFields(spec.at("time"), {"load", "store", "ry", "rz", "cz", "unit"});
@@ -258,7 +254,7 @@ auto Architecture::fromFile(const std::string& filename) -> Architecture {
   if (input.bad() || contents.bad()) {
     throw std::invalid_argument("Cannot read architecture file: " + filename);
   }
-  return fromString(contents.str());
+  return fromString(std::move(contents).str());
 }
 
 auto Architecture::fromString(std::string_view json) -> Architecture try {
@@ -306,7 +302,7 @@ auto Architecture::fromJSON(const JSON& json) -> Architecture try {
     }
     const auto& a = zone.at("from");
     const auto& b = zone.at("to");
-    if (!isPosition(a) || !isPosition(b)) {
+    if (!isCoordinatePair(a) || !isCoordinatePair(b)) {
       throw std::invalid_argument(
           "Each CZ zone requires minimum and maximum coordinates.");
     }

@@ -222,7 +222,8 @@ TEST(ArchitectureTest, RejectInvalidArchitecture) {
     spec.merge_patch(patch);
     EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
   }
-  for (const auto* id : {"atom0", "global", "bad name", ""}) {
+  for (const auto* id :
+       {"atom0", "global", "bad name", "true_zone", "1cz", ""}) {
     auto spec = original;
     spec["zones"][0]["id"] = id;
     EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);

@@ -368,8 +368,6 @@ public:
                                            std::size_t c) const -> Site;
 
 private:
-  /// Initialize the logger if it is not already initialized.
-  static auto initializeLog() -> void;
   /// Read the native gates, calibration, and playback settings.
   void readSettings(const nlohmann::json& spec);
   /// Link two arrays at corresponding row and column indices.
