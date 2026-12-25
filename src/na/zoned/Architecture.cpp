@@ -23,6 +23,7 @@
 #include <limits>
 #include <memory>
 #include <nlohmann/json.hpp>
+#include <numeric>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -620,67 +621,114 @@ auto Architecture::exactSLMLocation(const SLM& slm, const std::size_t r,
 }
 
 void Architecture::validateGeometry() const {
-  using Position = std::pair<size_t, size_t>;
   const bool cz = !nativeGates || nativeGates->cz;
   if (storageZones.empty() || entanglementZones.empty()) {
     throw std::invalid_argument(
         "The architecture requires storage and paired arrays.");
   }
-  std::unordered_set<Position> positions;
-  const auto insert = [&](const Position& p) {
-    if (!positions.insert(p).second) {
-      throw std::invalid_argument("SLM arrays share site (" +
-                                  std::to_string(p.first) + ", " +
-                                  std::to_string(p.second) + ").");
-    }
+  // Two rectangular grids share a trap iff they share both a row and a column.
+  struct Axis {
+    size_t first;
+    size_t last;
+    size_t pitch;
   };
+  const auto common = [](Axis a, Axis b) -> std::optional<size_t> {
+    if (a.pitch < b.pitch) {
+      std::swap(a, b);
+    }
+    const auto lo = std::max(a.first, b.first);
+    const auto hi = std::min(a.last, b.last);
+    if (lo > hi ||
+        (lo - std::min(a.first, b.first)) % std::gcd(a.pitch, b.pitch) != 0) {
+      return std::nullopt;
+    }
+    const auto offset = (lo - a.first + a.pitch - 1) / a.pitch;
+    for (auto x = a.first + offset * a.pitch; x <= hi; x += a.pitch) {
+      if ((x - b.first) % b.pitch == 0) {
+        return x;
+      }
+    }
+    return std::nullopt;
+  };
+  struct Grid {
+    Axis x;
+    Axis y;
+  };
+  std::vector<Grid> grids;
+  const auto add = [&](const SLM& slm) {
+    const auto end = exactSLMLocation(slm, slm.nRows - 1, slm.nCols - 1);
+    const Axis x{slm.location.first, end.first, slm.siteSeparation.first};
+    const Axis y{slm.location.second, end.second, slm.siteSeparation.second};
+    for (const auto& other : grids) {
+      if (const auto col = common(x, other.x)) {
+        if (const auto row = common(y, other.y)) {
+          throw std::invalid_argument("SLM arrays share site (" +
+                                      std::to_string(*col) + ", " +
+                                      std::to_string(*row) + ").");
+        }
+      }
+    }
+    grids.push_back({x, y});
+    return end;
+  };
+  for (const auto& storage : storageZones) {
+    add(*storage);
+    const auto& [x, y] = grids.back();
+    if (cz && std::ranges::any_of(rydbergZones, [&](const auto& range) {
+          return common(x, {range.minX, range.maxX, 1}) &&
+                 common(y, {range.minY, range.maxY, 1});
+        })) {
+      throw std::invalid_argument("Storage traps must lie outside CZ zones.");
+    }
+  }
   for (const auto& zone : entanglementZones) {
     const auto& [left, right] = *zone;
     if (left.nRows != right.nRows || left.nCols != right.nCols) {
       throw std::invalid_argument(
           "Paired arrays must have matching row and column counts.");
     }
-    for (const auto& [slm, row, col] : left.sites()) {
-      const auto a = exactSLMLocation(slm, row, col);
-      const auto b = exactSLMLocation(right, row, col);
-      insert(a);
-      insert(b);
-      const auto delta = [](std::size_t x, std::size_t y) {
-        return static_cast<double>(std::max(x, y) - std::min(x, y));
-      };
-      if (cz && std::hypot(delta(a.first, b.first), delta(a.second, b.second)) >
-                    playback.interaction) {
-        throw std::invalid_argument(
-            "Paired sites exceed the interaction radius.");
-      }
-      if (cz && std::ranges::none_of(rydbergZones, [&](const auto& range) {
-            return range.contains(a) && range.contains(b);
-          })) {
-        throw std::invalid_argument("Paired traps must share a CZ zone.");
-      }
+    const auto a = add(left);
+    const auto b = add(right);
+    if (!cz) {
+      continue;
     }
-  }
-  // Check the last grid line at or before the upper bound. This avoids
-  // enumerating a large storage array and permits zones between grid lines.
-  const auto intersects = [](size_t origin, size_t pitch, size_t count,
-                             size_t low, size_t high) {
-    return high >= origin &&
-           origin + std::min(count - 1, (high - origin) / pitch) * pitch >= low;
-  };
-  for (const auto& storage : storageZones) {
-    const auto& [x, y] = storage->location;
-    const auto& [dx, dy] = storage->siteSeparation;
-    if (cz && std::ranges::any_of(rydbergZones, [&](const auto& range) {
-          return intersects(x, dx, storage->nCols, range.minX, range.maxX) &&
-                 intersects(y, dy, storage->nRows, range.minY, range.maxY);
-        })) {
-      throw std::invalid_argument("Storage traps must lie outside CZ zones.");
+    // Each signed offset is affine in its index, so its extrema are at the
+    // ends.
+    const auto gap = [](size_t x, size_t y) {
+      return std::max(x, y) - std::min(x, y);
+    };
+    const auto dx = std::max(gap(a.first, b.first),
+                             gap(left.location.first, right.location.first));
+    const auto dy = std::max(gap(a.second, b.second),
+                             gap(left.location.second, right.location.second));
+    if (std::hypot(dx, dy) > playback.interaction) {
+      throw std::invalid_argument(
+          "Paired sites exceed the interaction radius.");
     }
-    // CZ coverage already separates a single storage grid from all pairs.
-    if (storageZones.size() > 1 || !cz) {
-      for (const auto& [slm, row, col] : storage->sites()) {
-        insert(exactSLMLocation(slm, row, col));
+    // A zone covers a rectangle of pair indices. Skip to the first column
+    // outside it, then to the first row where any of these rectangles ends.
+    for (size_t row = 0; row < left.nRows;) {
+      auto lastRow = left.nRows - 1;
+      for (size_t col = 0; col < left.nCols;) {
+        const auto p = exactSLMLocation(left, row, col);
+        const auto q = exactSLMLocation(right, row, col);
+        const auto range =
+            std::ranges::find_if(rydbergZones, [&](const auto& z) {
+              return z.contains(p) && z.contains(q);
+            });
+        if (range == rydbergZones.end()) {
+          throw std::invalid_argument("Paired traps must share a CZ zone.");
+        }
+        auto lastCol = left.nCols - 1;
+        for (const auto& slm : *zone) {
+          const auto [x, y] = slm.location;
+          const auto [dxPitch, dyPitch] = slm.siteSeparation;
+          lastCol = std::min(lastCol, (range->maxX - x) / dxPitch);
+          lastRow = std::min(lastRow, (range->maxY - y) / dyPitch);
+        }
+        col = lastCol + 1;
       }
+      row = lastRow + 1;
     }
   }
 }

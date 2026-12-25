@@ -330,9 +330,40 @@ TEST(ArchitectureTest, SharedStorageCoordinates) {
   slms[1]["origin"][1] = 53;
   EXPECT_NO_THROW(std::ignore = Architecture::fromJSON(spec));
 }
+TEST(ArchitectureTest, InterleavedArrays) {
+  auto spec = nlohmann::json::parse(architectureJSON);
+  auto& storage = spec["storage"];
+  storage.push_back(
+      R"({"id": 3, "rows": 1, "columns": 2, "spacing": [5, 2], "origin": [2, 0]})"_json);
+  // Overlapping bounds, but neither 2 nor 7 lies on a column of the first grid.
+  EXPECT_NO_THROW((void)Architecture::fromJSON(spec));
+  storage[1]["columns"] = 3;
+  EXPECT_THAT([&] { (void)Architecture::fromJSON(spec); },
+              ::testing::ThrowsMessage<std::invalid_argument>(
+                  ::testing::HasSubstr("share site (12, 0)")));
+}
+
 TEST(ArchitectureTest, ExactTrapCoordinates) {
   auto spec = nlohmann::json::parse(architectureJSON);
   spec["storage"][0]["origin"][0] = 9007199254740993ULL;
+  EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
+}
+
+TEST(ArchitectureTest, TiledCZCoverage) {
+  auto spec = nlohmann::json::parse(architectureJSON);
+  auto& zones = spec["zones"];
+  zones[0]["to"][1] = 80;
+  zones.push_back(
+      {{"id", "second"}, {"role", "cz"}, {"from", {0, 90}}, {"to", {65, 105}}});
+  EXPECT_NO_THROW((void)Architecture::fromJSON(spec));
+  zones[0]["to"][0] = 19;
+  zones.push_back(
+      {{"id", "third"}, {"role", "cz"}, {"from", {29, 70}}, {"to", {65, 80}}});
+  EXPECT_NO_THROW((void)Architecture::fromJSON(spec));
+  zones[2]["to"][1] = 79;
+  EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
+  zones[2]["to"][1] = 80;
+  zones[1]["from"][1] = 91;
   EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
 }
 
