@@ -354,9 +354,15 @@ void Architecture::validate() const {
                                   " ID: " + std::to_string(id));
     }
   };
+  auto remainingCapacity = std::numeric_limits<std::size_t>::max();
   for (const auto& slm : storageZones) {
     checkDimensions(*slm);
     checkId(arrays, slm->id, "array");
+    const auto sites = slm->nRows * slm->nCols;
+    if (sites > remainingCapacity) {
+      throw std::invalid_argument("Total storage capacity is too large.");
+    }
+    remainingCapacity -= sites;
   }
   for (const auto& aod : aods) {
     if (aod->nRows == 0 || aod->nCols == 0 || aod->siteSeparation == 0) {

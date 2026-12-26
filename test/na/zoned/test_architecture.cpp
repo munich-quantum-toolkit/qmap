@@ -304,6 +304,16 @@ TEST(ArchitectureTest, InvalidStorage) {
   slms.clear();
   EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
                std::invalid_argument);
+  // Each array has 2^62 sites. The fourth brings the total to 2^64.
+  constexpr auto side = size_t{1} << 31;
+  for (size_t i = 0; i < 4; ++i) {
+    slms.push_back({{"id", i + 3},
+                    {"origin", {i * side, 200}},
+                    {"rows", side},
+                    {"columns", side},
+                    {"spacing", {1, 1}}});
+  }
+  EXPECT_THROW((void)Architecture::fromJSON(spec), std::invalid_argument);
   spec["storage"] = R"([{}])"_json;
   EXPECT_THROW(std::ignore = Architecture::fromJSON(spec),
                std::invalid_argument);
