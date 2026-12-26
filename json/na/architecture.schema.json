@@ -226,7 +226,10 @@
       "required": ["id", "from", "to"],
       "properties": {
         "id": {
-          "$ref": "#/$defs/identifier"
+          "$ref": "#/$defs/identifier",
+          "not": {
+            "pattern": "^(true|false)"
+          }
         },
         "role": {
           "const": "cz"
