@@ -20,7 +20,6 @@
 #include <cmath>
 #include <cstddef>
 #include <functional>
-#include <limits>
 #include <memory>
 #include <optional>
 #include <queue>
@@ -62,112 +61,79 @@ auto VertexMatchingPlacer::minimumWeightFullBipartiteMatching(
                 return costMatrix[x][a] < costMatrix[x][b];
               });
   }
-  // initialize the set of free sources
   std::vector freeSources(sizeX, true);
-  // initialize the set of free targets
-  std::vector freeDestinations(sizeY, true);
-  // initialize the matching
   std::vector<std::optional<std::size_t>> invMatching(sizeY, std::nullopt);
-  std::size_t sizeMatching = 0;
   std::vector quantitiesX(sizeX, 0.0);
   std::vector quantitiesY(sizeY, 0.0);
   std::vector potentialsX(sizeX, 0.0);
   std::vector potentialsY(sizeY, 0.0);
-  double maxPotential = 0.0;
-  while (sizeMatching < sizeX) {
-    std::vector<std::size_t> pathSetX(sizeX, 0);
-    std::vector<std::size_t> pathSetY(sizeY, 0);
-    // items have the form (<special>, <x>, <y>, <cost>)
-    // if special, the iterator to the edge in list is stored in the
-    // optional
-    std::priority_queue<
-        std::tuple<double, std::size_t, std::size_t,
-                   std::optional<std::vector<std::size_t>::const_iterator>>,
-        std::vector<std::tuple<
-            double, std::size_t, std::size_t,
-            std::optional<std::vector<std::size_t>::const_iterator>>>,
-        std::greater<>>
-        queue{};
-    std::vector residueSetX = freeSources;
+  double maxTargetPotential = 0.0;
+  std::vector<size_t> pathSetX(sizeX);
+  std::vector<size_t> pathSetY(sizeY);
+  // A nonzero fourth field points to the next edge of this cost-sorted row.
+  using Edge = std::tuple<double, size_t, size_t, size_t>;
+  for (size_t matched = 0; matched < sizeX; ++matched) {
+    std::priority_queue<Edge, std::vector<Edge>, std::greater<>> queue;
+    const auto enqueue = [&](size_t x, size_t i) {
+      const auto y = list[x][i];
+      queue.emplace(quantitiesX[x] + *costMatrix[x][y] + potentialsX[x] -
+                        maxTargetPotential,
+                    x, y, i + 1);
+    };
+    auto residueSetX = freeSources;
     std::vector residueSetY(sizeY, false);
-    for (std::size_t x = 0; x < sizeX; ++x) {
-      if (residueSetX[x]) {
+    for (size_t x = 0; x < sizeX; ++x) {
+      if (freeSources[x]) {
         quantitiesX[x] = 0.0;
-        const auto listIt = list[x].cbegin();
-        const auto y = *listIt;
-        queue.emplace(quantitiesX[x] + *costMatrix[x][y] + potentialsX[x] -
-                          maxPotential,
-                      x, y, listIt);
+        enqueue(x, 0);
       }
     }
-    std::size_t x = 0;
-    std::size_t y = 0;
+    size_t y = 0;
     while (true) {
-      // select regular item from queue
-      bool special = false;
-      do {
-        if (queue.empty()) {
-          throw std::invalid_argument("No full matching exists.");
-        }
-        const auto& itm = queue.top();
-        auto optIt = std::get<3>(itm);
-        special = optIt.has_value();
-        x = std::get<1>(itm);
-        y = std::get<2>(itm);
-        queue.pop();
-        if (special) {
-          if (list[x].back() != y) {
-            const auto w = *(++(*optIt));
-            queue.emplace(quantitiesX[x] + *costMatrix[x][w] + potentialsX[x] -
-                              maxPotential,
-                          x, w, *optIt);
-          }
-          queue.emplace(quantitiesX[x] + *costMatrix[x][y] + potentialsX[x] -
-                            potentialsY[y],
-                        x, y, std::nullopt);
-        }
-      } while (special || invMatching[y] == x);
-      // select regular item from queue - done
-      if (!residueSetY[y]) {
-        pathSetY[y] = x;
-        residueSetY[y] = true;
-        quantitiesY[y] = quantitiesX[x] + *costMatrix[x][y] + potentialsX[x] -
-                         potentialsY[y];
-        if (freeDestinations[y]) {
-          break;
-        }
-        const auto v = *invMatching[y];
-        pathSetX[v] = y;
-        residueSetX[v] = true;
-        quantitiesX[v] = quantitiesY[y];
-        const auto itW = list[v].cbegin();
-        const auto w = *itW;
-        queue.emplace(quantitiesX[v] + *costMatrix[v][w] + potentialsX[v] -
-                          maxPotential,
-                      v, w, itW);
+      if (queue.empty()) {
+        throw std::invalid_argument("No full matching exists.");
       }
-    }
-    // reset maxPotential and update quantities and potentials
-    // afterward maxPotential will have the correct value again
-    maxPotential = std::numeric_limits<double>::min();
-    for (std::size_t v = 0; v < sizeY; ++v) {
-      if (!residueSetY[v]) {
-        quantitiesY[v] = quantitiesY[y];
+      const auto [bound, x, target, next] = queue.top();
+      queue.pop();
+      if (next != 0 && next < list[x].size()) {
+        enqueue(x, next);
       }
-      potentialsY[v] += quantitiesY[v];
-      maxPotential = std::max(potentialsY[v], maxPotential);
-    }
-    for (std::size_t v = 0; v < sizeX; ++v) {
-      if (!residueSetX[v]) {
-        quantitiesX[v] = quantitiesY[y];
+      if (residueSetY[target] || invMatching[target] == x) {
+        continue;
       }
-      potentialsX[v] += quantitiesX[v];
-      maxPotential = std::max(potentialsX[v], maxPotential);
+      const auto cost = next == 0 ? bound
+                                  : quantitiesX[x] + *costMatrix[x][target] +
+                                        potentialsX[x] - potentialsY[target];
+      // The bound may underestimate this edge. Preserve the heap's tie order.
+      if (next != 0 && !queue.empty() &&
+          queue.top() < Edge{cost, x, target, 0}) {
+        queue.emplace(cost, x, target, 0);
+        continue;
+      }
+      y = target;
+      pathSetY[y] = x;
+      residueSetY[y] = true;
+      quantitiesY[y] = cost;
+      if (!invMatching[y]) {
+        break;
+      }
+      const auto v = *invMatching[y];
+      pathSetX[v] = y;
+      residueSetX[v] = true;
+      quantitiesX[v] = cost;
+      enqueue(v, 0);
     }
-    freeDestinations[y] = false;
-    ++sizeMatching;
+    // Only target potentials are subtracted in the edge lower bound.
+    maxTargetPotential = 0.0;
+    for (size_t v = 0; v < sizeY; ++v) {
+      potentialsY[v] += residueSetY[v] ? quantitiesY[v] : quantitiesY[y];
+      maxTargetPotential = std::max(potentialsY[v], maxTargetPotential);
+    }
+    for (size_t v = 0; v < sizeX; ++v) {
+      potentialsX[v] += residueSetX[v] ? quantitiesX[v] : quantitiesY[y];
+    }
     while (true) {
-      x = pathSetY[y];
+      const auto x = pathSetY[y];
       invMatching[y] = x;
       if (freeSources[x]) {
         freeSources[x] = false;

@@ -17,83 +17,48 @@ class ZonedNeutralAtomArchitecture:
     """Class representing a zoned neutral atom architecture."""
 
     @staticmethod
-    def from_json_file(filename: str) -> ZonedNeutralAtomArchitecture:
-        """Create an architecture from a JSON file.
+    def from_file(filename: str) -> ZonedNeutralAtomArchitecture:
+        """Load an architecture from a JSON file.
 
         Args:
-            filename: The path to the JSON file
-
-        Returns:
-            The architecture
-
-        Raises:
-            ValueError: if the file does not exist or is not a valid JSON file
-        """
-
-    @staticmethod
-    def from_json_string(json: str) -> ZonedNeutralAtomArchitecture:
-        """Create an architecture from a JSON string.
-
-        Args:
-            json: The JSON string
-
-        Returns:
-            The architecture
-
-        Raises:
-            ValueError: If the string is not a valid JSON string
-        """
-
-    @staticmethod
-    def from_namachine_file(filename: str) -> ZonedNeutralAtomArchitecture:
-        """Create an architecture from an MQT NAViz `.namachine` file.
-
-        Args:
-            filename: Path to the MQT NAViz machine file.
+            filename: Path to the architecture file.
 
         Returns:
             The zoned architecture with its declared array order and native gates.
 
         Raises:
-            ValueError: If the file cannot be read or the machine cannot be represented.
+            ValueError: If the file cannot be read or the architecture is invalid or unsupported.
         """
 
     @staticmethod
-    def from_namachine_string(machine: str) -> ZonedNeutralAtomArchitecture:
-        """Create an architecture from an MQT NAViz `.namachine` string.
+    def from_string(json: str) -> ZonedNeutralAtomArchitecture:
+        """Load an architecture from a JSON string.
 
         Args:
-            machine: Contents of the MQT NAViz machine file.
+            json: The architecture as a JSON string.
 
         Returns:
             The zoned architecture with its declared array order and native gates.
 
         Raises:
-            ValueError: If the machine cannot be represented.
+            ValueError: If the architecture is invalid or unsupported.
         """
 
-    def to_namachine_file(self, filename: str) -> None:
-        """Write the architecture to an MQT NAViz `.namachine` file.
+    def to_file(self, filename: str) -> None:
+        """Write the architecture to a JSON file.
 
         Args:
-            filename: Path to the MQT NAViz machine file.
+            filename: Path to the architecture file.
 
         Raises:
-            RuntimeError: If arrays are missing or the file cannot be written.
-            ValueError: If IDs are ambiguous, a CZ pair exceeds the interaction radius,
-                or MQT NAViz cannot represent a name or value.
+            RuntimeError: If the file cannot be written.
         """
 
-    def to_namachine_string(self) -> str:
-        """Return the architecture as an MQT NAViz `.namachine` string.
+    def to_string(self) -> str:
+        """Return the architecture as a JSON string.
 
         Returns:
-            The machine description with its declared array order and native gates.
-
-        Raises:
-            RuntimeError: If storage or paired arrays are missing.
-            ValueError: If IDs are ambiguous, a CZ pair exceeds the interaction radius,
-                or MQT NAViz cannot represent a name or value.
+            A JSON string with the declared array order and native gates.
         """
 
 class PlacementMethod(enum.Enum):
@@ -174,7 +139,7 @@ class RoutingAgnosticCompiler:
                 column indices. Omit this argument for automatic placement.
 
         Returns:
-            The compiled program in .naviz format.
+            The compiled program as a string for MQT NAViz.
 
         Raises:
             ValueError: If the number of sites differs from the number of qubits,
@@ -263,7 +228,7 @@ class RoutingAwareCompiler:
                 column indices. Omit this argument for automatic placement.
 
         Returns:
-            The compiled program in .naviz format.
+            The compiled program as a string for MQT NAViz.
 
         Raises:
             ValueError: If the number of sites differs from the number of qubits,

@@ -11,13 +11,12 @@
 #pragma once
 
 #include "ir/Definitions.hpp"
+#include "na/Playback.hpp"
 #include "na/zoned/NativeGates.hpp"
 
 #include <array>
 #include <cstddef>
-#include <fstream>
 #include <functional>
-#include <istream>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -42,7 +41,7 @@ struct AOD {
   /// Creates an AOD with default values.
   AOD() = default;
   /// Creates an AOD from a JSON specification.
-  [[nodiscard]] static auto fromJSON(nlohmann::json aodSpec) -> AOD;
+  [[nodiscard]] static auto fromJSON(const nlohmann::json& aodSpec) -> AOD;
 };
 
 struct SLM;
@@ -177,16 +176,8 @@ struct Architecture {
    * class. Outside the class, the AODs are only referenced.
    */
   std::vector<std::unique_ptr<AOD>> aods;
-  /// MQT NAViz playback settings in micrometers and microseconds.
-  struct Playback {
-    double maxSpeed = 30;
-    double load = 1;
-    double store = 1;
-    double ry = 1;
-    double rz = 1;
-    double cz = 1;
-    double interaction = 10;
-  };
+  /// Playback settings shared with the hybrid mapper.
+  using Playback = na::Playback;
   Playback playback;
   /// A named CZ target with inclusive bounds in micrometers.
   struct RydbergZone {
@@ -225,57 +216,57 @@ struct Architecture {
   std::optional<OperationFidelities> operationFidelities;
   std::optional<double> qubitT1; ///< T1 time of the qubit in us
 
-private:
-  /// Nearest storage site for each entanglement trap.
-  SLMMap<std::vector<std::vector<Site>>> entanglementToNearestStorageSite;
-
-public:
   /**
-   * Creates an Architecture from a JSON file.
-   * @param filename the name of the file given as a string
+   * @brief Load an architecture from a JSON file.
+   * @param filename Path to the architecture file.
+   * @return The zoned architecture with its declared array order and native
+   * gates.
+   * @throws std::invalid_argument If the file cannot be read or the
+   * architecture is invalid or unsupported.
    */
-  [[nodiscard]] static auto fromJSONFile(const std::string& filename)
-      -> Architecture {
-    return fromJSON(std::ifstream(filename));
-  }
+  [[nodiscard]] static auto fromFile(const std::string& filename)
+      -> Architecture;
   /**
-   * Creates an Architecture from a JSON stream.
-   * @param ifs the input stream containing the JSON specification
+   * @brief Load an architecture from a JSON string.
+   * @param json The architecture as a JSON string.
+   * @return The zoned architecture with its declared array order and native
+   * gates.
+   * @throws std::invalid_argument If the architecture is invalid or
+   * unsupported.
    */
-  [[nodiscard]] static auto fromJSON(std::istream&& ifs) -> Architecture {
-    return fromJSON(nlohmann::json::parse(std::move(ifs)));
-  }
+  [[nodiscard]] static auto fromString(std::string_view json) -> Architecture;
   /**
-   * Creates an Architecture from a JSON string.
-   * @param json the JSON string
-   */
-  [[nodiscard]] static auto fromJSONString(const std::string_view& json)
-      -> Architecture {
-    return fromJSON(nlohmann::json::parse(json));
-  }
-  /**
-   * Creates an Architecture from a JSON object.
-   * @param json the JSON specification
+   * @brief Load an architecture from a JSON object.
+   * @param json The architecture as a JSON object.
+   * @return The zoned architecture with its declared array order and native
+   * gates.
+   * @throws std::invalid_argument If the architecture is invalid or
+   * unsupported.
    */
   [[nodiscard]] static auto fromJSON(const nlohmann::json& json)
       -> Architecture;
   /**
-   * @brief Load a zoned architecture from an MQT NAViz machine file.
-   * @details Uses the same format and array order as fromNamachineString().
-   * @throws std::invalid_argument If the file cannot be read or imported.
+   * @brief Write the architecture to a JSON file.
+   * @param filename Path to the architecture file.
+   * @throws std::runtime_error If storage or paired arrays are missing or the
+   * file cannot be written.
+   * @throws std::invalid_argument If the architecture fails validation.
    */
-  [[nodiscard]] static auto fromNamachineFile(const std::string& filename)
-      -> Architecture;
+  auto toFile(const std::string& filename) const -> void;
   /**
-   * @brief Load a zoned architecture from an MQT NAViz machine description.
-   * @details Uses storage arrays in declaration order and pairs sites at
-   * matching row and column indices. CZ instructions use the declared zone
-   * names.
-   * @throws std::invalid_argument If arrays are missing or the machine
-   * cannot be represented by the zoned compiler.
+   * @brief Return the architecture as a JSON string.
+   * @return A JSON string with the declared array order and native gates.
+   * @throws std::runtime_error If storage or paired arrays are missing.
+   * @throws std::invalid_argument If the architecture fails validation.
    */
-  [[nodiscard]] static auto fromNamachineString(std::string_view machine)
-      -> Architecture;
+  [[nodiscard]] auto toString() const -> std::string;
+  /**
+   * @brief Return the architecture as a JSON object.
+   * @return A JSON object with the declared array order and native gates.
+   * @throws std::runtime_error If storage or paired arrays are missing.
+   * @throws std::invalid_argument If the architecture fails validation.
+   */
+  [[nodiscard]] auto toJSON() const -> nlohmann::json;
   /// Creates an empty Architecture.
   Architecture() = default;
   // Explicitly delete copy constructor and copy assignment operator because the
@@ -302,29 +293,6 @@ public:
    * @throws std::runtime_error If the architecture has no arrays.
    */
   [[nodiscard]] auto getGlobalZone() const -> GlobalZone;
-  /**
-   * @brief Return the CZ target name for a zero-based index in `rydberg_range`.
-   */
-  [[nodiscard]] static auto getRydbergZoneName(std::size_t index)
-      -> std::string {
-    return "zone_cz" + std::to_string(index);
-  }
-  /**
-   * @brief Return the MQT NAViz `.namachine` description as a string.
-   * @details Preserves array order, CZ zones, native gates, and declared
-   * calibration.
-   * @throws std::runtime_error If storage or paired arrays are missing.
-   * @throws std::invalid_argument If IDs conflict, a CZ pair exceeds the
-   * interaction radius, or MQT NAViz cannot represent a name or value.
-   */
-  [[nodiscard]] auto toNamachineString() const -> std::string;
-  /**
-   * @brief Write the architecture to an MQT NAViz `.namachine` file.
-   * @details Builds the description with toNamachineString() before opening
-   * the file, so an invalid architecture leaves an existing file intact.
-   * @throws std::runtime_error If the file cannot be written.
-   */
-  auto toNamachineFile(const std::string& filename) const -> void;
   /// Return the total number of traps in the storage arrays.
   [[nodiscard]] auto getStorageCapacity() const -> std::size_t;
   /**
@@ -374,7 +342,7 @@ public:
       -> double;
   /// Return the nearest storage site for an entanglement site.
   [[nodiscard]] auto nearestStorageSite(const SLM& slm, std::size_t r,
-                                        std::size_t c) const -> const Site&;
+                                        std::size_t c) const -> Site;
   /// Choose an entanglement site for two sites in either order.
   [[nodiscard]] auto nearestEntanglementSite(const SLM& idx1, std::size_t r1,
                                              std::size_t c1, const SLM& idx2,
@@ -395,17 +363,14 @@ public:
                                            std::size_t c) const -> Site;
 
 private:
-  /// Initialize the logger if it is not already initialized.
-  static auto initializeLog() -> void;
-  /// Read the compiler settings shared by JSON and MQT NAViz machines.
+  /// Read the native gates, calibration, and playback settings.
   void readSettings(const nlohmann::json& spec);
   /// Link two arrays at corresponding row and column indices.
   void addPair(SLM left, SLM right, std::optional<std::size_t> id);
-  /// Check the identifiers and distances required for MQT NAViz playback.
-  void validateMachine() const;
-  /// Check trap coordinates, paired array dimensions, and CZ zone coverage.
+  /// Check the geometry and identifiers required for compilation and playback.
+  void validate() const;
+  /// Check trap coordinates, paired array dimensions, CZ coverage, and
+  /// interaction radius.
   void validateGeometry() const;
-  /// Compute the nearest storage site for each entanglement trap.
-  auto preprocessing() -> void;
 };
 } // namespace na::zoned

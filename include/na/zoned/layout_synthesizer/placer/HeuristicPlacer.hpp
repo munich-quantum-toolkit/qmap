@@ -17,11 +17,10 @@
 
 #include <array>
 #include <cassert>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <functional>
-#include <map>
 #include <memory>
 #include <optional>
 #include <queue>
@@ -51,8 +50,17 @@ class HeuristicPlacer : public PlacerBase {
   friend class HeuristicPlacerTest_AStarSearch_Test;
   friend class AStarPlacerPlaceTest_NearestFreeStorageColumn_Test;
   using DiscreteSite = std::array<size_t, 2>;
-  using CompatibilityGroup = std::array<std::map<size_t, size_t>, 2>;
+  using Lines = std::vector<std::pair<size_t, size_t>>;
+  struct CompatibilityGroup {
+    std::array<Lines, 2> lines;
+    float maxDistance = 0;
+    /// Extend a compatible group, sharing the other groups with the parent.
+    [[nodiscard]] auto withMove(const DiscreteSite& from,
+                                const DiscreteSite& to, float distance) const
+        -> std::shared_ptr<const CompatibilityGroup>;
+  };
 
+  using Groups = std::vector<std::shared_ptr<const CompatibilityGroup>>;
   std::reference_wrapper<const Architecture> architecture_;
 
 public:
@@ -176,6 +184,7 @@ private:
       float distance;
       /// Additional lookahead distance to next interaction partner
       float lookaheadCost = 0.0F;
+      size_t targetIndex = 0;
     };
     /// A list of all potential target sites ordered by distance (ascending)
     std::vector<Option> options;
@@ -204,6 +213,7 @@ private:
       std::array<float, 2> distance;
       /// The additional lookahead distance to next interaction partner
       float lookaheadCost = 0.0F;
+      size_t targetIndex = 0;
     };
     /// A list of all potential target sites ordered by distance (ascending)
     std::vector<Option> options;
@@ -215,21 +225,9 @@ private:
     size_t level = 0;
     size_t optionIndex = 0;
     float lookaheadCost = 0.0F;
-    std::unordered_set<DiscreteSite> consumedFreeSites;
-    std::vector<CompatibilityGroup> groups;
-    std::vector<float> maxDistancesOfPlacedAtomsPerGroup;
-
-    /// A reused atom can stay in its pair without reserving a storage site.
-    [[nodiscard]] auto available(const AtomJob::Option& option) const -> bool {
-      return std::get<0>(option.target).get().isEntanglement() ||
-             !consumedFreeSites.contains(option.site);
-    }
-
-    /// Both traps must be free to place a gate.
-    [[nodiscard]] auto available(const GateJob::Option& option) const -> bool {
-      return !consumedFreeSites.contains(option.sites[0]) &&
-             !consumedFreeSites.contains(option.sites[1]);
-    }
+    /// One bit per candidate trap or pair. Index zero stays free for reuse.
+    std::vector<bool> occupied;
+    Groups groups;
   };
 
 public:
@@ -493,6 +491,21 @@ private:
     }
   };
 
+  /// Keep equal priorities equivalent regardless of node addresses.
+  template <class Node> struct SearchItem {
+    double priority;
+    std::shared_ptr<const Node> node;
+
+    SearchItem(double score, std::shared_ptr<const Node> state)
+        : priority(score), node(std::move(state)) {
+      assert(!std::isnan(priority));
+    }
+
+    auto operator<=>(const SearchItem& other) const {
+      return priority <=> other.priority;
+    }
+  };
+
   /**
    * @brief Performs an iterative diving search (IDS) on the defined graph.
    * @tparam Node is the type of nodes in the graph.
@@ -524,23 +537,10 @@ private:
     if (trials == 0) {
       throw std::invalid_argument("IDS requires trials >= 1");
     }
-    struct Item {
-      double priority;                  //< sum of cost and heuristic
-      std::shared_ptr<const Node> node; //< pointer to the node
-
-      Item(const double priority, std::shared_ptr<const Node> node)
-          : priority(priority), node(node) {
-        assert(!std::isnan(priority));
-      }
-    };
-    struct ItemCompare {
-      auto operator()(const Item& a, const Item& b) const -> bool {
-        return a.priority < b.priority;
-      }
-    };
+    using Item = SearchItem<Node>;
     // Initial capacity accounts for shrinking: popAndShrink() decrements
     // capacity on each trial
-    BoundedPriorityQueue<Item, ItemCompare> queue(queueCapacity + trials);
+    BoundedPriorityQueue<Item> queue(queueCapacity + trials);
     std::optional<Item> goal;
     Item currentItem{getHeuristic(*start), start};
     while (true) {
@@ -646,33 +646,9 @@ private:
     if (maxNodes == 0) {
       throw std::invalid_argument("`maxNodes` must be greater than 0");
     }
-    //===--------------------------------------------------------------------===//
-    // Setup open set structure
-    //===--------------------------------------------------------------------===//
-    // struct for items in the open set
-    struct Item {
-      double priority;                  //< sum of cost and heuristic
-      std::shared_ptr<const Node> node; //< pointer to the node
-
-      Item(const double priority, std::shared_ptr<const Node> node)
-          : priority(priority), node(node) {
-        assert(!std::isnan(priority));
-      }
-    };
-    // compare function for the open set
-    struct ItemCompare {
-      auto operator()(const Item& a, const Item& b) const -> bool {
-        // this way, the item with the lowest priority is on top of the heap
-        return a.priority > b.priority;
-      }
-    };
-    // open list of nodes to be evaluated as a minimum heap based on the
-    // priority.
-    std::priority_queue<Item, std::vector<Item>, ItemCompare> openSet;
+    using Item = SearchItem<Node>;
+    std::priority_queue<Item, std::vector<Item>, std::greater<>> openSet;
     openSet.emplace(getHeuristic(*start), start);
-    //===--------------------------------------------------------------------===//
-    // Perform A* search
-    //===--------------------------------------------------------------------===//
     while (!openSet.empty()) {
       auto itm = openSet.top();
       openSet.pop();
@@ -682,14 +658,9 @@ private:
         return itm.node;
       }
       // expand the current node by adding all neighbors to the open set
-      const auto& neighbors = getNeighbors(itm.node);
-      if (!neighbors.empty()) {
-        for (const auto& neighbor : neighbors) {
-          // getCost returns the total cost to reach the current node
-          const auto cost = getCost(*neighbor);
-          const auto heuristic = getHeuristic(*neighbor);
-          openSet.emplace(cost + heuristic, neighbor);
-        }
+      for (auto& neighbor : getNeighbors(itm.node)) {
+        const auto priority = getCost(*neighbor) + getHeuristic(*neighbor);
+        openSet.emplace(priority, std::move(neighbor));
       }
       if (openSet.size() >= maxNodes) {
         throw std::runtime_error(
@@ -780,7 +751,7 @@ private:
 
   /// Assign one option per job with the configured search method.
   template <class Job>
-  [[nodiscard]] auto search(const std::vector<Job>& jobs,
+  [[nodiscard]] auto search(std::vector<Job>& jobs,
                             const std::array<float, 2>& scaleFactors) const
       -> std::shared_ptr<const SearchNode>;
 
@@ -803,8 +774,7 @@ private:
    */
   [[nodiscard]] static auto
   sumStdDeviationForGroups(const std::array<float, 2>& scaleFactors,
-                           const std::vector<CompatibilityGroup>& groups)
-      -> float;
+                           const Groups& groups) -> float;
 
   /// Estimate the remaining travel time and lookahead cost.
   template <class Job>
@@ -818,47 +788,6 @@ private:
   getNeighbors(const std::vector<Job>& jobs,
                const std::shared_ptr<const SearchNode>& node)
       -> std::vector<std::shared_ptr<const SearchNode>>;
-
-  /**
-   * Checks the compatibility with a new assignment, i.e., a key-value pair,
-   * whether it is compatible with an existing group. The group can either be
-   * a horizontal or vertical group. In case the new assignment is compatible
-   * with the group, an iterator is returned pointing to the assignment in the
-   * group if it already exists or to the element directly following the
-   * new key. Additionally, a boolean is returned indicating whether the new
-   * exists in the group.
-   * @param key the key of the new assignment
-   * @param value the value of the new assignment
-   * @param group the group to which the new assignment is compared
-   * @return an optional pair of an iterator pointing to the key equal or
-   * directly following the new key in the group and a boolean indicating
-   * whether the new assignment exists in the group. If the new assignment is
-   * not compatible with the group, an empty optional is returned.
-   */
-  [[nodiscard]] static auto
-  checkCompatibilityWithGroup(size_t key, size_t value,
-                              const std::map<size_t, size_t>& group)
-      -> std::optional<
-          std::pair<std::map<size_t, size_t>::const_iterator, bool>>;
-
-  /**
-   * Checks for the new placement of the atom whether it is compatible with
-   * one of the existing groups. If yes, the new placement is added to the
-   * respective group. Otherwise, a new group is formed with the new placement.
-   * @param hKey the horizontal start index of the new placement
-   * @param hValue the horizontal target index of the new placement
-   * @param vKey the vertical start index of the new placement
-   * @param vValue the vertical target index of the new placement
-   * @param distance the distance the atom must travel to reach the target site
-   * @param groups the groups to which the new placement can be added
-   * @param maxDistances the maximum distances of placed atoms in each group
-   * @return true if the new placement could be added to an existing group
-   */
-  static auto
-  checkCompatibilityAndAddPlacement(size_t hKey, size_t hValue, size_t vKey,
-                                    size_t vValue, float distance,
-                                    std::vector<CompatibilityGroup>& groups,
-                                    std::vector<float>& maxDistances) -> bool;
 };
 NLOHMANN_JSON_SERIALIZE_ENUM(HeuristicPlacer::Config::Method,
                              {
