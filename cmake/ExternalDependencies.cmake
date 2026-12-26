@@ -47,7 +47,7 @@ else()
   # cmake-format: off
   set(QDMI_MINIMUM_VERSION 1.4.0
       CACHE STRING "Minimum QDMI version")
-  set(QDMI_VERSION 1.4.0
+  set(QDMI_VERSION 1.4.1
       CACHE STRING "QDMI version")
   # renovate: datasource=github-tags depName=Munich-Quantum-Software-Stack/QDMI
   set(QDMI_REV "88367757e257ca36d491918889d371fa43dc3a36" # tag=v1.4.1
