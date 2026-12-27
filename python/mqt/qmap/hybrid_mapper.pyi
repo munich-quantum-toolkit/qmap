@@ -278,7 +278,7 @@ class HybridNAMapper:
     def save_naviz_program(self, path: str | os.PathLike) -> None:
         """Save the scheduled program for MQT NAViz.
 
-        Call `schedule` with `generate_naviz_output=True` first.
+        Call ``schedule`` with ``generate_naviz_output=True`` first.
 
         Args:
             path: Path to the program file.
@@ -287,7 +287,7 @@ class HybridNAMapper:
     def save_naviz_architecture_json(self, path: str | os.PathLike) -> None:
         """Save the matching architecture file for MQT NAViz.
 
-        Call `schedule` with `generate_naviz_output=True` first.
+        Call ``schedule`` with ``generate_naviz_output=True`` first.
 
         Args:
             path: Path to the architecture file.
@@ -368,7 +368,7 @@ class HybridSynthesisMapper:
     def save_naviz_program(self, path: str | os.PathLike) -> None:
         """Save the scheduled program for MQT NAViz.
 
-        Call `schedule` with `generate_naviz_output=True` first.
+        Call ``schedule`` with ``generate_naviz_output=True`` first.
 
         Args:
             path: Path to the program file.
@@ -377,7 +377,7 @@ class HybridSynthesisMapper:
     def save_naviz_architecture_json(self, path: str | os.PathLike) -> None:
         """Save the matching architecture file for MQT NAViz.
 
-        Call `schedule` with `generate_naviz_output=True` first.
+        Call ``schedule`` with ``generate_naviz_output=True`` first.
 
         Args:
             path: Path to the architecture file.

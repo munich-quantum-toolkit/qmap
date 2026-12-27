@@ -57,7 +57,7 @@ Returns:
       .def("save_naviz_program", &Mapper::saveNAVizProgram,
            R"pb(Save the scheduled program for MQT NAViz.
 
-Call `schedule` with `generate_naviz_output=True` first.
+Call ``schedule`` with ``generate_naviz_output=True`` first.
 
 Args:
     path: Path to the program file.)pb",
@@ -65,7 +65,7 @@ Args:
       .def("save_naviz_architecture_json", &Mapper::saveNAVizArchitectureJSON,
            R"pb(Save the matching architecture file for MQT NAViz.
 
-Call `schedule` with `generate_naviz_output=True` first.
+Call ``schedule`` with ``generate_naviz_output=True`` first.
 
 Args:
     path: Path to the architecture file.)pb",
