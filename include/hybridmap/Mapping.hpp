@@ -11,7 +11,7 @@
 #pragma once
 
 #include "HardwareQubits.hpp"
-#include "NeutralAtomArchitecture.hpp"
+#include "HybridNeutralAtomArchitecture.hpp"
 #include "hybridmap/NeutralAtomDefinitions.hpp"
 #include "hybridmap/NeutralAtomLayer.hpp"
 #include "hybridmap/NeutralAtomUtils.hpp"

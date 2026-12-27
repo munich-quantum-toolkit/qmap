@@ -10,7 +10,7 @@
 
 #include "hybridmap/HybridAnimation.hpp"
 
-#include "hybridmap/NeutralAtomArchitecture.hpp"
+#include "hybridmap/HybridNeutralAtomArchitecture.hpp"
 #include "hybridmap/NeutralAtomDefinitions.hpp"
 #include "ir/Definitions.hpp"
 #include "na/Playback.hpp"

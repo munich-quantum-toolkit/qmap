@@ -8,7 +8,7 @@
  * Licensed under the MIT License
  */
 
-#include "hybridmap/NeutralAtomScheduler.hpp"
+#include "hybridmap/HybridNeutralAtomScheduler.hpp"
 
 #include "hybridmap/HybridAnimation.hpp"
 #include "hybridmap/NeutralAtomDefinitions.hpp"

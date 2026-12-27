@@ -16,8 +16,8 @@
 
 #pragma once
 
+#include "HybridNeutralAtomArchitecture.hpp"
 #include "HybridNeutralAtomMapper.hpp"
-#include "NeutralAtomArchitecture.hpp"
 #include "hybridmap/Mapping.hpp"
 #include "hybridmap/NeutralAtomDefinitions.hpp"
 #include "ir/Definitions.hpp"

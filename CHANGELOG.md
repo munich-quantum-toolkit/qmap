@@ -24,7 +24,10 @@ releases may include breaking changes.
 
 ### Changed
 
-- 💥 Rename `NeutralAtomArchitecture::loadJson` to `loadJSON` in C++ ([#1294])
+- 💥 Rename the hybrid mapper's architecture and scheduler headers to
+  `HybridNeutralAtomArchitecture.hpp` and `HybridNeutralAtomScheduler.hpp`
+  ([#1294]) ([**@denialhaag**])
+- 💥 Rename `NeutralAtomArchitecture::loadJson` to `loadJSON` ([#1294])
   ([**@denialhaag**])
 - 💥 Split the hybrid mapper's MQT NAViz export into separate methods for the
   program and the architecture file ([#1294]) ([**@denialhaag**])

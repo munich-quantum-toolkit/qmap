@@ -12,9 +12,9 @@
 
 #include "datastructures/CircuitOptimizations.hpp"
 #include "hybridmap/HardwareQubits.hpp"
+#include "hybridmap/HybridNeutralAtomArchitecture.hpp"
 #include "hybridmap/Mapping.hpp"
 #include "hybridmap/MoveToAodConverter.hpp"
-#include "hybridmap/NeutralAtomArchitecture.hpp"
 #include "hybridmap/NeutralAtomDefinitions.hpp"
 #include "hybridmap/NeutralAtomLayer.hpp"
 #include "hybridmap/NeutralAtomUtils.hpp"

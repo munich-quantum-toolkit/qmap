@@ -8,8 +8,8 @@
  * Licensed under the MIT License
  */
 
-#include "hybridmap/NeutralAtomArchitecture.hpp"
-#include "hybridmap/NeutralAtomScheduler.hpp"
+#include "hybridmap/HybridNeutralAtomArchitecture.hpp"
+#include "hybridmap/HybridNeutralAtomScheduler.hpp"
 #include "ir/QuantumComputation.hpp"
 #include "na/ir/operations/NAOpType.hpp"
 

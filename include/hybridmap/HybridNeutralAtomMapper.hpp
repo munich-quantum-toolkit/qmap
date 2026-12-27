@@ -11,11 +11,11 @@
 #pragma once
 
 #include "hybridmap/HardwareQubits.hpp"
+#include "hybridmap/HybridNeutralAtomArchitecture.hpp"
+#include "hybridmap/HybridNeutralAtomScheduler.hpp"
 #include "hybridmap/Mapping.hpp"
-#include "hybridmap/NeutralAtomArchitecture.hpp"
 #include "hybridmap/NeutralAtomDefinitions.hpp"
 #include "hybridmap/NeutralAtomLayer.hpp"
-#include "hybridmap/NeutralAtomScheduler.hpp"
 #include "hybridmap/NeutralAtomUtils.hpp"
 #include "ir/Definitions.hpp"
 #include "ir/QuantumComputation.hpp"

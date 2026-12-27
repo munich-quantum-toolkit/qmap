@@ -8,9 +8,9 @@
  * Licensed under the MIT License
  */
 
+#include "hybridmap/HybridNeutralAtomArchitecture.hpp"
 #include "hybridmap/HybridNeutralAtomMapper.hpp"
 #include "hybridmap/HybridSynthesisMapper.hpp"
-#include "hybridmap/NeutralAtomArchitecture.hpp"
 #include "hybridmap/NeutralAtomUtils.hpp"
 #include "qasm3/Importer.hpp"
 

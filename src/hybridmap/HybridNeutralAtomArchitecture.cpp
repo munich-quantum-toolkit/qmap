@@ -8,7 +8,7 @@
  * Licensed under the MIT License
  */
 
-#include "hybridmap/NeutralAtomArchitecture.hpp"
+#include "hybridmap/HybridNeutralAtomArchitecture.hpp"
 
 #include "datastructures/SymmetricMatrix.hpp"
 #include "hybridmap/NeutralAtomDefinitions.hpp"

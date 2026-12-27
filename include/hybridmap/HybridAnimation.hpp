@@ -10,7 +10,7 @@
 
 #pragma once
 
-#include "NeutralAtomArchitecture.hpp"
+#include "HybridNeutralAtomArchitecture.hpp"
 #include "NeutralAtomDefinitions.hpp"
 #include "ir/Definitions.hpp"
 #include "ir/operations/Operation.hpp"

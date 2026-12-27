@@ -10,7 +10,7 @@
 
 #pragma once
 
-#include "hybridmap/NeutralAtomArchitecture.hpp"
+#include "hybridmap/HybridNeutralAtomArchitecture.hpp"
 #include "hybridmap/NeutralAtomDefinitions.hpp"
 #include "ir/Definitions.hpp"
 #include "ir/QuantumComputation.hpp"

@@ -14,10 +14,10 @@
 // more information.
 //
 
+#include "hybridmap/HybridNeutralAtomArchitecture.hpp"
 #include "hybridmap/HybridNeutralAtomMapper.hpp"
+#include "hybridmap/HybridNeutralAtomScheduler.hpp"
 #include "hybridmap/HybridSynthesisMapper.hpp"
-#include "hybridmap/NeutralAtomArchitecture.hpp"
-#include "hybridmap/NeutralAtomScheduler.hpp"
 #include "ir/QuantumComputation.hpp"
 #include "ir/operations/OpType.hpp"
 #include "na/ir/operations/NAStandardOperation.hpp"
