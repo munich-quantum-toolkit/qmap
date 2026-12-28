@@ -24,6 +24,8 @@ releases may include breaking changes.
 
 ### Changed
 
+- ⚡️ Speed up routing-agnostic placement by matching only candidate sites
+  ([#1286]) ([**@burgholzer**])
 - ⚡️ Group parallel atom moves without building conflict graphs ([#1286])
   ([**@burgholzer**])
 - ⚡️ Speed up routing-aware placement by sharing search state and reusing
