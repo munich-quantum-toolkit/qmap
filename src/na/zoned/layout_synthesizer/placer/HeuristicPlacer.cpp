@@ -503,14 +503,16 @@ template <class Job>
 auto HeuristicPlacer::search(std::vector<Job>& jobs,
                              const std::array<float, 2>& scaleFactors) const
     -> std::shared_ptr<const SearchNode> {
-  const auto neighbors = [&jobs](const auto& node) {
-    return getNeighbors(jobs, node);
+  const auto neighbors = [&](const auto& parent, const auto& visit) {
+    for (auto& child : getNeighbors(jobs, parent)) {
+      const auto score =
+          static_cast<double>(getCost(*child)) +
+          static_cast<double>(getHeuristic(jobs, scaleFactors, *child));
+      visit({score, std::move(child)});
+    }
   };
-  const auto goal = [&jobs](const SearchNode& node) {
-    return node.level == jobs.size();
-  };
-  const auto heuristic = [&](const SearchNode& node) {
-    return getHeuristic(jobs, scaleFactors, node);
+  const auto goal = [&](const auto& node) {
+    return node->level == jobs.size();
   };
   // Index only the candidate traps. A pair is reserved in either orientation.
   std::unordered_map<DiscreteSite, size_t> targets;
@@ -531,16 +533,11 @@ auto HeuristicPlacer::search(std::vector<Job>& jobs,
   }
   auto start = std::make_shared<SearchNode>();
   start->occupied.resize(targets.size() + 1);
-  switch (config_.method) {
-  case Config::Method::IDS:
-    return iterativeDivingSearch<SearchNode>(std::move(start), neighbors, goal,
-                                             getCost, heuristic, config_.trials,
-                                             config_.queueCapacity);
-  case Config::Method::ASTAR:
-    return aStarTreeSearch<SearchNode>(std::move(start), neighbors, goal,
-                                       getCost, heuristic, config_.maxNodes);
-  }
-  qc::unreachable();
+  std::shared_ptr<const SearchNode> root = std::move(start);
+  return config_.method == Config::Method::IDS
+             ? iterativeDivingSearch(root, neighbors, goal, config_.trials,
+                                     config_.queueCapacity)
+             : aStarTreeSearch(root, neighbors, goal, config_.maxNodes);
 }
 
 auto HeuristicPlacer::getCost(const SearchNode& node) -> float {

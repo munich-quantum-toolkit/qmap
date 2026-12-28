@@ -17,6 +17,7 @@
 
 #include <array>
 #include <cassert>
+#include <cmath>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
@@ -24,7 +25,6 @@
 #include <memory>
 #include <optional>
 #include <queue>
-#include <spdlog/spdlog.h>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
@@ -47,7 +47,7 @@ using RowColumnSet =
  * the placement of the atoms in each layer using a heuristic search algorithm.
  */
 class HeuristicPlacer : public PlacerBase {
-  friend class HeuristicPlacerTest_AStarSearch_Test;
+  friend class HeuristicPlacerTest_SearchAlternatives_Test;
   friend class AStarPlacerPlaceTest_NearestFreeStorageColumn_Test;
   using DiscreteSite = std::array<size_t, 2>;
   using Lines = std::vector<std::pair<size_t, size_t>>;
@@ -328,9 +328,9 @@ private:
   /// Keep equal priorities equivalent regardless of node addresses.
   template <class Node> struct SearchItem {
     double priority;
-    std::shared_ptr<const Node> node;
+    Node node;
 
-    SearchItem(double score, std::shared_ptr<const Node> state)
+    SearchItem(double score, Node state)
         : priority(score), node(std::move(state)) {
       assert(!std::isnan(priority));
     }
@@ -340,81 +340,49 @@ private:
     }
   };
 
-  /**
-   * @brief Performs an iterative diving search (IDS) on the defined graph.
-   * @tparam Node is the type of nodes in the graph.
-   * @param start is the start node to start the search from.
-   * @param getNeighbors is a function to retrieve the neighbor reachable from a
-   * given node.
-   * @param isGoal is a function to determine whether a given node is a goal
-   * node.
-   * @param getCost is a function returning the cost of a node in the graph. The
-   * cost of the start node must be 0.
-   * @param getHeuristic is a function returning the heuristic value of a given
-   * node.
-   * @param trials is the number of attempts to find a goal node that are
-   * performed at most. This parameter must be greater than 0.
-   * @param queueCapacity is the capacity of the queue used for the iterative
-   * diving search. For the actual capacity, the current value of trial is
-   * added.
-   * @return a shared pointer to the final node of the search.
-   */
+  /// Follow the best child and keep a bounded set of alternatives for restarts.
   template <class Node>
-  [[nodiscard]] static auto iterativeDivingSearch(
-      std::shared_ptr<const Node> start,
-      const std::function<std::vector<std::shared_ptr<const Node>>(
-          std::shared_ptr<const Node>)>& getNeighbors,
-      const std::function<bool(const Node&)>& isGoal,
-      const std::function<double(const Node&)>& getCost,
-      const std::function<double(const Node&)>& getHeuristic, size_t trials,
-      const size_t queueCapacity) -> std::shared_ptr<const Node> {
+  [[nodiscard]] static auto
+  iterativeDivingSearch(Node start, const auto& visitNeighbors,
+                        const auto& isGoal, size_t trials,
+                        const size_t queueCapacity) -> Node {
     if (trials == 0) {
       throw std::invalid_argument("IDS requires trials >= 1");
     }
     using Item = SearchItem<Node>;
     BoundedPriorityQueue<Item> queue;
     std::optional<Item> goal;
-    Item currentItem{getHeuristic(*start), start};
+    Item currentItem{0., std::move(start)};
     while (true) {
-      if (isGoal(*currentItem.node)) {
-        SPDLOG_TRACE("Goal node found with priority {}", currentItem.priority);
-        trials--;
-        if (!goal.has_value() || currentItem.priority < goal->priority) {
+      if (isGoal(currentItem.node)) {
+        if (!goal || currentItem < *goal) {
           goal = std::move(currentItem);
         }
-        if (trials > 0 && !queue.empty()) {
-          SPDLOG_TRACE("Restart search with priority {}", goal->priority);
-          currentItem = queue.pop();
-          continue;
-        }
-        break;
-      }
-      // Expand the current node by adding all neighbors to the open set
-      std::optional<Item> minItem = std::nullopt;
-      for (auto& neighbor : getNeighbors(currentItem.node)) {
-        const auto cost = getCost(*neighbor);
-        const auto heuristic = getHeuristic(*neighbor);
-        Item item{cost + heuristic, std::move(neighbor)};
-        if (!minItem) {
-          minItem = std::move(item);
-        } else if (item.priority < minItem->priority) {
-          queue.push(std::move(*minItem), queueCapacity + trials);
-          minItem = std::move(item);
-        } else {
-          queue.push(std::move(item), queueCapacity + trials);
-        }
-      }
-      if (minItem) {
-        currentItem = std::move(*minItem);
-      } else {
-        assert(trials > 0);
-        if (!queue.empty()) {
-          SPDLOG_TRACE("No neighbors found, restarting search");
-          currentItem = queue.pop();
-        } else {
+        if (--trials == 0) {
           break;
         }
+      } else {
+        std::optional<Item> best;
+        visitNeighbors(currentItem.node, [&](Item item) {
+          if (!best) {
+            best = std::move(item);
+            return;
+          }
+          if (item < *best) {
+            std::swap(item, *best);
+          }
+          // Each remaining trial needs one restart candidate.
+          queue.push(std::move(item), queueCapacity + trials);
+        });
+        if (best) {
+          currentItem = std::move(*best);
+          continue;
+        }
       }
+      if (queue.empty()) {
+        break;
+      }
+      currentItem = queue.pop();
     }
     if (!goal) {
       throw std::runtime_error(
@@ -425,73 +393,26 @@ private:
     return goal->node;
   }
 
-  /**
-   * @brief A* search algorithm for trees
-   * @details A* is a graph traversal and path search algorithm that finds the
-   * shortest path between a start node and a goal node. It evaluates nodes by
-   * combining the cost to reach the node and the cost to get from the node to
-   * the goal estimated by a heuristic function.
-   * @par
-   * This implementation of the A* search algorithm has some particularities:
-   * - To increase performance for the special case of a tree, where there
-   * cannot be any cycles and a node can only be reached by one path, it does
-   * not keep visited nodes. This would require a hash set or similar data
-   * structure to store visited nodes and check if a node has already been
-   * visited. This check would take at least O(log(n)) time for a hash set and
-   * is superfluous for trees.
-   * - As a consequence of the first point, this implementation also does not
-   * check whether a node is already in the open set. This would also require an
-   * O(log(n)) check operation, which is not necessary for trees as one path can
-   * only reach a node.
-   * @note This implementation of A* search can only handle trees and not
-   * general graphs. This is because it does not keep track of visited nodes and
-   * therefore cannot detect cycles. Also, for DAGs it may expand nodes multiple
-   * times when they can be reached by different paths from the start node.
-   * @note The calling program has to make sure that the pointers passed to this
-   * function are valid and that the iterators are not invalidated during the
-   * search, e.g., by calling one of the passed functions like @p getNeighbors.
-   * @param start is a reference to the start node
-   * @param getNeighbors is a function that returns the neighbors of a node as
-   * references
-   * @param isGoal is a function that returns true if a node is one of
-   * potentially multiple goals
-   * @param getCost is a function that returns the total cost to reach that
-   * particular node from the start node. The cost of the start node must be 0.
-   * @param getHeuristic is a function that returns the heuristic cost from the
-   * node to any goal.
-   * @param maxNodes is the maximum number of nodes held in the priority queue
-   * before the search is aborted. This parameter must be greater than 0.
-   * @return a vector of node references representing the path from the start to
-   * a goal
-   */
+  /// Expand the lowest-scoring partial placement until a goal leaves the queue.
   template <class Node>
-  [[nodiscard]] static auto
-  aStarTreeSearch(std::shared_ptr<const Node> start,
-                  const std::function<std::vector<std::shared_ptr<const Node>>(
-                      std::shared_ptr<const Node>)>& getNeighbors,
-                  const std::function<bool(const Node&)>& isGoal,
-                  const std::function<double(const Node&)>& getCost,
-                  const std::function<double(const Node&)>& getHeuristic,
-                  size_t maxNodes) -> std::shared_ptr<const Node> {
+  [[nodiscard]] static auto aStarTreeSearch(Node start,
+                                            const auto& visitNeighbors,
+                                            const auto& isGoal, size_t maxNodes)
+      -> Node {
     if (maxNodes == 0) {
       throw std::invalid_argument("`maxNodes` must be greater than 0");
     }
     using Item = SearchItem<Node>;
     std::priority_queue<Item, std::vector<Item>, std::greater<>> openSet;
-    openSet.emplace(getHeuristic(*start), start);
+    openSet.emplace(0., std::move(start));
     while (!openSet.empty()) {
       auto itm = openSet.top();
       openSet.pop();
-      // if a goal is reached, that is the shortest path to a goal under the
-      // assumption that the heuristic is admissible
-      if (isGoal(*itm.node)) {
+      if (isGoal(itm.node)) {
         return itm.node;
       }
-      // expand the current node by adding all neighbors to the open set
-      for (auto& neighbor : getNeighbors(itm.node)) {
-        const auto priority = getCost(*neighbor) + getHeuristic(*neighbor);
-        openSet.emplace(priority, std::move(neighbor));
-      }
+      visitNeighbors(itm.node,
+                     [&](Item item) { openSet.push(std::move(item)); });
       if (openSet.size() >= maxNodes) {
         throw std::runtime_error(
             "A* placement reached the limit on queued nodes. "
