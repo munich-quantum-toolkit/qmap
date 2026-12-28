@@ -199,8 +199,8 @@ public:
   }
 
   /**
-   * @brief Interchanges the mapping of two hardware qubits. At least one of it
-   * must be mapped to a circuit qubit.
+   * @brief Swap the mappings of two hardware qubits.
+   * @details At least one hardware qubit must be mapped to a circuit qubit.
    * @param swap Pair of hardware qubits whose mapped circuit qubits shall be
    * swapped.
    * @throw std::runtime_error If neither hardware qubit is currently mapped.

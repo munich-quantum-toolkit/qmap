@@ -138,20 +138,28 @@ public:
                             bool verbose, bool generateNAVizOutput = false,
                             qc::fp shuttlingSpeedFactor = 1.0);
 
-  /// Return the scheduled program for MQT NAViz as a string.
-  /// @pre Call schedule() with `generateNAVizOutput` set to true.
+  /**
+   * @brief Return the scheduled program for MQT NAViz as a string.
+   * @pre Call schedule() with `generateNAVizOutput` set to true.
+   */
   [[nodiscard]] const std::string& getNAVizProgramString() const;
 
-  /// Return the matching architecture for MQT NAViz as a JSON string.
-  /// @pre Call schedule() with `generateNAVizOutput` set to true.
+  /**
+   * @brief Return the matching architecture for MQT NAViz as a JSON string.
+   * @pre Call schedule() with `generateNAVizOutput` set to true.
+   */
   [[nodiscard]] const std::string& getNAVizArchitectureString() const;
 
-  /// Write the scheduled program for MQT NAViz to a file.
-  /// @pre Call schedule() with `generateNAVizOutput` set to true.
+  /**
+   * @brief Write the scheduled program for MQT NAViz to a file.
+   * @pre Call schedule() with `generateNAVizOutput` set to true.
+   */
   void saveNAVizProgram(const std::filesystem::path& path) const;
 
-  /// Write the matching architecture for MQT NAViz to a JSON file.
-  /// @pre Call schedule() with `generateNAVizOutput` set to true.
+  /**
+   * @brief Write the matching architecture for MQT NAViz to a JSON file.
+   * @pre Call schedule() with `generateNAVizOutput` set to true.
+   */
   void saveNAVizArchitectureJSON(const std::filesystem::path& path) const;
 
   // Helper Print functions

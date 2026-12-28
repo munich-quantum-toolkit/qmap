@@ -98,8 +98,10 @@ class NeutralAtomMapper {
   virtual void mapBufferedGates() {}
 
 protected:
-  /// Start routing at the current placement with read-only access to the
-  /// previous gates.
+  /**
+   * @brief Start routing at the current placement with read-only access to
+   * the previous gates.
+   */
   [[nodiscard]] NeutralAtomMapper continuationMapper() const {
     return {*this, mappedQc};
   }
@@ -489,8 +491,10 @@ public:
     *this = NeutralAtomMapper(arch, p);
   }
 
-  /// Start a circuit at the source mapper's current placement and routing
-  /// history.
+  /**
+   * @brief Start a circuit at the source mapper's current placement and
+   * routing history.
+   */
   void copyStateFrom(const NeutralAtomMapper& mapper) {
     *this = NeutralAtomMapper(mapper, {});
   }
@@ -551,8 +555,10 @@ public:
     mapAppend(qc);
   }
 
-  /// Continue routing a circuit fragment from the current mapping and
-  /// placement.
+  /**
+   * @brief Continue routing a circuit fragment from the current mapping and
+   * placement.
+   */
   void mapAppend(qc::QuantumComputation& qc);
 
   /**
@@ -596,8 +602,10 @@ public:
     serializeOpenQASM(mappedQc, ofs);
   }
 
-  /// Return the mapped circuit with AOD operations as an extended OpenQASM 2
-  /// string.
+  /**
+   * @brief Return the mapped circuit with AOD operations as an extended
+   * OpenQASM 2 string.
+   */
   [[maybe_unused]] std::string getMappedQcAodQasm() {
     std::stringstream ss;
     serializeOpenQASM(nativeCircuit(), ss);
@@ -636,26 +644,34 @@ public:
                               generateNAVizOutput, shuttlingSpeedFactor);
   }
 
-  /// Return the scheduled program for MQT NAViz as a string.
-  /// @pre Call schedule() with `generateNAVizOutput` set to true.
+  /**
+   * @brief Return the scheduled program for MQT NAViz as a string.
+   * @pre Call schedule() with `generateNAVizOutput` set to true.
+   */
   [[nodiscard]] std::string getNAVizProgramString() const {
     return scheduler.getNAVizProgramString();
   }
 
-  /// Return the matching architecture for MQT NAViz as a JSON string.
-  /// @pre Call schedule() with `generateNAVizOutput` set to true.
+  /**
+   * @brief Return the matching architecture for MQT NAViz as a JSON string.
+   * @pre Call schedule() with `generateNAVizOutput` set to true.
+   */
   [[nodiscard]] std::string getNAVizArchitectureString() const {
     return scheduler.getNAVizArchitectureString();
   }
 
-  /// Write the scheduled program for MQT NAViz to a file.
-  /// @pre Call schedule() with `generateNAVizOutput` set to true.
+  /**
+   * @brief Write the scheduled program for MQT NAViz to a file.
+   * @pre Call schedule() with `generateNAVizOutput` set to true.
+   */
   void saveNAVizProgram(const std::filesystem::path& path) const {
     scheduler.saveNAVizProgram(path);
   }
 
-  /// Write the matching architecture for MQT NAViz to a JSON file.
-  /// @pre Call schedule() with `generateNAVizOutput` set to true.
+  /**
+   * @brief Write the matching architecture for MQT NAViz to a JSON file.
+   * @pre Call schedule() with `generateNAVizOutput` set to true.
+   */
   void saveNAVizArchitectureJSON(const std::filesystem::path& path) const {
     scheduler.saveNAVizArchitectureJSON(path);
   }

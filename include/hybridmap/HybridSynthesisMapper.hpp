@@ -52,7 +52,10 @@ class HybridSynthesisMapper : public NeutralAtomMapper {
   std::optional<std::size_t> mappedOps;
   uint32_t bufferSize;
 
-  /// Route through end. Supplying parameters restarts at the initial placement.
+  /**
+   * @brief Route pending operations before index `end`.
+   * @details Supplying parameters restarts routing at the initial placement.
+   */
   void mapPending(std::size_t end,
                   const MapperParameters* restartWith = nullptr);
 
@@ -80,8 +83,10 @@ public:
       const uint32_t bufferSize = 0)
       : NeutralAtomMapper(arch, params), bufferSize(bufferSize) {}
 
-  /// Remap the committed prefix with new parameters and retain pending
-  /// operations.
+  /**
+   * @brief Remap the committed prefix with new parameters and retain pending
+   * operations.
+   */
   void setParameters(const MapperParameters& p) override {
     mapPending(mappedOps.value_or(0), &p);
   }
@@ -94,7 +99,10 @@ public:
   /// Start a new synthesis session with an identity logical mapping.
   void initMapping(std::size_t width);
 
-  /// Remap from the initial placement. Include pending operations by default.
+  /**
+   * @brief Remap from the initial placement.
+   * @details Include pending operations by default.
+   */
   void completeRemap(bool includeBuffer = true) {
     mapPending(includeBuffer ? synthesizedQc.size() : mappedOps.value_or(0),
                &parameters);
@@ -105,8 +113,10 @@ public:
     return synthesizedQc;
   }
 
-  /// Return the synthesized circuit as an OpenQASM 2 string.
-  /// The circuit uses logical qubits and includes buffered operations.
+  /**
+   * @brief Return the synthesized circuit as an OpenQASM 2 string.
+   * @details The circuit uses logical qubits and includes buffered operations.
+   */
   [[nodiscard]] [[maybe_unused]] std::string getSynthesizedQcQASM() const {
     std::stringstream ss;
     serializeOpenQASM(synthesizedQc, ss);
