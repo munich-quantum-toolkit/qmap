@@ -21,7 +21,7 @@
 #include <array>
 #include <cassert>
 #include <cstddef>
-#include <functional>
+#include <limits>
 #include <memory>
 #include <ranges>
 #include <sstream>
@@ -49,22 +49,25 @@ auto isGlobal(const qc::Operation& op, const std::size_t width) -> bool {
 } // namespace
 
 ASAPScheduler::ASAPScheduler(const Architecture& architecture,
-                             const Config& config)
-    : architecture_(architecture), config_(config) {
-  // Validate maxFillingFactor
-  if (config_.maxFillingFactor < 0.0 || config_.maxFillingFactor > 1.0) {
+                             const Config& config) {
+  const auto factor = config.maxFillingFactor;
+  if (!(factor >= 0.0 && factor <= 1.0)) {
     std::ostringstream oss;
-    oss << "Invalid maxFillingFactor: " << config_.maxFillingFactor
+    oss << "Invalid maxFillingFactor: " << factor
         << ". Value must be in the range [0.0, 1.0].";
     throw std::invalid_argument(oss.str());
   }
-  // calculate the maximum possible number of two-qubit gates per layer
-  for (const auto& zone : architecture_.get().entanglementZones) {
+  for (const auto& zone : architecture.entanglementZones) {
+    const auto& array = zone->front();
+    const auto slots = factor * static_cast<double>(array.nRows * array.nCols);
+    // Stop before the sum can overflow. No circuit needs a wider layer.
+    constexpr auto limit = std::numeric_limits<qc::Qubit>::max();
+    if (slots >= static_cast<double>(limit - maxTwoQubitGateNumPerLayer_)) {
+      maxTwoQubitGateNumPerLayer_ = limit;
+      return;
+    }
     maxTwoQubitGateNumPerLayer_ +=
-        std::max(static_cast<size_t>(1U),
-                 static_cast<size_t>(config_.maxFillingFactor *
-                                     static_cast<double>(zone->front().nRows *
-                                                         zone->front().nCols)));
+        std::max<size_t>(1, static_cast<size_t>(slots));
   }
   if (maxTwoQubitGateNumPerLayer_ == 0) {
     throw std::invalid_argument("Architecture must contain at least one site "
