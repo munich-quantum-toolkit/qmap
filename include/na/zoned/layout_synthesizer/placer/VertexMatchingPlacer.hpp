@@ -17,7 +17,6 @@
 
 #include <cstddef>
 #include <functional>
-#include <optional>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -85,13 +84,12 @@ public:
       -> std::vector<Placement> override;
 
 private:
-  /**
-   * @note implemented following pseudocode in
-   * https://www2.eecs.berkeley.edu/Pubs/TechRpts/1978/ERL-m-78-67.pdf
-   */
-  [[nodiscard]] static auto minimumWeightFullBipartiteMatching(
-      const std::vector<std::vector<std::optional<double>>>& costMatrix)
-      -> std::vector<size_t>;
+  /// Each edge gives the movement cost and the target site index.
+  using Candidates = std::vector<std::pair<double, size_t>>;
+  /// Find a cheapest assignment of every source to a distinct target.
+  [[nodiscard]] static auto
+  minimumWeightFullBipartiteMatching(std::vector<Candidates> costs,
+                                     size_t targets) -> std::vector<size_t>;
   /**
    * Calculates the cost of rearranging atoms from one placement to the next.
    * @details This function is used to evaluate whether the option with or

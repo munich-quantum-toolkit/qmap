@@ -24,6 +24,8 @@ releases may include breaking changes.
 
 ### Changed
 
+- ⚡️ Speed up routing-agnostic placement by matching only candidate sites
+  ([#1303]) ([**@burgholzer**])
 - ⚡️ Speed up routing-aware placement by sharing search state and reusing
   movement costs ([#1302]) ([**@burgholzer**])
 - ⚡️ Check zoned architectures without materializing every trap ([#1286])
@@ -431,6 +433,7 @@ _📚 Refer to the [GitHub Release Notes] for previous changelogs._
 
 <!-- PR links (sorted by PR number in descending order) -->
 
+[#1303]: https://github.com/munich-quantum-toolkit/qmap/pull/1303
 [#1302]: https://github.com/munich-quantum-toolkit/qmap/pull/1302
 [#1286]: https://github.com/munich-quantum-toolkit/qmap/pull/1286
 [#1284]: https://github.com/munich-quantum-toolkit/qmap/pull/1284
