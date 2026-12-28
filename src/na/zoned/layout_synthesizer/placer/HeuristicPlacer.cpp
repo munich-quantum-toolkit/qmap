@@ -29,12 +29,10 @@
 #include <numeric>
 #include <optional>
 #include <ranges>
-#include <span>
 #include <spdlog/spdlog.h>
 #include <stdexcept>
 #include <tuple>
 #include <type_traits>
-#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -290,13 +288,19 @@ auto HeuristicPlacer::placeGatesInEntanglementZone(
   //===------------------------------------------------------------------===//
   // Search for a placement
   //===------------------------------------------------------------------===//
-  const auto choices = search(gateJobs, scaleFactors);
-  for (size_t i = 0; i < gateJobs.size(); ++i) {
-    const auto& job = gateJobs[i];
-    const auto& option = job.options[choices[i]];
+  auto node = search(gateJobs, scaleFactors);
+  //===------------------------------------------------------------------===//
+  // Extract the final mapping
+  //===------------------------------------------------------------------===//
+  while (node->parent != nullptr) {
+    assert(0 < node->level);
+    assert(node->level <= gateJobs.size());
+    const auto& job = gateJobs[node->level - 1];
+    const auto& option = job.options[node->optionIndex];
     const auto& [slm, row, col] = option.firstTarget;
     currentPlacement[job.qubits[0]] = option.firstTarget;
     currentPlacement[job.qubits[1]] = arch.otherEntanglementSite(slm, row, col);
+    node = node->parent;
   }
   return currentPlacement;
 }
@@ -479,230 +483,215 @@ auto HeuristicPlacer::placeAtomsInStorageZone(
   //===------------------------------------------------------------------===//
   // Search for a placement
   //===------------------------------------------------------------------===//
-  const auto choices = search(atomJobs, scaleFactors);
-  for (size_t i = 0; i < atomJobs.size(); ++i) {
-    const auto& job = atomJobs[i];
-    currentPlacement[job.atom] = job.options[choices[i]].target;
+  auto node = search(atomJobs, scaleFactors);
+  //===------------------------------------------------------------------===//
+  // Extract the final mapping
+  //===------------------------------------------------------------------===//
+  while (node->parent != nullptr) {
+    assert(0 < node->level);
+    assert(node->level <= atomJobs.size());
+    const auto& job = atomJobs[node->level - 1];
+    assert(node->optionIndex < job.options.size());
+    currentPlacement[job.atom] = job.options[node->optionIndex].target;
+    node = node->parent;
   }
   return currentPlacement;
 }
 
 template <class Job>
-auto HeuristicPlacer::search(std::vector<Job>& jobs,
+auto HeuristicPlacer::search(const std::vector<Job>& jobs,
                              const std::array<float, 2>& scaleFactors) const
-    -> std::vector<size_t> {
-  // Index only the candidate traps. A pair is reserved in either orientation.
-  std::unordered_map<DiscreteSite, size_t> targets;
-  for (auto& job : jobs) {
-    for (auto& option : job.options) {
-      DiscreteSite site;
-      if constexpr (std::is_same_v<Job, AtomJob>) {
-        if (std::get<0>(option.target).get().isEntanglement()) {
-          continue;
-        }
-        site = option.site;
-      } else {
-        site = std::min(option.sites[0], option.sites[1]);
-      }
-      option.targetIndex =
-          targets.try_emplace(site, targets.size() + 1).first->second;
-    }
+    -> std::shared_ptr<const SearchNode> {
+  const auto neighbors = [&jobs](const auto& node) {
+    return getNeighbors(jobs, node);
+  };
+  const auto goal = [&jobs](const SearchNode& node) {
+    return node.level == jobs.size();
+  };
+  const auto heuristic = [&](const SearchNode& node) {
+    return getHeuristic(jobs, scaleFactors, node);
+  };
+  auto start = std::make_shared<const SearchNode>();
+  switch (config_.method) {
+  case Config::Method::IDS:
+    return iterativeDivingSearch<SearchNode>(std::move(start), neighbors, goal,
+                                             getCost, heuristic, config_.trials,
+                                             config_.queueCapacity);
+  case Config::Method::ASTAR:
+    return aStarTreeSearch<SearchNode>(std::move(start), neighbors, goal,
+                                       getCost, heuristic, config_.maxNodes);
   }
-  // Materialize a placement only when expanding it. All children share
-  // this state and store just their option index.
-  const auto neighbors = [&](const Candidate& current, const auto& visit) {
-    auto parent = std::make_shared<PlacementState>();
-    if (current.parent) {
-      *parent = *current.parent;
-      const auto& job = jobs[parent->choices.size()];
-      const auto& option = job.options[current.optionIndex];
-      parent->choices.push_back(current.optionIndex);
-      parent->lookaheadCost += option.lookaheadCost;
-      if (option.targetIndex != 0) {
-        parent->occupied[option.targetIndex] = true;
-        addMoves(parent->groups, job, option, scaleFactors);
-      }
-    } else {
-      parent->occupied.resize(targets.size() + 1);
-    }
-    const auto level = parent->choices.size();
-    const auto later = std::span{jobs}.subspan(level + 1);
-    const auto [lookahead, distances] =
-        remainingCosts<Job>(later, parent->occupied);
-    const auto& job = jobs[level];
-    auto groups = parent->groups;
-    for (size_t i = 0; i < job.options.size(); ++i) {
-      const auto& option = job.options[i];
-      if (parent->occupied[option.targetIndex]) {
+  qc::unreachable();
+}
+
+auto HeuristicPlacer::getCost(const SearchNode& node) -> float {
+  float cost = node.lookaheadCost;
+  for (const auto d : node.maxDistancesOfPlacedAtomsPerGroup) {
+    cost += std::sqrt(d);
+  }
+  return cost;
+}
+
+auto HeuristicPlacer::sumStdDeviationForGroups(
+    const std::array<float, 2>& scaleFactors,
+    const std::vector<CompatibilityGroup>& groups) -> float {
+  float sumStdDev = 0.F;
+  for (const auto& groupPair : groups) {
+    for (size_t i = 0; i < 2; ++i) {
+      const auto& group = groupPair[i];
+      if (group.size() <= 1) {
         continue;
       }
-      const auto changed = addMoves(groups, job, option, scaleFactors);
-      float cost = parent->lookaheadCost + option.lookaheadCost;
-      float placed = 0.F;
-      float deviation = 0.F;
-      for (const auto& group : groups) {
-        cost += group.travelTime;
-        placed = std::max(placed, group.travelTime);
-        deviation += group.deviation[0];
-        deviation += group.deviation[1];
+      const auto differences =
+          group |
+          std::views::transform([scale = scaleFactors[i]](const auto& line) {
+            return static_cast<float>(line.second) -
+                   scale * static_cast<float>(line.first);
+          });
+      const auto n = static_cast<float>(group.size());
+      const auto mean =
+          std::accumulate(differences.begin(), differences.end(), 0.F) / n;
+      float squared = 0.F;
+      for (const auto diff : differences) {
+        squared += (diff - mean) * (diff - mean);
       }
-      const auto travel =
-          std::max(0.F, std::sqrt(distances[option.targetIndex]) - placed);
-      const auto heuristic = travel + lookahead +
-                             config_.deepeningFactor *
-                                 (deviation + config_.deepeningValue) *
-                                 static_cast<float>(later.size());
-      visit({static_cast<double>(cost) + static_cast<double>(heuristic),
-             Candidate{parent, i}});
-      // Restore just the groups touched by this option.
-      groups.resize(parent->groups.size());
-      for (const auto group : changed) {
-        if (group < parent->groups.size()) {
-          groups[group] = parent->groups[group];
-        }
-      }
+      sumStdDev += std::sqrt(squared / n);
     }
-  };
-  const auto goal = [&](const Candidate& node) {
-    return node.parent && node.parent->choices.size() + 1 == jobs.size();
-  };
-  const auto best =
-      config_.method == Config::Method::IDS
-          ? iterativeDivingSearch(Candidate{}, neighbors, goal, config_.trials,
-                                  config_.queueCapacity)
-          : aStarTreeSearch(Candidate{}, neighbors, goal, config_.maxNodes);
-  auto choices = best.parent->choices;
-  choices.push_back(best.optionIndex);
-  return choices;
+  }
+  return sumStdDev;
 }
 
 template <class Job>
-auto HeuristicPlacer::remainingCosts(std::span<const Job> jobs,
-                                     const std::vector<bool>& occupied)
-    -> std::pair<float, std::vector<float>> {
-  const auto available = [&](const auto& option) {
-    return !occupied[option.targetIndex];
-  };
-  const auto distance = [](const auto& option) {
-    if constexpr (std::is_same_v<Job, AtomJob>) {
-      return option.distance;
-    } else {
-      return std::ranges::max(option.distance);
-    }
-  };
-  // Each child takes at most one target. Only jobs that prefer that
-  // target need their second choice. A job with no choice contributes zero.
-  float lookahead = 0.F;
-  float farthest = 0.F;
-  float farthestOther = 0.F;
-  size_t farthestTarget = 0;
-  std::vector<float> remaining(occupied.size());
-  for (const auto& job : jobs) {
+auto HeuristicPlacer::getHeuristic(const std::vector<Job>& jobs,
+                                   const std::array<float, 2>& scaleFactors,
+                                   const SearchNode& node) const -> float {
+  float remainingDistance = 0.0F;
+  float lookahead = 0.0F;
+  for (size_t i = node.level; i < jobs.size(); ++i) {
+    const auto& job = jobs[i];
     lookahead += job.meanLookaheadCost;
-    auto it = std::ranges::find_if(job.options, available);
-    if (it == job.options.end() || it->targetIndex == 0) {
-      continue;
-    }
-    const auto target = it->targetIndex;
-    const auto d = distance(*it);
-    if (d > farthest) {
-      if (target != farthestTarget) {
-        farthestOther = farthest;
+    // Options are sorted by distance. Use the first available site or pair.
+    for (const auto& option : job.options) {
+      if (!node.available(option)) {
+        continue;
       }
-      farthest = d;
-      farthestTarget = target;
-    } else if (target != farthestTarget) {
-      farthestOther = std::max(farthestOther, d);
-    }
-    it = std::find_if(std::next(it), job.options.end(), available);
-    if (it != job.options.end()) {
-      remaining[target] = std::max(remaining[target], distance(*it));
+      if constexpr (std::is_same_v<Job, AtomJob>) {
+        remainingDistance = std::max(remainingDistance, option.distance);
+      } else {
+        remainingDistance =
+            std::max(remainingDistance, std::ranges::max(option.distance));
+      }
+      break;
     }
   }
-  // All other jobs keep their first choice. Only taking the farthest
-  // target can reduce the maximum of those distances.
-  const auto fallback = std::max(farthestOther, remaining[farthestTarget]);
-  for (auto& value : remaining) {
-    value = std::max(value, farthest);
+  float placedDistance = 0.0F;
+  for (const auto d : node.maxDistancesOfPlacedAtomsPerGroup) {
+    placedDistance = std::max(placedDistance, d);
   }
-  remaining[farthestTarget] = fallback;
-  return {lookahead, std::move(remaining)};
+  const auto travel =
+      remainingDistance <= placedDistance
+          ? 0.F
+          : std::sqrt(remainingDistance) - std::sqrt(placedDistance);
+  const auto unplaced = static_cast<float>(jobs.size() - node.level);
+  return travel + lookahead +
+         config_.deepeningFactor *
+             (sumStdDeviationForGroups(scaleFactors, node.groups) +
+              config_.deepeningValue) *
+             unplaced;
 }
 
 template <class Job>
-auto HeuristicPlacer::addMoves(std::vector<CompatibilityGroup>& groups,
-                               const Job& job,
-                               const typename Job::Option& option,
-                               const std::array<float, 2>& scaleFactors)
-    -> std::array<size_t, 2> {
-  const auto count = groups.size();
-  if (option.targetIndex == 0) {
-    return {count, count};
-  }
-  const auto moveAtom = [&](const DiscreteSite& from, const DiscreteSite& to,
-                            const float distance) {
-    for (size_t i = 0; i < groups.size(); ++i) {
-      if (groups[i].add(from, to, distance, scaleFactors)) {
-        return i;
+auto HeuristicPlacer::getNeighbors(
+    const std::vector<Job>& jobs, const std::shared_ptr<const SearchNode>& node)
+    -> std::vector<std::shared_ptr<const SearchNode>> {
+  assert(node->level < jobs.size());
+  const auto& job = jobs[node->level];
+  std::vector<std::shared_ptr<const SearchNode>> neighbors;
+  neighbors.reserve(job.options.size());
+  for (size_t i = 0; i < job.options.size(); ++i) {
+    const auto& option = job.options[i];
+    if (!node->available(option)) {
+      continue;
+    }
+    auto child = std::make_shared<SearchNode>(*node);
+    child->parent = node;
+    ++child->level;
+    child->optionIndex = i;
+    child->lookaheadCost += option.lookaheadCost;
+    const auto moveAtom = [&](const DiscreteSite& from, const DiscreteSite& to,
+                              const float distance) {
+      child->consumedFreeSites.emplace(to);
+      checkCompatibilityAndAddPlacement(
+          from[0], to[0], from[1], to[1], distance, child->groups,
+          child->maxDistancesOfPlacedAtomsPerGroup);
+    };
+    if constexpr (std::is_same_v<Job, AtomJob>) {
+      if (std::get<0>(option.target).get().isStorage()) {
+        moveAtom(job.currentSite, option.site, option.distance);
+      }
+    } else {
+      for (size_t q = 0; q < job.qubits.size(); ++q) {
+        moveAtom(job.currentSites[q], option.sites[q], option.distance[q]);
       }
     }
-    groups.emplace_back().add(from, to, distance, scaleFactors);
-    return groups.size() - 1;
-  };
-  if constexpr (std::is_same_v<Job, AtomJob>) {
-    return {moveAtom(job.currentSite, option.site, option.distance), count};
-  } else {
-    return {moveAtom(job.currentSites[0], option.sites[0], option.distance[0]),
-            moveAtom(job.currentSites[1], option.sites[1], option.distance[1])};
+    neighbors.push_back(std::move(child));
   }
+  return neighbors;
 }
 
-auto HeuristicPlacer::CompatibilityGroup::add(
-    const DiscreteSite& from, const DiscreteSite& to, const float distance,
-    const std::array<float, 2>& scaleFactors) -> bool {
-  std::array<Lines::const_iterator, 2> positions;
-  for (size_t i = 0; i < 2; ++i) {
-    const auto& axis = lines[i];
-    const auto it =
-        std::ranges::lower_bound(axis, from[i], {}, &Lines::value_type::first);
-    positions[i] = it;
-    // Equal sources move together. Distinct lines must keep their order.
-    if (it != axis.end() && it->first == from[i]) {
-      if (it->second != to[i]) {
-        return false;
+auto HeuristicPlacer::checkCompatibilityWithGroup(
+    const size_t key, const size_t value, const std::map<size_t, size_t>& group)
+    -> std::optional<
+        std::pair<std::map<size_t, size_t>::const_iterator, bool>> {
+  const auto it = group.lower_bound(key);
+  if (it != group.end() && it->first == key) {
+    if (it->second == value) {
+      return std::pair{it, true};
+    }
+    return std::nullopt;
+  }
+  // Distinct lines must keep their order in both dimensions.
+  if ((it != group.end() && value >= it->second) ||
+      (it != group.begin() && value <= std::prev(it)->second)) {
+    return std::nullopt;
+  }
+  return std::pair{it, false};
+}
+
+auto HeuristicPlacer::checkCompatibilityAndAddPlacement(
+    const size_t hKey, const size_t hValue, const size_t vKey,
+    const size_t vValue, const float distance,
+    std::vector<CompatibilityGroup>& groups, std::vector<float>& maxDistances)
+    -> bool {
+  size_t i = 0;
+  for (auto& group : groups) {
+    auto& [hGroup, vGroup] = group;
+    if (const auto& hCompatible =
+            checkCompatibilityWithGroup(hKey, hValue, hGroup);
+        hCompatible) {
+      if (const auto& vCompatible =
+              checkCompatibilityWithGroup(vKey, vValue, vGroup)) {
+        const auto& [hIt, hExists] = *hCompatible;
+        const auto& [vIt, vExists] = *vCompatible;
+        // the new placement is compatible with this group
+        if (!hExists) {
+          hGroup.emplace_hint(hIt, hKey, hValue);
+        }
+        if (!vExists) {
+          vGroup.emplace_hint(vIt, vKey, vValue);
+        }
+        maxDistances[i] = std::max(maxDistances[i], distance);
+        return true;
       }
-    } else if ((it != axis.end() && it->second <= to[i]) ||
-               (it != axis.begin() && std::prev(it)->second >= to[i])) {
-      return false;
     }
+    ++i;
   }
-  travelTime = std::max(travelTime, std::sqrt(distance));
-  for (size_t i = 0; i < 2; ++i) {
-    const auto it = positions[i];
-    auto& group = lines[i];
-    if (it != group.end() && it->first == from[i]) {
-      continue;
-    }
-    group.emplace(it, from[i], to[i]);
-    if (group.size() == 1) {
-      continue;
-    }
-    const auto differences =
-        group |
-        std::views::transform([scale = scaleFactors[i]](const auto& line) {
-          return static_cast<float>(line.second) -
-                 scale * static_cast<float>(line.first);
-        });
-    const auto n = static_cast<float>(group.size());
-    const auto mean =
-        std::accumulate(differences.begin(), differences.end(), 0.F) / n;
-    float squared = 0.F;
-    for (const auto diff : differences) {
-      squared += (diff - mean) * (diff - mean);
-    }
-    deviation[i] = std::sqrt(squared / n);
-  }
-  return true;
+  // no compatible group could be found, and a new group is created
+  auto& [hGroup, vGroup] = groups.emplace_back();
+  hGroup.emplace(hKey, hValue);
+  vGroup.emplace(vKey, vValue);
+  maxDistances.emplace_back(distance);
+  return false;
 }
 
 auto HeuristicPlacer::Config::createWithAStarDefaults() -> Config {

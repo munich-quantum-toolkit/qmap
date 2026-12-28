@@ -24,12 +24,6 @@ releases may include breaking changes.
 
 ### Changed
 
-- ⚡️ Speed up routing-agnostic placement by matching only candidate sites
-  ([#1286]) ([**@burgholzer**])
-- ⚡️ Group parallel atom moves without building conflict graphs ([#1286])
-  ([**@burgholzer**])
-- ⚡️ Speed up routing-aware placement by sharing search state and reusing
-  movement costs ([#1286]) ([**@burgholzer**])
 - ⚡️ Check zoned architectures without materializing every trap ([#1286])
   ([**@burgholzer**])
 - 💥 Use one JSON architecture file for zoned compilation and MQT NAViz playback

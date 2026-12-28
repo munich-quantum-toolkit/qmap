@@ -14,7 +14,6 @@
 #include <gmock/gmock-function-mocker.h>
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
-#include <map>
 #include <src/gtest-internal-inl.h>
 #include <stdexcept>
 #include <string>
@@ -169,27 +168,6 @@ TEST_F(AStarPlacerPlaceTest, FullEntanglementZone) {
   }
   EXPECT_THAT(qubitsLocationsInEntanglement, ::testing::SizeIs(nQubits));
 }
-TEST_F(AStarPlacerPlaceTest, ParallelGatesAcrossRows) {
-  const auto initial = architecture.makeInitialPlacement(24);
-  const TwoQubitGateLayer gates{{0, 23}, {1, 22}, {2, 21}, {3, 20}};
-  for (const auto method : {HeuristicPlacer::Config::Method::ASTAR,
-                            HeuristicPlacer::Config::Method::IDS}) {
-    HeuristicPlacer candidate(architecture,
-                              HeuristicPlacer::Config::createForMethod(method));
-    const auto layers = candidate.place(initial, {gates}, {});
-    ASSERT_EQ(layers.size(), 3);
-    for (const auto& layer : layers) {
-      EXPECT_EQ(SiteSet(layer.begin(), layer.end()).size(), initial.size());
-    }
-    for (const auto& [a, b] : gates) {
-      const auto& [slm, row, col] = layers[1][a];
-      ASSERT_TRUE(slm.get().isEntanglement());
-      EXPECT_EQ(layers[1][b],
-                architecture.otherEntanglementSite(slm, row, col));
-    }
-  }
-}
-
 TEST_F(AStarPlacerPlaceTest, TwoTwoQubitLayerReuse) {
   constexpr size_t nQubits = 3;
   const auto& placement =
@@ -363,26 +341,81 @@ TEST_F(AStarPlacerPlaceTest, NearestFreeStorageColumn) {
   EXPECT_EQ(nearest.back(), 2);
 }
 
-TEST(HeuristicPlacerTest, SearchAlternatives) {
-  // The first dive reaches a costly goal. The best alternative is a dead
-  // end, so the second dive must resume from the next best branch.
-  const auto neighbors = [](const int node, const auto& visit) {
-    if (node == 0) {
-      visit({1., 1});
-      visit({4., 2});
-      visit({3., 3});
-      visit({2., 4});
-    } else if (node == 1) {
-      visit({9., 5});
-    } else if (node == 3) {
-      visit({5., 6});
-    }
+TEST(HeuristicPlacerTest, AStarSearch) {
+  // for testing purposes, we do not use the structure of nodes and just use
+  // their respective address to identify a location in a 4x4 grid that looks
+  // like the following, where the cost of each edge is 1:
+  // ┌Start┐        ┌─────┐        ┌─────┐        ┌─────┐
+  // │  0  ├─────→  │  1  ├─────→  │  2  ├─────→  │  3  │
+  // └─────┘        └──┬──┘        └──┬──┘        └──┬──┘
+  //    │              │              │              │
+  //    ↓              ↓              ↓              ↓
+  // ┌─────┐        ┌─────┐        ┌─────┐        ┌─────┐
+  // │  4  ├─────→  │  5  ├─────→  │  6  ├─────→  │  7  │
+  // └──┬──┘        └──┬──┘        └──┬──┘        └──┬──┘
+  //    │              │              │              │
+  //    ↓              ↓              ↓              ↓
+  // ┌─────┐        ┌─────┐        ┌─────┐        ┌─────┐
+  // │  8  ├─────→  │  9  ├─────→  │  10 ├─────→  │  11 │
+  // └──┬──┘        └──┬──┘        └──┬──┘        └──┬──┘
+  //    │              │              │              │
+  //    ↓              ↓              ↓              ↓
+  // ┌─────┐        ┌─────┐        ┌Goal=┐        ┌─────┐
+  // │  12 ├─────→  │  13 ├─────→  │  14 ├─────→  │  15 │
+  // └─────┘        └─────┘        └=====┘        └─────┘
+  struct Node {
+    double distanceToGoal = 0;
+    std::vector<std::shared_ptr<const Node>> neighbors{};
+    explicit Node(const double d) : distanceToGoal(d) {}
   };
-  const auto goal = [](const int node) { return node >= 5; };
-  EXPECT_EQ(HeuristicPlacer::aStarTreeSearch(0, neighbors, goal, 10), 6);
-  EXPECT_EQ(HeuristicPlacer::iterativeDivingSearch(0, neighbors, goal, 1, 0),
-            5);
-  EXPECT_EQ(HeuristicPlacer::iterativeDivingSearch(0, neighbors, goal, 2, 0),
-            6);
+  const std::vector nodes{
+      std::make_shared<Node>(std::hypot(2, 3)),
+      std::make_shared<Node>(std::hypot(1, 3)),
+      std::make_shared<Node>(std::hypot(0, 3)),
+      std::make_shared<Node>(std::hypot(1, 3)),
+      std::make_shared<Node>(std::hypot(2, 2)),
+      std::make_shared<Node>(std::hypot(1, 2)),
+      std::make_shared<Node>(std::hypot(0, 2)),
+      std::make_shared<Node>(std::hypot(1, 2)),
+      std::make_shared<Node>(std::hypot(2, 1)),
+      std::make_shared<Node>(std::hypot(1, 1)),
+      std::make_shared<Node>(std::hypot(0, 1)),
+      std::make_shared<Node>(std::hypot(1, 1)),
+      std::make_shared<Node>(std::hypot(2, 0)),
+      std::make_shared<Node>(std::hypot(1, 0)),
+      std::make_shared<Node>(std::hypot(0, 0)),
+      std::make_shared<Node>(std::hypot(1, 0)),
+  };
+  nodes[0]->neighbors = {nodes[1], nodes[4]};
+  nodes[1]->neighbors = {nodes[2], nodes[5]};
+  nodes[2]->neighbors = {nodes[3], nodes[6]};
+  nodes[3]->neighbors = {nodes[7]};
+  nodes[4]->neighbors = {nodes[5], nodes[8]};
+  nodes[5]->neighbors = {nodes[6], nodes[9]};
+  nodes[6]->neighbors = {nodes[7], nodes[10]};
+  nodes[7]->neighbors = {nodes[11]};
+  nodes[8]->neighbors = {nodes[9], nodes[12]};
+  nodes[9]->neighbors = {nodes[10], nodes[13]};
+  nodes[10]->neighbors = {nodes[11], nodes[14]};
+  nodes[11]->neighbors = {nodes[15]};
+  nodes[12]->neighbors = {nodes[13]};
+  nodes[13]->neighbors = {nodes[14]};
+  nodes[14]->neighbors = {nodes[15]};
+  const auto goal = HeuristicPlacer::aStarTreeSearch<Node>(
+      /* start: */
+      nodes[0],
+      /* getNeighbors: */
+      [](std::shared_ptr<const Node> node)
+          -> std::vector<std::shared_ptr<const Node>> {
+        return node->neighbors;
+      },
+      /* isGoal: */
+      [&nodes](const Node& node) -> bool { return &node == nodes[14].get(); },
+      /* getCost: */
+      [](const Node& /* unused */) -> double { return 1.0; },
+      /* getHeuristic: */
+      [](const Node& node) -> double { return node.distanceToGoal; },
+      1'000'000);
+  EXPECT_EQ(goal, nodes[14]);
 }
 } // namespace na::zoned

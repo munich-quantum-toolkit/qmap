@@ -87,24 +87,15 @@ TEST_F(IndependentSetRouterRouteTest, Cross) {
       architecture.entanglementZones.front()->front();
   const auto& entanglementRight =
       architecture.entanglementZones.front()->back();
-  const std::vector<Placement> placements{
-      {{storage, 19, 0}, {storage, 19, 1}},
-      {{entanglementRight, 0, 0}, {entanglementLeft, 0, 0}}};
-  EXPECT_THAT(router.route(placements),
-              ::testing::ElementsAre(::testing::UnorderedElementsAre(
-                  ::testing::UnorderedElementsAre(0U),
-                  ::testing::UnorderedElementsAre(1U))));
-
-  // Offsets can reverse the columns when both atoms stay on one row.
-  const IndependentSetRouter relaxed(architecture, {.preferSplit = 0.0});
-  EXPECT_THAT(relaxed.route(placements),
-              ::testing::ElementsAre(::testing::ElementsAre(
-                  ::testing::UnorderedElementsAre(0U, 1U))));
-  // A single row cannot split into two, even with offsets.
   EXPECT_THAT(
-      relaxed.route({placements.front(),
-                     {{entanglementRight, 0, 0}, {entanglementLeft, 1, 0}}}),
-      ::testing::ElementsAre(::testing::SizeIs(2)));
+      router.route(
+          std::vector<std::vector<
+              std::tuple<std::reference_wrapper<const SLM>, size_t, size_t>>>{
+              {{storage, 19, 0}, {storage, 19, 1}},
+              {{entanglementRight, 0, 0}, {entanglementLeft, 0, 0}}}),
+      ::testing::ElementsAre(::testing::UnorderedElementsAre(
+          ::testing::UnorderedElementsAre(0U),
+          ::testing::UnorderedElementsAre(1U))));
 }
 TEST_F(IndependentSetRouterRouteTest, Overtake) {
   // STORAGE     ...         │ ...
