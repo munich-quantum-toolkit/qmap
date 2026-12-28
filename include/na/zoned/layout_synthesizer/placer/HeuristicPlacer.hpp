@@ -25,7 +25,6 @@
 #include <memory>
 #include <optional>
 #include <queue>
-#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -53,14 +52,14 @@ class HeuristicPlacer : public PlacerBase {
   using Lines = std::vector<std::pair<size_t, size_t>>;
   struct CompatibilityGroup {
     std::array<Lines, 2> lines;
-    float maxDistance = 0;
-    /// Extend a compatible group, sharing the other groups with the parent.
-    [[nodiscard]] auto withMove(const DiscreteSite& from,
-                                const DiscreteSite& to, float distance) const
-        -> std::shared_ptr<const CompatibilityGroup>;
+    float travelTime = 0;
+    /// Deviation from uniform scaled motion on each axis.
+    std::array<float, 2> deviation{};
+    /// Insert both lines if the move preserves their order on both axes.
+    auto add(const DiscreteSite& from, const DiscreteSite& to, float distance,
+             const std::array<float, 2>& scaleFactors) -> bool;
   };
 
-  using Groups = std::vector<std::shared_ptr<const CompatibilityGroup>>;
   std::reference_wrapper<const Architecture> architecture_;
 
 public:
@@ -219,15 +218,18 @@ private:
     std::vector<Option> options;
   };
 
-  /// A partial assignment of atoms to storage sites or gates to pairs.
-  struct SearchNode {
-    std::shared_ptr<const SearchNode> parent;
-    size_t level = 0;
-    size_t optionIndex = 0;
+  /// Siblings share the placement up to their last choice.
+  struct PlacementState {
+    std::vector<size_t> choices;
     float lookaheadCost = 0.0F;
     /// One bit per candidate trap or pair. Index zero stays free for reuse.
     std::vector<bool> occupied;
-    Groups groups;
+    std::vector<CompatibilityGroup> groups;
+  };
+
+  struct Candidate {
+    std::shared_ptr<const PlacementState> parent;
+    size_t optionIndex = 0;
   };
 
 public:
@@ -504,41 +506,14 @@ private:
   template <class Job>
   [[nodiscard]] auto search(std::vector<Job>& jobs,
                             const std::array<float, 2>& scaleFactors) const
-      -> std::shared_ptr<const SearchNode>;
+      -> std::vector<size_t>;
 
-  /// Combine travel time and lookahead cost for the assigned jobs.
-  [[nodiscard]] static auto getCost(const SearchNode& node) -> float;
-
-  /**
-   * @brief Calculates the standard deviation of the differences value - key
-   * and sums them up over all horizontal and vertical groups.
-   * @details To compensate for different sizing of the source and target area,
-   * the keys are scaled by the respective scale factors. E.g., for the
-   * horizontal group, if the target area features a wider distances of the
-   * sites than the source area, then, a respective scale factor smaller than 1
-   * should be used. The goal is that if the standard deviation is 0, all atoms
-   * are moved without changing their relative distances.
-   * @param scaleFactors are the scale factors for the horizontal and vertical
-   * groups
-   * @param groups are the groups to be considered
-   * @return the sum of standard deviations
-   */
-  [[nodiscard]] static auto
-  sumStdDeviationForGroups(const std::array<float, 2>& scaleFactors,
-                           const Groups& groups) -> float;
-
-  /// Estimate the remaining travel time and lookahead cost.
+  /// Add one or two moves and return the indices of the affected groups.
   template <class Job>
-  [[nodiscard]] auto getHeuristic(const std::vector<Job>& jobs,
-                                  const std::array<float, 2>& scaleFactors,
-                                  const SearchNode& node) const -> float;
-
-  /// Extend the current assignment by one atom or gate.
-  template <class Job>
-  [[nodiscard]] static auto
-  getNeighbors(const std::vector<Job>& jobs,
-               const std::shared_ptr<const SearchNode>& node)
-      -> std::vector<std::shared_ptr<const SearchNode>>;
+  static auto addMoves(std::vector<CompatibilityGroup>& groups, const Job& job,
+                       const typename Job::Option& option,
+                       const std::array<float, 2>& scaleFactors)
+      -> std::array<size_t, 2>;
 };
 NLOHMANN_JSON_SERIALIZE_ENUM(HeuristicPlacer::Config::Method,
                              {
