@@ -105,15 +105,8 @@ public:
     return synthesizedQc;
   }
 
-  /**
-   * @brief Produce the OpenQASM representation of the synthesized circuit.
-   *
-   * Returns an OpenQASM string for the current synthesized circuit view,
-   * including any buffered operations not yet scheduled.
-   *
-   * @return std::string OpenQASM text describing the synthesized (and buffered)
-   * circuit.
-   */
+  /// Return the synthesized circuit as an OpenQASM 2 string.
+  /// The circuit uses logical qubits and includes buffered operations.
   [[nodiscard]] [[maybe_unused]] std::string getSynthesizedQcQASM() const {
     std::stringstream ss;
     serializeOpenQASM(synthesizedQc, ss);
@@ -121,11 +114,9 @@ public:
   }
 
   /**
-   * @brief Write the current synthesized circuit (including buffered
-   * operations) to a file in OpenQASM format.
-   *
-   * @param filename Path to the output file where the OpenQASM representation
-   * will be written.
+   * @brief Write the synthesized circuit to an OpenQASM 2 file.
+   * @details The circuit uses logical qubits and includes buffered operations.
+   * @param filename Output file path.
    */
   [[maybe_unused]] void saveSynthesizedQc(const std::string& filename) const {
     std::ofstream ofs(filename);

@@ -204,7 +204,7 @@ public:
   std::string name;
 
   /**
-   * @brief Load the architecture for the hybrid mapper.
+   * @brief Load the hybrid mapper's architecture from a JSON file.
    * @param filename Path to the hybrid mapper's architecture file.
    * @details Loads properties and parameters, then derives coordinates,
    * connectivity, and proximity tables.
@@ -213,7 +213,7 @@ public:
   explicit NeutralAtomArchitecture(const std::string& filename);
 
   /**
-   * @brief Load the properties and parameters for the hybrid mapper.
+   * @brief Load the hybrid mapper's architecture from a JSON file.
    * @param filename Path to the hybrid mapper's architecture file.
    * @throw std::runtime_error If the file cannot be opened or parsed.
    */

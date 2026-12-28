@@ -114,17 +114,17 @@ class RoutingAgnosticCompiler:
 
     @staticmethod
     def from_json_string(arch: ZonedNeutralAtomArchitecture, json: str) -> RoutingAgnosticCompiler:
-        """Create a compiler for the given architecture and configurations from a JSON string.
+        """Create a compiler for the given architecture using a JSON configuration string.
 
         Args:
-            arch: The zoned neutral atom architecture
-            json: The JSON string
+            arch: The zoned neutral atom architecture.
+            json: The compiler configuration as a JSON string.
 
         Returns:
-            The initialized compiler
+            The initialized compiler.
 
         Raises:
-            ValueError: If the string is not a valid JSON string
+            RuntimeError: If the JSON string cannot be parsed as a compiler configuration.
         """
 
     def compile(
@@ -203,17 +203,17 @@ class RoutingAwareCompiler:
 
     @staticmethod
     def from_json_string(arch: ZonedNeutralAtomArchitecture, json: str) -> RoutingAwareCompiler:
-        """Create a compiler for the given architecture and configurations from a JSON string.
+        """Create a compiler for the given architecture using a JSON configuration string.
 
         Args:
-            arch: The zoned neutral atom architecture
-            json: The JSON string
+            arch: The zoned neutral atom architecture.
+            json: The compiler configuration as a JSON string.
 
         Returns:
-            The initialized compiler
+            The initialized compiler.
 
         Raises:
-            ValueError: If the string is not a valid JSON string
+            RuntimeError: If the JSON string cannot be parsed as a compiler configuration.
         """
 
     def compile(

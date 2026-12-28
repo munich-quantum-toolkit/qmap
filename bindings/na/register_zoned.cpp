@@ -49,17 +49,17 @@ template <class Compiler> void bindCompiler(nb::class_<Compiler>& compiler) {
         return {arch, nlohmann::json::parse(json)};
       },
       nb::keep_alive<0, 1>(), "arch"_a, "json"_a,
-      R"pb(Create a compiler for the given architecture and configurations from a JSON string.
+      R"pb(Create a compiler for the given architecture using a JSON configuration string.
 
 Args:
-    arch: The zoned neutral atom architecture
-    json: The JSON string
+    arch: The zoned neutral atom architecture.
+    json: The compiler configuration as a JSON string.
 
 Returns:
-    The initialized compiler
+    The initialized compiler.
 
 Raises:
-    ValueError: If the string is not a valid JSON string)pb");
+    RuntimeError: If the JSON string cannot be parsed as a compiler configuration.)pb");
 
   using Address = std::tuple<size_t, size_t, size_t>;
   using Addresses = nb::typed<nb::sequence, Address>;

@@ -580,10 +580,7 @@ public:
     return mappedQc;
   }
 
-  /**
-   * @brief Serialize mapped circuit (abstract operations) to extended OpenQASM.
-   * @return OpenQASM string.
-   */
+  /// Return the mapped circuit as an extended OpenQASM 2 string.
   [[nodiscard]] [[maybe_unused]] std::string getMappedQcQasm() const {
     std::stringstream ss;
     serializeOpenQASM(mappedQc, ss);
@@ -591,7 +588,7 @@ public:
   }
 
   /**
-   * @brief Save mapped abstract circuit (SWAP/MOVE) to file in OpenQASM.
+   * @brief Write the mapped circuit to an extended OpenQASM 2 file.
    * @param filename Output file path.
    */
   [[maybe_unused]] void saveMappedQcQasm(const std::string& filename) const {
@@ -599,10 +596,8 @@ public:
     serializeOpenQASM(mappedQc, ofs);
   }
 
-  /**
-   * @brief Get mapped circuit serialized at native AOD (movement + CZ) level.
-   * @return OpenQASM string (AOD-native).
-   */
+  /// Return the mapped circuit with AOD operations as an extended OpenQASM 2
+  /// string.
   [[maybe_unused]] std::string getMappedQcAodQasm() {
     std::stringstream ss;
     serializeOpenQASM(nativeCircuit(), ss);
@@ -610,7 +605,8 @@ public:
   }
 
   /**
-   * @brief Save AOD-native mapped circuit to file.
+   * @brief Write the mapped circuit with AOD operations to an extended
+   * OpenQASM 2 file.
    * @param filename Output file path.
    */
   [[maybe_unused]] void saveMappedQcAodQasm(const std::string& filename) {
@@ -640,22 +636,26 @@ public:
                               generateNAVizOutput, shuttlingSpeedFactor);
   }
 
-  /// Return the scheduled program for MQT NAViz.
+  /// Return the scheduled program for MQT NAViz as a string.
+  /// @pre Call schedule() with `generateNAVizOutput` set to true.
   [[nodiscard]] std::string getNAVizProgramString() const {
     return scheduler.getNAVizProgramString();
   }
 
   /// Return the matching architecture for MQT NAViz as a JSON string.
+  /// @pre Call schedule() with `generateNAVizOutput` set to true.
   [[nodiscard]] std::string getNAVizArchitectureString() const {
     return scheduler.getNAVizArchitectureString();
   }
 
-  /// Write the scheduled program for MQT NAViz to the given path.
+  /// Write the scheduled program for MQT NAViz to a file.
+  /// @pre Call schedule() with `generateNAVizOutput` set to true.
   void saveNAVizProgram(const std::filesystem::path& path) const {
     scheduler.saveNAVizProgram(path);
   }
 
-  /// Write the matching architecture file for MQT NAViz to the given path.
+  /// Write the matching architecture for MQT NAViz to a JSON file.
+  /// @pre Call schedule() with `generateNAVizOutput` set to true.
   void saveNAVizArchitectureJSON(const std::filesystem::path& path) const {
     scheduler.saveNAVizArchitectureJSON(path);
   }

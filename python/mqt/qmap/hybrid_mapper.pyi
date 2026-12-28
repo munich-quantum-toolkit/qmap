@@ -162,10 +162,10 @@ class MapperStats:
 
 class NeutralAtomHybridArchitecture:
     def __init__(self, filename: str) -> None:
-        """Load the hybrid mapper's architecture file."""
+        """Load the hybrid mapper's architecture from a JSON file."""
 
     def load_json(self, filename: str) -> None:
-        """Load the hybrid mapper's architecture file."""
+        """Load the hybrid mapper's architecture from a JSON file."""
 
     @property
     def name(self) -> str:
@@ -241,19 +241,19 @@ class HybridNAMapper:
         """Map a quantum circuit object to the neutral atom quantum computer."""
 
     def map_qasm_file(self, filename: str, initial_mapping: InitialCircuitMapping = ...) -> None:
-        """Map a quantum circuit to the neutral atom quantum computer."""
+        """Load a circuit from an OpenQASM file and map it to the architecture."""
 
     def get_stats(self) -> dict[str, float]:
         """Returns the statistics of the mapping."""
 
     def get_mapped_qc_qasm(self) -> str:
-        """Returns the mapped circuit as an extended qasm2 string."""
+        """Return the mapped circuit as an extended OpenQASM 2 string."""
 
     def get_mapped_qc_aod_qasm(self) -> str:
-        """Returns the mapped circuit with AOD operations as an extended qasm2 string."""
+        """Return the mapped circuit with AOD operations as an extended OpenQASM 2 string."""
 
     def save_mapped_qc_aod_qasm(self, filename: str) -> None:
-        """Saves the mapped circuit with AOD operations as an extended qasm2 string."""
+        """Write the mapped circuit with AOD operations to an extended OpenQASM 2 file."""
 
     def schedule(
         self, verbose: bool = False, generate_naviz_output: bool = False, shuttling_speed_factor: float = 1.0
@@ -270,13 +270,19 @@ class HybridNAMapper:
         """
 
     def get_naviz_program_string(self) -> str:
-        """Return the scheduled program for MQT NAViz."""
+        """Return the scheduled program for MQT NAViz as a string.
+
+        Call ``schedule`` with ``generate_naviz_output=True`` first.
+        """
 
     def get_naviz_architecture_string(self) -> str:
-        """Return the matching architecture for MQT NAViz as a JSON string."""
+        """Return the matching architecture for MQT NAViz as a JSON string.
+
+        Call ``schedule`` with ``generate_naviz_output=True`` first.
+        """
 
     def save_naviz_program(self, path: str | os.PathLike) -> None:
-        """Save the scheduled program for MQT NAViz.
+        """Write the scheduled program for MQT NAViz to a file.
 
         Call ``schedule`` with ``generate_naviz_output=True`` first.
 
@@ -285,7 +291,7 @@ class HybridNAMapper:
         """
 
     def save_naviz_architecture_json(self, path: str | os.PathLike) -> None:
-        """Save the matching architecture file for MQT NAViz.
+        """Write the matching architecture for MQT NAViz to a JSON file.
 
         Call ``schedule`` with ``generate_naviz_output=True`` first.
 
@@ -308,25 +314,31 @@ class HybridSynthesisMapper:
         """Initializes the synthesized and mapped circuits and mapping structures for the given number of qubits."""
 
     def get_mapped_qc_qasm(self) -> str:
-        """Returns the mapped circuit as an extended qasm2 string."""
+        """Return the mapped circuit as an extended OpenQASM 2 string."""
 
     def save_mapped_qc_qasm(self, filename: str) -> None:
-        """Saves the mapped circuit as an extended qasm2 to a file."""
+        """Write the mapped circuit to an extended OpenQASM 2 file."""
 
     def convert_to_aod(self) -> mqt.core.ir.QuantumComputation:
         """Converts the mapped circuit to native AOD movements."""
 
     def get_mapped_qc_aod_qasm(self) -> str:
-        """Returns the mapped circuit with native AOD movements as an extended qasm2 string."""
+        """Return the mapped circuit with AOD operations as an extended OpenQASM 2 string."""
 
     def save_mapped_qc_aod_qasm(self, filename: str) -> None:
-        """Saves the mapped circuit with native AOD movements as an extended qasm2 to a file."""
+        """Write the mapped circuit with AOD operations to an extended OpenQASM 2 file."""
 
     def get_synthesized_qc_qasm(self) -> str:
-        """Returns the synthesized circuit with all gates but not mapped to the hardware as a qasm2 string."""
+        """Return the synthesized circuit as an OpenQASM 2 string.
+
+        The circuit uses logical qubits and includes buffered operations.
+        """
 
     def save_synthesized_qc_qasm(self, filename: str) -> None:
-        """Saves the synthesized circuit with all gates but not mapped to the hardware as qasm2 to a file."""
+        """Write the synthesized circuit to an OpenQASM 2 file.
+
+        The circuit uses logical qubits and includes buffered operations.
+        """
 
     def append_with_mapping(self, qc: mqt.core.ir.QuantumComputation, complete_remap: bool = False) -> None:
         """Appends the given QuantumComputation to the synthesized QuantumComputation and maps the gates to the hardware."""
@@ -360,13 +372,19 @@ class HybridSynthesisMapper:
         """
 
     def get_naviz_program_string(self) -> str:
-        """Return the scheduled program for MQT NAViz."""
+        """Return the scheduled program for MQT NAViz as a string.
+
+        Call ``schedule`` with ``generate_naviz_output=True`` first.
+        """
 
     def get_naviz_architecture_string(self) -> str:
-        """Return the matching architecture for MQT NAViz as a JSON string."""
+        """Return the matching architecture for MQT NAViz as a JSON string.
+
+        Call ``schedule`` with ``generate_naviz_output=True`` first.
+        """
 
     def save_naviz_program(self, path: str | os.PathLike) -> None:
-        """Save the scheduled program for MQT NAViz.
+        """Write the scheduled program for MQT NAViz to a file.
 
         Call ``schedule`` with ``generate_naviz_output=True`` first.
 
@@ -375,7 +393,7 @@ class HybridSynthesisMapper:
         """
 
     def save_naviz_architecture_json(self, path: str | os.PathLike) -> None:
-        """Save the matching architecture file for MQT NAViz.
+        """Write the matching architecture for MQT NAViz to a JSON file.
 
         Call ``schedule`` with ``generate_naviz_output=True`` first.
 

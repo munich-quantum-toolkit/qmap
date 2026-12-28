@@ -74,7 +74,7 @@ public:
   std::string opToNAViz(const std::unique_ptr<qc::Operation>& op,
                         qc::fp startTime);
 
-  /// Return the architecture for the generated MQT NAViz program as JSON.
+  /// Return the matching architecture for MQT NAViz as a JSON string.
   [[nodiscard]] std::string getNAVizArchitectureString() const;
 };
 

@@ -51,11 +51,15 @@ Returns:
          "verbose"_a = false, "generate_naviz_output"_a = false,
          "shuttling_speed_factor"_a = 1.0)
       .def("get_naviz_program_string", &Mapper::getNAVizProgramString,
-           "Return the scheduled program for MQT NAViz.")
+           R"pb(Return the scheduled program for MQT NAViz as a string.
+
+Call ``schedule`` with ``generate_naviz_output=True`` first.)pb")
       .def("get_naviz_architecture_string", &Mapper::getNAVizArchitectureString,
-           "Return the matching architecture for MQT NAViz as a JSON string.")
+           R"pb(Return the matching architecture for MQT NAViz as a JSON string.
+
+Call ``schedule`` with ``generate_naviz_output=True`` first.)pb")
       .def("save_naviz_program", &Mapper::saveNAVizProgram,
-           R"pb(Save the scheduled program for MQT NAViz.
+           R"pb(Write the scheduled program for MQT NAViz to a file.
 
 Call ``schedule`` with ``generate_naviz_output=True`` first.
 
@@ -63,7 +67,7 @@ Args:
     path: Path to the program file.)pb",
            "path"_a)
       .def("save_naviz_architecture_json", &Mapper::saveNAVizArchitectureJSON,
-           R"pb(Save the matching architecture file for MQT NAViz.
+           R"pb(Write the matching architecture for MQT NAViz to a JSON file.
 
 Call ``schedule`` with ``generate_naviz_output=True`` first.
 
@@ -147,9 +151,11 @@ NB_MODULE(MQT_QMAP_MODULE_NAME, m) {
 
   nb::class_<na::NeutralAtomArchitecture>(m, "NeutralAtomHybridArchitecture")
       .def(nb::init<const std::string&>(),
-           "Load the hybrid mapper's architecture file.", "filename"_a)
+           "Load the hybrid mapper's architecture from a JSON file.",
+           "filename"_a)
       .def("load_json", &na::NeutralAtomArchitecture::loadJSON,
-           "Load the hybrid mapper's architecture file.", "filename"_a)
+           "Load the hybrid mapper's architecture from a JSON file.",
+           "filename"_a)
       .def_rw("name", &na::NeutralAtomArchitecture::name,
               "Name of the architecture.")
       .def_prop_ro("num_rows", &na::NeutralAtomArchitecture::getNrows,
@@ -226,19 +232,20 @@ NB_MODULE(MQT_QMAP_MODULE_NAME, m) {
             auto circ = qasm3::Importer::importf(filename);
             mapper.map(circ, initialMapping);
           },
-          "Map a quantum circuit to the neutral atom quantum computer.",
+          "Load a circuit from an OpenQASM file and map it to the "
+          "architecture.",
           "filename"_a, "initial_mapping"_a = na::InitialMapping::Identity)
       .def("get_stats", &na::NeutralAtomMapper::getStatsMap,
            "Returns the statistics of the mapping.")
       .def("get_mapped_qc_qasm", &na::NeutralAtomMapper::getMappedQcQasm,
-           "Returns the mapped circuit as an extended qasm2 string.")
+           "Return the mapped circuit as an extended OpenQASM 2 string.")
       .def("get_mapped_qc_aod_qasm", &na::NeutralAtomMapper::getMappedQcAodQasm,
-           "Returns the mapped circuit with AOD operations as an extended "
-           "qasm2 string.")
+           "Return the mapped circuit with AOD operations as an extended "
+           "OpenQASM 2 string.")
       .def("save_mapped_qc_aod_qasm",
            &na::NeutralAtomMapper::saveMappedQcAodQasm,
-           "Saves the mapped circuit with AOD operations as an extended qasm2 "
-           "string.",
+           "Write the mapped circuit with AOD operations to an extended "
+           "OpenQASM 2 file.",
            "filename"_a);
   bindScheduling(hybridMapper);
 
@@ -260,32 +267,32 @@ NB_MODULE(MQT_QMAP_MODULE_NAME, m) {
            "structures for the given number of qubits.",
            "n_qubits"_a)
       .def("get_mapped_qc_qasm", &na::HybridSynthesisMapper::getMappedQcQasm,
-           "Returns the mapped circuit as an extended qasm2 string.")
+           "Return the mapped circuit as an extended OpenQASM 2 string.")
       .def("save_mapped_qc_qasm", &na::HybridSynthesisMapper::saveMappedQcQasm,
-           "Saves the mapped circuit as an extended qasm2 to a file.",
+           "Write the mapped circuit to an extended OpenQASM 2 file.",
            "filename"_a)
       .def("convert_to_aod", &na::HybridSynthesisMapper::convertToAod,
            "Converts the mapped circuit to "
            "native AOD movements.")
-      .def(
-          "get_mapped_qc_aod_qasm",
-          &na::HybridSynthesisMapper::getMappedQcAodQasm,
-          "Returns the mapped circuit with native AOD movements as an extended "
-          "qasm2 string.")
+      .def("get_mapped_qc_aod_qasm",
+           &na::HybridSynthesisMapper::getMappedQcAodQasm,
+           "Return the mapped circuit with AOD operations as an extended "
+           "OpenQASM 2 string.")
       .def("save_mapped_qc_aod_qasm",
            &na::HybridSynthesisMapper::saveMappedQcAodQasm,
-           "Saves the mapped circuit with native AOD movements as an extended "
-           "qasm2 to a "
-           "file.",
+           "Write the mapped circuit with AOD operations to an extended "
+           "OpenQASM 2 file.",
            "filename"_a)
       .def("get_synthesized_qc_qasm",
            &na::HybridSynthesisMapper::getSynthesizedQcQASM,
-           "Returns the synthesized circuit with all gates but not "
-           "mapped to the hardware as a qasm2 string.")
+           R"pb(Return the synthesized circuit as an OpenQASM 2 string.
+
+The circuit uses logical qubits and includes buffered operations.)pb")
       .def("save_synthesized_qc_qasm",
            &na::HybridSynthesisMapper::saveSynthesizedQc,
-           "Saves the synthesized circuit with all gates but not "
-           "mapped to the hardware as qasm2 to a file.",
+           R"pb(Write the synthesized circuit to an OpenQASM 2 file.
+
+The circuit uses logical qubits and includes buffered operations.)pb",
            "filename"_a)
       .def(
           "append_with_mapping",
