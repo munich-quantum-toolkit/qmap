@@ -1,0 +1,294 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Neutral-atom architecture",
+  "description": "MQT QMAP and MQT NAViz share this architecture file. Zoned compilation requires storage arrays, paired arrays, named CZ zones, coordinates in whole micrometers, and time in microseconds. The readers check geometry and IDs.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "name", "movement", "time", "distance"],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "name": {
+      "type": "string"
+    },
+    "storage": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/array"
+      },
+      "minItems": 1
+    },
+    "array_pairs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/pair"
+      },
+      "minItems": 1
+    },
+    "zones": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/zone"
+      },
+      "minItems": 1
+    },
+    "traps": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/trap"
+      },
+      "minItems": 1
+    },
+    "movement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_speed"],
+      "properties": {
+        "max_speed": {
+          "$ref": "#/$defs/playbackValue"
+        }
+      }
+    },
+    "time": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["load", "store", "ry", "rz", "cz", "unit"],
+      "properties": {
+        "load": {
+          "$ref": "#/$defs/playbackValue"
+        },
+        "store": {
+          "$ref": "#/$defs/playbackValue"
+        },
+        "ry": {
+          "$ref": "#/$defs/playbackValue"
+        },
+        "rz": {
+          "$ref": "#/$defs/playbackValue"
+        },
+        "cz": {
+          "$ref": "#/$defs/playbackValue"
+        },
+        "unit": {
+          "type": "string"
+        }
+      }
+    },
+    "distance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["interaction", "unit"],
+      "properties": {
+        "interaction": {
+          "$ref": "#/$defs/playbackValue"
+        },
+        "unit": {
+          "type": "string"
+        }
+      }
+    },
+    "native_gates": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "global": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "local": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cz": {
+          "type": "boolean"
+        }
+      }
+    },
+    "aods": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/aod"
+      }
+    },
+    "operation_duration": {
+      "$ref": "#/$defs/calibration"
+    },
+    "operation_fidelity": {
+      "$ref": "#/$defs/calibration"
+    },
+    "qubit_spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["T"],
+      "properties": {
+        "T": {
+          "type": "number"
+        }
+      }
+    }
+  },
+  "anyOf": [
+    {
+      "required": ["storage"]
+    },
+    {
+      "required": ["array_pairs"]
+    },
+    {
+      "required": ["traps", "zones"]
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 18446744073709551615
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 18446744073709551615
+    },
+    "playbackValue": {
+      "type": "number",
+      "minimum": 1e-19,
+      "exclusiveMaximum": 18446744073709551616
+    },
+    "positive": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+    },
+    "position": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "array": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "origin", "rows", "columns", "spacing"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "origin": {
+          "$ref": "#/$defs/position"
+        },
+        "rows": {
+          "$ref": "#/$defs/count"
+        },
+        "columns": {
+          "$ref": "#/$defs/count"
+        },
+        "spacing": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/positive"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      }
+    },
+    "pair": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["arrays"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "arrays": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/array"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      }
+    },
+    "zone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "from", "to"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier",
+          "not": {
+            "pattern": "^(true|false)"
+          }
+        },
+        "role": {
+          "const": "cz"
+        },
+        "from": {
+          "$ref": "#/$defs/position"
+        },
+        "to": {
+          "$ref": "#/$defs/position"
+        }
+      }
+    },
+    "trap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "position"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "position": {
+          "$ref": "#/$defs/position"
+        }
+      }
+    },
+    "aod": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "rows", "columns", "spacing"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "rows": {
+          "$ref": "#/$defs/count"
+        },
+        "columns": {
+          "$ref": "#/$defs/count"
+        },
+        "spacing": {
+          "$ref": "#/$defs/count"
+        }
+      }
+    },
+    "calibration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rydberg_gate", "single_qubit_gate", "atom_transfer"],
+      "properties": {
+        "rydberg_gate": {
+          "type": "number"
+        },
+        "single_qubit_gate": {
+          "type": "number"
+        },
+        "atom_transfer": {
+          "type": "number"
+        }
+      }
+    }
+  }
+}

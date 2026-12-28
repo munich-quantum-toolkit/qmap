@@ -20,33 +20,13 @@
 #include <vector>
 
 namespace na::zoned {
-constexpr std::string_view architectureJson = R"({
-  "name": "asap_scheduler_architecture",
-  "storage_zones": [{
-    "zone_id": 0,
-    "slms": [{"id": 0, "site_separation": [3, 3], "r": 20, "c": 20, "location": [0, 0]}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "entanglement_zones": [{
-    "zone_id": 0,
-    "slms": [
-      {"id": 1, "site_separation": [12, 10], "r": 4, "c": 4, "location": [5, 70]},
-      {"id": 2, "site_separation": [12, 10], "r": 4, "c": 4, "location": [7, 70]}
-    ],
-    "offset": [5, 70],
-    "dimension": [50, 40]
-  }],
-  "aods":[{"id": 0, "site_separation": 2, "r": 20, "c": 20}],
-  "rydberg_range": [[[5, 70], [55, 110]]]
-})";
 class VertexMatchingReuseAnalyzerAnalyzeTest : public ::testing::Test {
 protected:
   Architecture architecture;
   nlohmann::json config;
   VertexMatchingReuseAnalyzer analyzer;
   VertexMatchingReuseAnalyzerAnalyzeTest()
-      : architecture(Architecture::fromJSONString(architectureJson)),
+      : architecture(Architecture::fromFile(TEST_GRID_ARCHITECTURE)),
         analyzer{architecture, config} {}
 };
 TEST_F(VertexMatchingReuseAnalyzerAnalyzeTest, NoGates) {

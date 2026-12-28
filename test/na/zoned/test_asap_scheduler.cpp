@@ -16,6 +16,8 @@
 #include <gmock/gmock-matchers.h>
 #include <gmock/gmock-more-matchers.h>
 #include <gtest/gtest.h>
+#include <limits>
+#include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -25,33 +27,13 @@ namespace testing {
 MATCHER_P(RefEq, value, "") { return arg.get() == value; }
 } // namespace testing
 namespace na::zoned {
-constexpr std::string_view architectureJson = R"({
-  "name": "asap_scheduler_architecture",
-  "storage_zones": [{
-    "zone_id": 0,
-    "slms": [{"id": 0, "site_separation": [3, 3], "r": 20, "c": 20, "location": [0, 0]}],
-    "offset": [0, 0],
-    "dimension": [60, 60]
-  }],
-  "entanglement_zones": [{
-    "zone_id": 0,
-    "slms": [
-      {"id": 1, "site_separation": [12, 10], "r": 4, "c": 4, "location": [5, 70]},
-      {"id": 2, "site_separation": [12, 10], "r": 4, "c": 4, "location": [7, 70]}
-    ],
-    "offset": [5, 70],
-    "dimension": [50, 40]
-  }],
-  "aods":[{"id": 0, "site_separation": 2, "r": 20, "c": 20}],
-  "rydberg_range": [[[5, 70], [55, 110]]]
-})";
 class ASAPSchedulerScheduleTest : public ::testing::Test {
 protected:
   Architecture architecture;
   ASAPScheduler::Config config{.maxFillingFactor = .8};
   ASAPScheduler scheduler;
   ASAPSchedulerScheduleTest()
-      : architecture(Architecture::fromJSONString(architectureJson)),
+      : architecture(Architecture::fromFile(TEST_GRID_ARCHITECTURE)),
         scheduler(architecture, config) {}
 };
 TEST_F(ASAPSchedulerScheduleTest, NoGate) {
@@ -236,14 +218,33 @@ TEST_F(ASAPSchedulerScheduleTest, FullEntanglementZone) {
       scheduler.schedule(qc);
   EXPECT_THAT(singleQubitGateLayers, ::testing::SizeIs(3));
   EXPECT_THAT(twoQubitGateLayers, ::testing::SizeIs(2));
+  // The four zones together have 2^64 pairs. Any circuit fits in one
+  // layer if its gates act on disjoint qubits.
+  constexpr auto side = size_t{1} << 31;
+  auto spec = architecture.toJSON();
+  spec["zones"][0]["to"] = {8 * side + 5, 2 * side};
+  spec["array_pairs"].clear();
+  for (size_t i = 0; i < 4; ++i) {
+    auto& arrays = spec["array_pairs"][i]["arrays"];
+    for (const auto offset : {0U, 1U}) {
+      arrays.push_back({{"id", 2 * i + offset + 1},
+                        {"origin", {2 * side * i + offset + 5, 70}},
+                        {"rows", side},
+                        {"columns", side},
+                        {"spacing", {2, 1}}});
+    }
+  }
+  const auto large = Architecture::fromJSON(spec);
+  const ASAPScheduler full(large, {.maxFillingFactor = 1.0});
+  EXPECT_THAT(full.schedule(qc).twoQubitLayers, ::testing::SizeIs(1));
 }
 TEST(ASAPSchedulerConfigTest, InvalidMaxFillingFactor) {
-  const auto architecture = Architecture::fromJSONString(architectureJson);
-  constexpr ASAPScheduler::Config config1{.maxFillingFactor = -0.1};
-  EXPECT_THROW(ASAPScheduler scheduler(architecture, config1),
-               std::invalid_argument);
-  constexpr ASAPScheduler::Config config2{.maxFillingFactor = 1.1};
-  EXPECT_THROW(ASAPScheduler scheduler(architecture, config2),
-               std::invalid_argument);
+  const auto architecture = Architecture::fromFile(TEST_GRID_ARCHITECTURE);
+  for (const auto factor :
+       {-0.1, 1.1, std::numeric_limits<double>::quiet_NaN()}) {
+    EXPECT_THROW(
+        ASAPScheduler scheduler(architecture, {.maxFillingFactor = factor}),
+        std::invalid_argument);
+  }
 }
 } // namespace na::zoned

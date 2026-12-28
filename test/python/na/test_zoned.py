@@ -27,35 +27,37 @@ architectures = Path(__file__).resolve().parents[2] / "na" / "zoned" / "architec
 @pytest.fixture
 def compiler() -> RoutingAwareCompiler:
     """Create a compiler without a native gate declaration."""
-    architecture = ZonedNeutralAtomArchitecture.from_json_string(
+    architecture = ZonedNeutralAtomArchitecture.from_string(
         (architectures / "two_storage_arrays.json").read_text(encoding="utf-8")
     )
     return RoutingAwareCompiler(architecture, window_min_width=4, window_ratio=1.5, deepening_factor=0.6)
 
 
-def test_namachine_bindings(tmp_path: Path) -> None:
+def test_architecture_bindings(tmp_path: Path) -> None:
     """Pass both factory results to the compiler and read its Python return values."""
-    source = ZonedNeutralAtomArchitecture.from_json_file(str(architectures / "native_gates.json"))
-    path = tmp_path / "machine.namachine"
-    source.to_namachine_file(str(path))
+    source = ZonedNeutralAtomArchitecture.from_file(str(architectures / "native_gates.json"))
+    path = tmp_path / "example.json"
+    source.to_file(str(path))
     circuit = load(QuantumCircuit(1))
     for arch in (
-        ZonedNeutralAtomArchitecture.from_namachine_file(filename=str(path)),
-        ZonedNeutralAtomArchitecture.from_namachine_string(machine=source.to_namachine_string()),
+        ZonedNeutralAtomArchitecture.from_file(filename=str(path)),
+        ZonedNeutralAtomArchitecture.from_string(json=source.to_string()),
     ):
         compiler = RoutingAgnosticCompiler(arch)
         assert isinstance(compiler.compile(circuit), str)
         assert "totalTime" in compiler.stats()
 
-    with pytest.raises(ValueError, match="Cannot open machine file"):
-        ZonedNeutralAtomArchitecture.from_namachine_file(str(tmp_path / "missing.namachine"))
+    with pytest.raises(ValueError, match="Cannot open architecture file"):
+        ZonedNeutralAtomArchitecture.from_file(str(tmp_path / "missing.json"))
+    with pytest.raises(RuntimeError, match="Cannot write architecture file"):
+        source.to_file(str(tmp_path))
 
 
 @pytest.fixture
 def native_compiler() -> RoutingAwareCompiler:
     """Create a compiler with a native gate declaration."""
     architecture_path = architectures / "native_gates.json"
-    architecture = ZonedNeutralAtomArchitecture.from_json_file(str(architecture_path))
+    architecture = ZonedNeutralAtomArchitecture.from_file(str(architecture_path))
     return RoutingAwareCompiler(architecture)
 
 
@@ -109,16 +111,12 @@ def test_wrapped_global_ry(compiler: RoutingAwareCompiler) -> None:
 def test_supplied_initial_placement(compiler_type: type[RoutingAgnosticCompiler | RoutingAwareCompiler]) -> None:
     """The binding keeps the architecture alive and forwards site triples in qubit order."""
     path = architectures / "two_storage_arrays.json"
-    compiler = compiler_type.from_json_string(ZonedNeutralAtomArchitecture.from_json_file(str(path)), "{}")
+    compiler = compiler_type.from_json_string(ZonedNeutralAtomArchitecture.from_file(str(path)), "{}")
     qc = load(QuantumCircuit(2))
     automatic = compiler.compile(qc, initial_placement=None)
     program = compiler.compile(qc, initial_placement=[(1, 1, 0), (3, 0, 1)])
     assert {"atom (18.000, 6.000) atom0", "atom (17.000, 26.000) atom1"} <= set(program.splitlines())
     assert compiler.compile(qc) == automatic
-
-    machine = ZonedNeutralAtomArchitecture.from_json_file(str(path)).to_namachine_string()
-    imported = compiler_type(ZonedNeutralAtomArchitecture.from_namachine_string(machine))
-    assert imported.compile(qc, initial_placement=[(1, 1, 0), (3, 0, 1)]) == program
 
 
 @pytest.mark.parametrize(

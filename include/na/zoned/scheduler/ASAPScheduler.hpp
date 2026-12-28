@@ -15,8 +15,7 @@
 #include "na/zoned/Types.hpp"
 #include "na/zoned/scheduler/SchedulerBase.hpp"
 
-#include <functional>
-#include <vector>
+#include <cstddef>
 
 namespace na::zoned {
 /**
@@ -24,13 +23,8 @@ namespace na::zoned {
  * strategy for the zoned neutral atom compiler.
  */
 class ASAPScheduler : public SchedulerBase {
-  /// A reference to the zoned neutral atom architecture
-  std::reference_wrapper<const Architecture> architecture_;
-  /**
-   * This value is calculated based on the architecture and indicates the
-   * the entanglement zone.
-   */
-  size_t maxTwoQubitGateNumPerLayer_ = 0;
+  /// Number of CZ gates that fit in a layer.
+  std::size_t maxTwoQubitGateNumPerLayer_ = 0;
 
 public:
   /// The configuration of the ASAPScheduler
@@ -40,11 +34,6 @@ public:
     NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(Config, maxFillingFactor);
   };
 
-private:
-  /// The configuration of the ASAPScheduler
-  Config config_;
-
-public:
   /**
    * Create a new ASAPScheduler.
    * @param architecture is the architecture of the neutral atom system

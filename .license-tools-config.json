@@ -16,7 +16,6 @@
     ".yaml": "POUND_STYLE",
     ".toml": "POUND_STYLE",
     ".yml": "POUND_STYLE",
-    ".namachine": "SLASH_STYLE",
     ".nastyle": "SLASH_STYLE"
   },
   "exclude": [
