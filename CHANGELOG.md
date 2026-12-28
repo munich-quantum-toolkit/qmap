@@ -55,6 +55,8 @@ releases may include breaking changes.
 
 ### Fixed
 
+- 🐛 Prevent global CZ pulses from coupling unintended pairs in both zoned
+  compilers ([#1305]) ([**@denialhaag**])
 - 🐛 Fill storage arrays in order during automatic placement in both zoned
   compilers ([#1269], [#1283]) ([**@denialhaag**], [**@burgholzer**])
 - 🐛 Correct the direction of $V$ and $V^\dagger$ rotations in both zoned
@@ -435,6 +437,7 @@ _📚 Refer to the [GitHub Release Notes] for previous changelogs._
 
 <!-- PR links (sorted by PR number in descending order) -->
 
+[#1305]: https://github.com/munich-quantum-toolkit/qmap/pull/1305
 [#1304]: https://github.com/munich-quantum-toolkit/qmap/pull/1304
 [#1303]: https://github.com/munich-quantum-toolkit/qmap/pull/1303
 [#1302]: https://github.com/munich-quantum-toolkit/qmap/pull/1302
