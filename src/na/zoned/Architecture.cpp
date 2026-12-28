@@ -653,6 +653,10 @@ void Architecture::validateGeometry() const {
     const Axis x{slm.location.first, end.first, slm.siteSeparation.first};
     const Axis y{slm.location.second, end.second, slm.siteSeparation.second};
     for (const auto& other : grids) {
+      // Rule out disjoint rows before searching for a common column.
+      if (y.last < other.y.first || other.y.last < y.first) {
+        continue;
+      }
       if (const auto col = common(x, other.x)) {
         if (const auto row = common(y, other.y)) {
           throw std::invalid_argument("SLM arrays share site (" +
