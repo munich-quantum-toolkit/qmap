@@ -25,6 +25,7 @@
 #include <memory>
 #include <optional>
 #include <queue>
+#include <span>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -507,6 +508,12 @@ private:
   [[nodiscard]] auto search(std::vector<Job>& jobs,
                             const std::array<float, 2>& scaleFactors) const
       -> std::vector<size_t>;
+
+  /// Estimate the remaining lookahead and travel distance for each choice.
+  template <class Job>
+  [[nodiscard]] static auto remainingCosts(std::span<const Job> jobs,
+                                           const std::vector<bool>& occupied)
+      -> std::pair<float, std::vector<float>>;
 
   /// Add one or two moves and return the indices of the affected groups.
   template <class Job>

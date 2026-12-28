@@ -527,6 +527,8 @@ auto HeuristicPlacer::search(std::vector<Job>& jobs,
     }
     const auto level = parent->choices.size();
     const auto later = std::span{jobs}.subspan(level + 1);
+    const auto [lookahead, distances] =
+        remainingCosts<Job>(later, parent->occupied);
     const auto& job = jobs[level];
     auto groups = parent->groups;
     for (size_t i = 0; i < job.options.size(); ++i) {
@@ -544,26 +546,8 @@ auto HeuristicPlacer::search(std::vector<Job>& jobs,
         deviation += group.deviation[0];
         deviation += group.deviation[1];
       }
-      float lookahead = 0.F;
-      float remaining = 0.F;
-      for (const auto& next : later) {
-        lookahead += next.meanLookaheadCost;
-        for (const auto& candidate : next.options) {
-          const auto target = candidate.targetIndex;
-          if (parent->occupied[target] ||
-              (target != 0 && target == option.targetIndex)) {
-            continue;
-          }
-          if constexpr (std::is_same_v<Job, AtomJob>) {
-            remaining = std::max(remaining, candidate.distance);
-          } else {
-            remaining =
-                std::max(remaining, std::ranges::max(candidate.distance));
-          }
-          break;
-        }
-      }
-      const auto travel = std::max(0.F, std::sqrt(remaining) - placed);
+      const auto travel =
+          std::max(0.F, std::sqrt(distances[option.targetIndex]) - placed);
       const auto heuristic = travel + lookahead +
                              config_.deepeningFactor *
                                  (deviation + config_.deepeningValue) *
@@ -590,6 +574,59 @@ auto HeuristicPlacer::search(std::vector<Job>& jobs,
   auto choices = best.parent->choices;
   choices.push_back(best.optionIndex);
   return choices;
+}
+
+template <class Job>
+auto HeuristicPlacer::remainingCosts(std::span<const Job> jobs,
+                                     const std::vector<bool>& occupied)
+    -> std::pair<float, std::vector<float>> {
+  const auto available = [&](const auto& option) {
+    return !occupied[option.targetIndex];
+  };
+  const auto distance = [](const auto& option) {
+    if constexpr (std::is_same_v<Job, AtomJob>) {
+      return option.distance;
+    } else {
+      return std::ranges::max(option.distance);
+    }
+  };
+  // Each child takes at most one target. Only jobs that prefer that
+  // target need their second choice. A job with no choice contributes zero.
+  float lookahead = 0.F;
+  float farthest = 0.F;
+  float farthestOther = 0.F;
+  size_t farthestTarget = 0;
+  std::vector<float> remaining(occupied.size());
+  for (const auto& job : jobs) {
+    lookahead += job.meanLookaheadCost;
+    auto it = std::ranges::find_if(job.options, available);
+    if (it == job.options.end() || it->targetIndex == 0) {
+      continue;
+    }
+    const auto target = it->targetIndex;
+    const auto d = distance(*it);
+    if (d > farthest) {
+      if (target != farthestTarget) {
+        farthestOther = farthest;
+      }
+      farthest = d;
+      farthestTarget = target;
+    } else if (target != farthestTarget) {
+      farthestOther = std::max(farthestOther, d);
+    }
+    it = std::find_if(std::next(it), job.options.end(), available);
+    if (it != job.options.end()) {
+      remaining[target] = std::max(remaining[target], distance(*it));
+    }
+  }
+  // All other jobs keep their first choice. Only taking the farthest
+  // target can reduce the maximum of those distances.
+  const auto fallback = std::max(farthestOther, remaining[farthestTarget]);
+  for (auto& value : remaining) {
+    value = std::max(value, farthest);
+  }
+  remaining[farthestTarget] = fallback;
+  return {lookahead, std::move(remaining)};
 }
 
 template <class Job>
