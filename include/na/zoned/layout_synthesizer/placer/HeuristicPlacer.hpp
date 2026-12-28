@@ -242,252 +242,86 @@ public:
       -> std::vector<Placement> override;
 
 private:
-  /**
-   * @brief This class implements a bounded priority queue.
-   * @details It uses two heaps to allow for efficient retrieval and removal of
-   * both the minimum and maximum elements. If the maximum capacity is reached,
-   * either the new element or the maximum element is discarded on insertion
-   * depending on which has a higher priority.
-   * @tparam T is the type of elements stored in the queue.
-   * @tparam Compare is the comparison functor to determine the priority of the
-   * elements.
-   */
-  template <class T, class Compare = std::less<T>> class BoundedPriorityQueue {
-  public:
-    using ValueType = T;
-    using SizeType = size_t;
-    using PriorityCompare = Compare;
-    using Reference = ValueType&;
-
-  private:
-    struct Node {
-      SizeType minHeapIndex;
-      SizeType maxHeapIndex;
-      ValueType value;
-      Node(const SizeType minHeapIndex, const SizeType maxHeapIndex,
-           ValueType&& value)
-          : minHeapIndex(minHeapIndex), maxHeapIndex(maxHeapIndex),
-            value(std::move(value)) {}
+  /// Keep the best alternatives for IDS. The min-heap owns each item.
+  /// The max-heap indexes the same items for eviction when the queue is full.
+  template <class T> class BoundedPriorityQueue {
+    enum Side : std::size_t { Min, Max };
+    struct Entry {
+      std::array<size_t, 2> position;
+      T value;
     };
-    /// Vector of heap elements satisfying the min-heap property.
-    std::vector<std::unique_ptr<Node>> minHeap_;
-    /// Vector of heap elements satisfying the max-heap property.
-    std::vector<Node*> maxHeap_;
-    /// The maximum number of elements in the heap.
-    SizeType heapCapacity_;
-    /// The comparison functor used to determine priority.
-    PriorityCompare compare_;
+    std::vector<std::unique_ptr<Entry>> minHeap_;
+    std::vector<Entry*> maxHeap_;
 
-    /**
-     * Starts to establish the min-heap property from the given index upwards.
-     * @param i is the index in the min-heap.
-     */
-    auto heapifyMinHeapUp(SizeType i) -> void {
-      assert(i < minHeap_.size());
-      while (i > 0) {
-        size_t parent = (i - 1) / 2;
-        if (compare_(minHeap_[i]->value, minHeap_[parent]->value)) {
-          std::swap(minHeap_[i], minHeap_[parent]);
-          minHeap_[i]->minHeapIndex = i;
-          minHeap_[parent]->minHeapIndex = parent;
-          i = parent;
-        } else {
-          break;
-        }
+    /// Restore the heap after insertion, replacement or removal.
+    static void repair(auto& heap, size_t i, Side side) {
+      const auto before = [&](size_t a, size_t b) {
+        return side == Min ? heap[a]->value < heap[b]->value
+                           : heap[b]->value < heap[a]->value;
+      };
+      const auto swap = [&](size_t j) {
+        std::swap(heap[i]->position[side], heap[j]->position[side]);
+        std::swap(heap[i], heap[j]);
+        i = j;
+      };
+      while (i > 0 && before(i, (i - 1) / 2)) {
+        swap((i - 1) / 2);
       }
-    }
-
-    /**
-     * Starts to establish the max-heap property from the given index upwards.
-     * @param i is the index in the max-heap.
-     */
-    auto heapifyMaxHeapUp(SizeType i) -> void {
-      assert(i < maxHeap_.size());
-      while (i > 0) {
-        size_t parent = (i - 1) / 2;
-        if (compare_(maxHeap_[parent]->value, maxHeap_[i]->value)) {
-          std::swap(maxHeap_[i], maxHeap_[parent]);
-          maxHeap_[i]->maxHeapIndex = i;
-          maxHeap_[parent]->maxHeapIndex = parent;
-          i = parent;
-        } else {
+      while (2 * i + 1 < heap.size()) {
+        auto child = 2 * i + 1;
+        if (child + 1 < heap.size() && before(child + 1, child)) {
+          ++child;
+        }
+        if (!before(child, i)) {
           break;
         }
-      }
-    }
-
-    /**
-     * Starts to establish the min-heap property from the given index downwards.
-     * @param i is the index in the min-heap.
-     */
-    auto heapifyMinHeapDown(SizeType i) -> void {
-      while (true) {
-        size_t leftChild = (2 * i) + 1;
-        size_t rightChild = (2 * i) + 2;
-        size_t smallest = i;
-
-        if (leftChild < minHeap_.size() &&
-            compare_(minHeap_[leftChild]->value, minHeap_[smallest]->value)) {
-          smallest = leftChild;
-        }
-        if (rightChild < minHeap_.size() &&
-            compare_(minHeap_[rightChild]->value, minHeap_[smallest]->value)) {
-          smallest = rightChild;
-        }
-        if (smallest != i) {
-          std::swap(minHeap_[i], minHeap_[smallest]);
-          minHeap_[i]->minHeapIndex = i;
-          minHeap_[smallest]->minHeapIndex = smallest;
-          i = smallest;
-        } else {
-          break;
-        }
-      }
-    }
-
-    /**
-     * Starts to establish the max-heap property from the given index downwards.
-     * @param i is the index in the max-heap.
-     */
-    auto heapifyMaxHeapDown(SizeType i) -> void {
-      while (true) {
-        size_t leftChild = (2 * i) + 1;
-        size_t rightChild = (2 * i) + 2;
-        size_t largest = i;
-
-        if (leftChild < maxHeap_.size() &&
-            compare_(maxHeap_[largest]->value, maxHeap_[leftChild]->value)) {
-          largest = leftChild;
-        }
-        if (rightChild < maxHeap_.size() &&
-            compare_(maxHeap_[largest]->value, maxHeap_[rightChild]->value)) {
-          largest = rightChild;
-        }
-        if (largest != i) {
-          std::swap(maxHeap_[i], maxHeap_[largest]);
-          maxHeap_[i]->maxHeapIndex = i;
-          maxHeap_[largest]->maxHeapIndex = largest;
-          i = largest;
-        } else {
-          break;
-        }
+        swap(child);
       }
     }
 
   public:
-    /**
-     * Constructs a new instance of the bounded priority queue.
-     * @param maxQueueSize is the maximum number of elements that can be stored
-     * in the queue.
-     * @note A capacity of 0 results in a no-op queue where push() discards all
-     * elements
-     */
-    explicit BoundedPriorityQueue(const SizeType maxQueueSize)
-        : heapCapacity_(maxQueueSize) {
-      minHeap_.reserve(heapCapacity_);
-      maxHeap_.reserve(heapCapacity_);
-    }
-    /**
-     * @returns the top element of the priority queue.
-     * @note If @ref empty returns `true`, calling this function is
-     * undefined behavior.
-     */
-    [[nodiscard]] auto top() const -> const ValueType& {
-      assert(!minHeap_.empty());
-      return minHeap_.front()->value;
-    }
-    /**
-     * @returns the top element of the priority queue.
-     * @note If @ref empty returns `true`, calling this function is
-     * undefined behavior.
-     */
-    [[nodiscard]] auto top() -> ValueType& {
-      assert(!minHeap_.empty());
-      return minHeap_.front()->value;
-    }
-    /**
-     * @brief Removes the top element.
-     * @note If @ref empty returns `true`, calling this function is
-     * undefined behavior.
-     */
-    auto pop() -> void {
-      assert(!minHeap_.empty());
-      assert(minHeap_.size() == maxHeap_.size());
-      assert(minHeap_.size() <= heapCapacity_);
-      if (minHeap_.size() == 1) {
-        minHeap_.pop_back();
-        maxHeap_.pop_back();
-      } else {
-        assert(minHeap_.size() > 1);
-        const auto i = minHeap_.front()->maxHeapIndex;
-        std::swap(minHeap_.front(), minHeap_.back());
-        minHeap_.pop_back();
-        minHeap_.front()->minHeapIndex = 0;
-        heapifyMinHeapDown(0);
-        if (i == maxHeap_.size() - 1) {
-          maxHeap_.pop_back();
-        } else {
-          std::swap(maxHeap_[i], maxHeap_.back());
-          maxHeap_.pop_back();
-          maxHeap_[i]->maxHeapIndex = i;
-          // Restoring heap property may require moving the swapped element up
-          // or down.
-          if (i > 0) {
-            const size_t parent = (i - 1) / 2;
-            if (compare_(maxHeap_[parent]->value, maxHeap_[i]->value)) {
-              heapifyMaxHeapUp(i);
-            } else {
-              heapifyMaxHeapDown(i);
-            }
-          } else {
-            heapifyMaxHeapDown(i);
-          }
-        }
-      }
-      assert(minHeap_.size() == maxHeap_.size());
-      assert(minHeap_.size() <= heapCapacity_);
-    }
-    /// @returns `true` if the queue is empty.
     [[nodiscard]] auto empty() const -> bool { return minHeap_.empty(); }
-    /// @brief Inserts an element into the priority queue.
-    auto push(ValueType&& value) -> void {
-      assert(minHeap_.size() == maxHeap_.size());
-      if (heapCapacity_ > 0) {
-        if (minHeap_.size() < heapCapacity_) {
-          minHeap_.emplace_back(std::make_unique<Node>(
-              minHeap_.size(), maxHeap_.size(), std::move(value)));
-          maxHeap_.emplace_back(minHeap_.back().get());
-          heapifyMinHeapUp(minHeap_.size() - 1);
-          heapifyMaxHeapUp(maxHeap_.size() - 1);
-        } else {
-          assert(minHeap_.size() == heapCapacity_);
-          // if capacity is reached, only insert the value if smaller than max
-          if (compare_(value, maxHeap_.front()->value)) {
-            const auto i = maxHeap_.front()->minHeapIndex;
-            assert(i < minHeap_.size());
-            minHeap_[i] = std::make_unique<Node>(i, 0, std::move(value));
-            maxHeap_.front() = minHeap_[i].get();
-            heapifyMinHeapUp(i);
-            heapifyMaxHeapDown(0);
-          }
+
+    void push(T item, const size_t capacity) {
+      auto i = minHeap_.size();
+      auto j = i;
+      if (capacity == 0) {
+        return;
+      }
+      if (i < capacity) {
+        minHeap_.push_back(
+            std::make_unique<Entry>(Entry{{i, j}, std::move(item)}));
+        maxHeap_.push_back(minHeap_.back().get());
+      } else {
+        auto& worst = *maxHeap_.front();
+        if (!(item < worst.value)) {
+          return;
         }
+        worst.value = std::move(item);
+        i = worst.position[Min];
+        j = 0;
       }
-      assert(minHeap_.size() == maxHeap_.size());
-      assert(minHeap_.size() <= heapCapacity_);
+      repair(minHeap_, i, Min);
+      repair(maxHeap_, j, Max);
     }
-    /**
-     * @brief Removes the top element and decrements the maximum capacity by
-     * one.
-     * @note If @ref empty returns `true`, calling this function is
-     * undefined behavior.
-     */
-    auto popAndShrink() -> void {
-      pop();
-      if (heapCapacity_ > 0) {
-        --heapCapacity_;
+
+    auto pop() -> T {
+      assert(!empty());
+      auto best = std::move(minHeap_.front());
+      const auto j = best->position[Max];
+      std::swap(minHeap_.front(), minHeap_.back());
+      minHeap_.pop_back();
+      if (!minHeap_.empty()) {
+        minHeap_.front()->position[Min] = 0;
+        repair(minHeap_, 0, Min);
       }
-      assert(minHeap_.size() == maxHeap_.size());
-      assert(minHeap_.size() <= heapCapacity_);
+      maxHeap_[j] = maxHeap_.back();
+      maxHeap_.pop_back();
+      if (j < maxHeap_.size()) {
+        maxHeap_[j]->position[Max] = j;
+        repair(maxHeap_, j, Max);
+      }
+      return std::move(best->value);
     }
   };
 
@@ -538,9 +372,7 @@ private:
       throw std::invalid_argument("IDS requires trials >= 1");
     }
     using Item = SearchItem<Node>;
-    // Initial capacity accounts for shrinking: popAndShrink() decrements
-    // capacity on each trial
-    BoundedPriorityQueue<Item> queue(queueCapacity + trials);
+    BoundedPriorityQueue<Item> queue;
     std::optional<Item> goal;
     Item currentItem{getHeuristic(*start), start};
     while (true) {
@@ -552,8 +384,7 @@ private:
         }
         if (trials > 0 && !queue.empty()) {
           SPDLOG_TRACE("Restart search with priority {}", goal->priority);
-          currentItem = std::move(queue.top());
-          queue.popAndShrink();
+          currentItem = queue.pop();
           continue;
         }
         break;
@@ -567,10 +398,10 @@ private:
         if (!minItem) {
           minItem = std::move(item);
         } else if (item.priority < minItem->priority) {
-          queue.push(std::move(*minItem));
+          queue.push(std::move(*minItem), queueCapacity + trials);
           minItem = std::move(item);
         } else {
-          queue.push(std::move(item));
+          queue.push(std::move(item), queueCapacity + trials);
         }
       }
       if (minItem) {
@@ -579,8 +410,7 @@ private:
         assert(trials > 0);
         if (!queue.empty()) {
           SPDLOG_TRACE("No neighbors found, restarting search");
-          currentItem = std::move(queue.top());
-          queue.pop();
+          currentItem = queue.pop();
         } else {
           break;
         }
