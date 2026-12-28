@@ -228,6 +228,7 @@ auto VertexMatchingPlacer::placeGatesInEntanglementZone(
     const auto& [slm, row, col] = placement[left];
     placement[right] = arch.otherEntanglementSite(slm, row, col);
   }
+  separateCZPairs(arch, gates, placement);
   return placement;
 }
 

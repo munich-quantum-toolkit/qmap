@@ -217,7 +217,9 @@ sites = [
 code = compiler.compile(circ, initial_placement=sites)
 ```
 
-Each CZ layer needs enough storage traps for its idle atoms. Atoms can return to
+If a CZ pulse would couple atoms from different gates, both compilers try other
+trap pairs. If the conflict remains, they split the layer into separate pulses.
+Each pulse needs enough storage traps for its idle atoms. Atoms can return to
 another storage array or finish in entanglement traps. To exchange atoms in a
 cycle of occupied traps, the compilers use one vacant trap on any array.
 

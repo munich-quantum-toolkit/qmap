@@ -8,15 +8,18 @@
  * Licensed under the MIT License
  */
 
+#include "ir/Definitions.hpp"
 #include "ir/QuantumComputation.hpp"
 #include "na/ir/NAComputation.hpp"
 #include "na/ir/entities/Location.hpp"
 #include "na/ir/operations/NAComputationGlobalCZOperation.hpp"
 #include "na/ir/operations/NAComputationLoadOperation.hpp"
+#include "na/ir/operations/NAComputationLocalRZOperation.hpp"
 #include "na/ir/operations/NAComputationOperation.hpp"
 #include "na/ir/operations/NAComputationStoreOperation.hpp"
 #include "na/zoned/Architecture.hpp"
 #include "na/zoned/Compiler.hpp"
+#include "na/zoned/Types.hpp"
 
 #include <algorithm>
 #include <array>
@@ -39,22 +42,99 @@ using Compilers =
     ::testing::Types<RoutingAgnosticCompiler, RoutingAwareCompiler>;
 TYPED_TEST_SUITE(InitialPlacementTest, Compilers);
 
-TYPED_TEST(InitialPlacementTest, RejectUnintendedCZPairs) {
-  auto architecture =
-      Architecture::fromFile(TEST_TWO_STORAGE_ARRAYS_ARCHITECTURE);
-  architecture.playback.interaction = 10;
+TYPED_TEST(InitialPlacementTest, AvoidUnintendedCZPairs) {
   typename TypeParam::Config config;
   config.schedulerConfig.maxFillingFactor = 1;
-  TypeParam compiler(architecture, config);
   qc::QuantumComputation circuit(4);
   circuit.cz(0, 1);
-  // An empty neighboring pair is harmless. Occupying it puts two atoms
-  // from different gates exactly one interaction radius apart.
-  EXPECT_NO_THROW((void)compiler.compile(circuit));
   circuit.cz(2, 3);
-  EXPECT_THAT([&] { (void)compiler.compile(circuit); },
+  circuit.rz(0.5, 3);
+  const auto check = [&](const Architecture& arch, size_t pulses,
+                         const std::vector<SiteAddress>& sites = {}) {
+    SCOPED_TRACE(::testing::Message()
+                 << arch.name << ", radius = " << arch.playback.interaction
+                 << ", initial sites = " << sites.size());
+    TypeParam compiler(arch, config);
+    const NAComputation program = sites.empty()
+                                      ? compiler.compile(circuit)
+                                      : compiler.compile(circuit, sites);
+    const auto [valid, reason] = program.validate();
+    ASSERT_TRUE(valid) << reason;
+    const auto& atoms = program.getAtoms();
+    ASSERT_EQ(atoms.size(), 4U);
+    TwoQubitGateLayer pairs;
+    size_t count = 0;
+    std::vector<size_t> rotations;
+    for (const auto& op : program) {
+      if (op->is<NAComputationLocalRZOperation>()) {
+        rotations.push_back(count);
+      } else if (op->is<NAComputationGlobalCZOperation>()) {
+        const auto& zones = op->as<NAComputationGlobalCZOperation>().getZones();
+        ASSERT_EQ(zones.size(), 1U);
+        const auto location = [&](size_t q) {
+          return program.getLocationOfAtomAfterOperation(*atoms[q], *op);
+        };
+        // All four atoms can be active even if a third pair interacts.
+        const auto before = pairs.size();
+        for (qc::Qubit i = 0; i < atoms.size(); ++i) {
+          const auto a = location(i);
+          for (qc::Qubit j = i + 1; j < atoms.size(); ++j) {
+            const auto b = location(j);
+            if (zones.front()->contains(a) && zones.front()->contains(b) &&
+                Location::distance(a, b) <= arch.playback.interaction) {
+              pairs.push_back({i, j});
+            }
+          }
+        }
+        EXPECT_GT(pairs.size(), before);
+        ++count;
+      }
+    }
+    EXPECT_EQ(count, pulses);
+    EXPECT_THAT(rotations, ::testing::ElementsAre(pulses));
+    EXPECT_THAT(pairs, ::testing::UnorderedElementsAre(QubitPair{0, 1},
+                                                       QubitPair{2, 3}));
+  };
+
+  // At 10 µm, neighboring pairs in a row or column interact.
+  auto grid = Architecture::fromFile(TEST_GRID_ARCHITECTURE);
+  grid.playback.interaction = 10;
+  check(grid, 1);
+  check(grid, 1, {{1, 0, 0}, {2, 0, 0}, {1, 1, 0}, {2, 1, 0}});
+
+  auto arch = Architecture::fromFile(TEST_TWO_STORAGE_ARRAYS_ARCHITECTURE);
+  check(arch, 1);
+  arch.playback.interaction = 10;
+  check(arch, 2);
+
+  // With a third column, moving both gates to the ends permits one pulse.
+  auto spec = arch.toJSON();
+  for (auto& array : spec["array_pairs"][0]["arrays"]) {
+    array["columns"] = 3;
+  }
+  spec["zones"][0]["to"][0] = 30;
+  check(Architecture::fromJSON(spec), 1,
+        {{2, 0, 1}, {3, 0, 1}, {2, 0, 0}, {3, 0, 0}});
+}
+
+TYPED_TEST(InitialPlacementTest, RejectSplitWithoutStorage) {
+  auto spec = nlohmann::json::parse(
+      std::ifstream(TEST_TWO_STORAGE_ARRAYS_ARCHITECTURE));
+  spec["distance"]["interaction"] = 10;
+  spec["storage"].erase(1);
+  spec["storage"][0].update({{"rows", 1}, {"columns", 1}});
+  const auto arch = Architecture::fromJSON(spec);
+  typename TypeParam::Config config;
+  config.schedulerConfig.maxFillingFactor = 1;
+  TypeParam compiler(arch, config);
+  const std::vector<SiteAddress> sites{
+      {2, 0, 0}, {3, 0, 0}, {2, 0, 1}, {3, 0, 1}};
+  qc::QuantumComputation circuit(4);
+  circuit.cz(0, 1);
+  circuit.cz(2, 3);
+  EXPECT_THAT([&] { (void)compiler.compile(circuit, sites); },
               ::testing::ThrowsMessage<std::invalid_argument>(
-                  ::testing::HasSubstr("CZ pulse would also couple qubits")));
+                  ::testing::HasSubstr("storage")));
 }
 
 TYPED_TEST(InitialPlacementTest, FillsBothStorageArrays) {

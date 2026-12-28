@@ -138,9 +138,10 @@ private:
   explicit Compiler(const Architecture& architecture)
       : Compiler(architecture, {}) {}
 
-  /// Reject a CZ pulse if it would couple a different set of qubit pairs.
-  void validateCZLayer(const Placement& placement,
-                       const TwoQubitGateLayer& gates) const {
+  /// Check whether a CZ layer must be split to avoid unintended interactions.
+  [[nodiscard]] auto hasCZConflict(const Placement& placement,
+                                   const TwoQubitGateLayer& gates) const
+      -> bool {
     const auto& architecture = architecture_.get();
     const auto radius = architecture.playback.interaction;
     // Only entanglement traps lie in CZ zones.
@@ -178,6 +179,9 @@ private:
             static_cast<double>(std::max(a.y, b.y) - std::min(a.y, b.y));
         if (std::hypot(dx, dy) <= radius) {
           if (partner[a.qubit] != b.qubit) {
+            if (gates.size() > 1) {
+              return true;
+            }
             throw std::invalid_argument("CZ pulse would also couple qubits " +
                                         std::to_string(a.qubit) + " and " +
                                         std::to_string(b.qubit) + ".");
@@ -190,13 +194,42 @@ private:
       throw std::invalid_argument(
           "CZ pulse does not reach every scheduled pair.");
     }
+    return false;
+  }
+
+  /// @return Whether any CZ layer was split and needs a new placement.
+  [[nodiscard]] auto
+  splitConflictingCZLayers(DecompositionResult& layers,
+                           const std::vector<Placement>& placement) const
+      -> bool {
+    auto& [singleLayers, czLayers] = layers;
+    bool split = false;
+    // Work backwards so each layer still indexes its original placement.
+    for (size_t i = czLayers.size(); i-- > 0;) {
+      auto& gates = czLayers[i];
+      if (!hasCZConflict(placement[2 * i + 1], gates)) {
+        continue;
+      }
+      // Split evenly to minimize the number of idle atoms in either pulse.
+      const auto half = gates.size() / 2;
+      TwoQubitGateLayer rest(gates.begin() + static_cast<std::ptrdiff_t>(half),
+                             gates.end());
+      gates.resize(half);
+      const auto after = static_cast<std::ptrdiff_t>(i + 1);
+      czLayers.insert(czLayers.begin() + after, std::move(rest));
+      // Keep single-qubit gates on either side of the original layer.
+      singleLayers.emplace(singleLayers.begin() + after);
+      split = true;
+    }
+    return split;
   }
 
 public:
   /**
    * @brief Compile a circuit for a zoned neutral atom architecture.
    * @details If the architecture declares native gates, validate the circuit
-   * before scheduling.
+   * before scheduling. To avoid unintended interactions, the compiler tries
+   * other trap pairs before splitting a CZ layer into separate pulses.
    * @param qComp The quantum computation to compile.
    * @param initialSites Storage or entanglement trap addresses (SLM ID, row,
    * column) in qubit order. Omit to fill the storage arrays automatically.
@@ -287,9 +320,7 @@ public:
 
     SPDLOG_DEBUG("Decomposing...");
     const auto decomposingStart = std::chrono::system_clock::now();
-    const auto& [decomposedSingleQubitGateLayers,
-                 decomposedTwoQubitGateLayers] =
-        SELF.decompose(singleQubitGateLayers, twoQubitGateLayers);
+    auto layers = SELF.decompose(singleQubitGateLayers, twoQubitGateLayers);
     const auto decomposingEnd = std::chrono::system_clock::now();
     statistics_.decomposingTime =
         std::chrono::duration_cast<std::chrono::microseconds>(decomposingEnd -
@@ -297,39 +328,43 @@ public:
             .count();
     SPDLOG_INFO("Time for decomposing: {}us", statistics_.decomposingTime);
 
-    SPDLOG_DEBUG("Analyzing reuse...");
-    const auto reuseAnalysisStart = std::chrono::system_clock::now();
-    const auto& reuseQubits = SELF.analyzeReuse(decomposedTwoQubitGateLayers);
-    const auto reuseAnalysisEnd = std::chrono::system_clock::now();
-    statistics_.reuseAnalysisTime =
-        std::chrono::duration_cast<std::chrono::microseconds>(
-            reuseAnalysisEnd - reuseAnalysisStart)
-            .count();
-    SPDLOG_INFO("Time for reuse analysis: {}us", statistics_.reuseAnalysisTime);
+    statistics_.reuseAnalysisTime = 0;
+    statistics_.layoutSynthesisTime = 0;
+    typename LayoutSynthesizer::Layout layout;
+    while (true) {
+      SPDLOG_DEBUG("Analyzing reuse...");
+      const auto reuseStart = std::chrono::system_clock::now();
+      const auto& reuseQubits = SELF.analyzeReuse(layers.twoQubitLayers);
+      const auto layoutStart = std::chrono::system_clock::now();
+      statistics_.reuseAnalysisTime +=
+          std::chrono::duration_cast<std::chrono::microseconds>(layoutStart -
+                                                                reuseStart)
+              .count();
 
-    SPDLOG_DEBUG("Synthesizing layout...");
-    const auto layoutSynthesisStart = std::chrono::system_clock::now();
-    const auto& [placement, routing] = LayoutSynthesizer::synthesize(
-        std::move(initialPlacement), decomposedTwoQubitGateLayers, reuseQubits);
-    const auto layoutSynthesisEnd = std::chrono::system_clock::now();
-    statistics_.layoutSynthesisTime =
-        std::chrono::duration_cast<std::chrono::microseconds>(
-            layoutSynthesisEnd - layoutSynthesisStart)
-            .count();
+      SPDLOG_DEBUG("Synthesizing layout...");
+      layout = LayoutSynthesizer::synthesize(
+          std::move(initialPlacement), layers.twoQubitLayers, reuseQubits);
+      const auto layoutEnd = std::chrono::system_clock::now();
+      statistics_.layoutSynthesisTime +=
+          std::chrono::duration_cast<std::chrono::microseconds>(layoutEnd -
+                                                                layoutStart)
+              .count();
+      if (!splitConflictingCZLayers(layers, layout.placement)) {
+        break;
+      }
+      // A split changes which atoms can stay in the zone between pulses.
+      initialPlacement = std::move(layout.placement.front());
+    }
     statistics_.layoutSynthesizerStatistics =
         SELF.getLayoutSynthesisStatistics();
+    SPDLOG_INFO("Time for reuse analysis: {}us", statistics_.reuseAnalysisTime);
     SPDLOG_INFO("Time for layout synthesis: {}us",
                 statistics_.layoutSynthesisTime);
 
     SPDLOG_DEBUG("Generating code...");
     const auto codeGenerationStart = std::chrono::system_clock::now();
-    for (std::size_t layer = 0; layer < decomposedTwoQubitGateLayers.size();
-         ++layer) {
-      validateCZLayer(placement[2 * layer + 1],
-                      decomposedTwoQubitGateLayers[layer]);
-    }
-    NAComputation code =
-        SELF.generate(decomposedSingleQubitGateLayers, placement, routing);
+    NAComputation code = SELF.generate(layers.singleQubitLayers,
+                                       layout.placement, layout.routing);
     const auto codeGenerationEnd = std::chrono::system_clock::now();
     assert(code.validate().first);
     statistics_.codeGenerationTime =

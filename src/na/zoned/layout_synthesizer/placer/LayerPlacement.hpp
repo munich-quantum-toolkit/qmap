@@ -33,6 +33,13 @@ struct GatePlacement {
 };
 
 /**
+ * @brief Move conflicting CZ gates to free trap pairs.
+ * @details Keep the original placement if the layer needs separate pulses.
+ */
+void separateCZPairs(const Architecture& arch, const TwoQubitGateLayer& gates,
+                     Placement& placement);
+
+/**
  * @brief Select atoms to stay in entanglement traps when storage is too small.
  * @details Prefer atoms eligible for reuse, then operands of the next CZ layer.
  */
