@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstddef>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <queue>
@@ -58,17 +59,18 @@ auto VertexMatchingPlacer::minimumWeightFullBipartiteMatching(
     }
     std::sort(list[x].begin(), list[x].end(),
               [x, &costMatrix](const std::size_t a, const std::size_t b) {
-                return costMatrix[x][a] < costMatrix[x][b];
+                return *costMatrix[x][a] < *costMatrix[x][b];
               });
   }
-  std::vector freeSources(sizeX, true);
-  std::vector<std::optional<std::size_t>> invMatching(sizeY, std::nullopt);
+  // An unmatched vertex points one past the opposite side.
+  std::vector matching(sizeX, sizeY);
+  std::vector invMatching(sizeY, sizeX);
+  constexpr auto unseen = std::numeric_limits<double>::infinity();
   std::vector quantitiesX(sizeX, 0.0);
   std::vector quantitiesY(sizeY, 0.0);
   std::vector potentialsX(sizeX, 0.0);
   std::vector potentialsY(sizeY, 0.0);
   double maxTargetPotential = 0.0;
-  std::vector<size_t> pathSetX(sizeX);
   std::vector<size_t> pathSetY(sizeY);
   // A nonzero fourth field points to the next edge of this cost-sorted row.
   using Edge = std::tuple<double, size_t, size_t, size_t>;
@@ -80,12 +82,13 @@ auto VertexMatchingPlacer::minimumWeightFullBipartiteMatching(
                         maxTargetPotential,
                     x, y, i + 1);
     };
-    auto residueSetX = freeSources;
-    std::vector residueSetY(sizeY, false);
+    std::ranges::fill(quantitiesY, unseen);
     for (size_t x = 0; x < sizeX; ++x) {
-      if (freeSources[x]) {
+      if (matching[x] == sizeY) {
         quantitiesX[x] = 0.0;
         enqueue(x, 0);
+      } else {
+        quantitiesX[x] = unseen;
       }
     }
     size_t y = 0;
@@ -98,7 +101,7 @@ auto VertexMatchingPlacer::minimumWeightFullBipartiteMatching(
       if (next != 0 && next < list[x].size()) {
         enqueue(x, next);
       }
-      if (residueSetY[target] || invMatching[target] == x) {
+      if (quantitiesY[target] != unseen || invMatching[target] == x) {
         continue;
       }
       const auto cost = next == 0 ? bound
@@ -112,40 +115,29 @@ auto VertexMatchingPlacer::minimumWeightFullBipartiteMatching(
       }
       y = target;
       pathSetY[y] = x;
-      residueSetY[y] = true;
       quantitiesY[y] = cost;
-      if (!invMatching[y]) {
+      if (invMatching[y] == sizeX) {
         break;
       }
-      const auto v = *invMatching[y];
-      pathSetX[v] = y;
-      residueSetX[v] = true;
+      const auto v = invMatching[y];
       quantitiesX[v] = cost;
       enqueue(v, 0);
     }
     // Only target potentials are subtracted in the edge lower bound.
     maxTargetPotential = 0.0;
     for (size_t v = 0; v < sizeY; ++v) {
-      potentialsY[v] += residueSetY[v] ? quantitiesY[v] : quantitiesY[y];
+      potentialsY[v] +=
+          quantitiesY[v] == unseen ? quantitiesY[y] : quantitiesY[v];
       maxTargetPotential = std::max(potentialsY[v], maxTargetPotential);
     }
     for (size_t v = 0; v < sizeX; ++v) {
-      potentialsX[v] += residueSetX[v] ? quantitiesX[v] : quantitiesY[y];
+      potentialsX[v] +=
+          quantitiesX[v] == unseen ? quantitiesY[y] : quantitiesX[v];
     }
-    while (true) {
+    while (y != sizeY) {
       const auto x = pathSetY[y];
       invMatching[y] = x;
-      if (freeSources[x]) {
-        freeSources[x] = false;
-        break;
-      }
-      y = pathSetX[x];
-    }
-  }
-  std::vector<std::size_t> matching(sizeX, 0);
-  for (std::size_t y = 0; y < sizeY; ++y) {
-    if (const auto optX = invMatching[y]) {
-      matching[*optX] = y;
+      y = std::exchange(matching[x], y);
     }
   }
   return matching;
