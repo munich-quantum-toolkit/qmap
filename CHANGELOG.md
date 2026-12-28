@@ -24,6 +24,8 @@ releases may include breaking changes.
 
 ### Changed
 
+- ⚡️ Speed up routing-aware placement by sharing search state and reusing
+  movement costs ([#1302]) ([**@burgholzer**])
 - ⚡️ Check zoned architectures without materializing every trap ([#1286])
   ([**@burgholzer**])
 - 💥 Use one JSON architecture file for zoned compilation and MQT NAViz playback
@@ -429,6 +431,7 @@ _📚 Refer to the [GitHub Release Notes] for previous changelogs._
 
 <!-- PR links (sorted by PR number in descending order) -->
 
+[#1302]: https://github.com/munich-quantum-toolkit/qmap/pull/1302
 [#1286]: https://github.com/munich-quantum-toolkit/qmap/pull/1286
 [#1284]: https://github.com/munich-quantum-toolkit/qmap/pull/1284
 [#1283]: https://github.com/munich-quantum-toolkit/qmap/pull/1283

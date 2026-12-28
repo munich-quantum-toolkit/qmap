@@ -17,16 +17,15 @@
 
 #include <array>
 #include <cassert>
+#include <cmath>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <functional>
-#include <map>
 #include <memory>
 #include <optional>
 #include <queue>
-#include <spdlog/spdlog.h>
-#include <tuple>
+#include <span>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -48,10 +47,19 @@ using RowColumnSet =
  * the placement of the atoms in each layer using a heuristic search algorithm.
  */
 class HeuristicPlacer : public PlacerBase {
-  friend class HeuristicPlacerTest_AStarSearch_Test;
+  friend class HeuristicPlacerTest_SearchAlternatives_Test;
   friend class AStarPlacerPlaceTest_NearestFreeStorageColumn_Test;
   using DiscreteSite = std::array<size_t, 2>;
-  using CompatibilityGroup = std::array<std::map<size_t, size_t>, 2>;
+  using Lines = std::vector<std::pair<size_t, size_t>>;
+  struct CompatibilityGroup {
+    std::array<Lines, 2> lines;
+    float travelTime = 0;
+    /// Deviation from uniform scaled motion on each axis.
+    std::array<float, 2> deviation{};
+    /// Insert both lines if the move preserves their order on both axes.
+    auto add(const DiscreteSite& from, const DiscreteSite& to, float distance,
+             const std::array<float, 2>& scaleFactors) -> bool;
+  };
 
   std::reference_wrapper<const Architecture> architecture_;
 
@@ -176,6 +184,7 @@ private:
       float distance;
       /// Additional lookahead distance to next interaction partner
       float lookaheadCost = 0.0F;
+      size_t targetIndex = 0;
     };
     /// A list of all potential target sites ordered by distance (ascending)
     std::vector<Option> options;
@@ -204,32 +213,24 @@ private:
       std::array<float, 2> distance;
       /// The additional lookahead distance to next interaction partner
       float lookaheadCost = 0.0F;
+      size_t targetIndex = 0;
     };
     /// A list of all potential target sites ordered by distance (ascending)
     std::vector<Option> options;
   };
 
-  /// A partial assignment of atoms to storage sites or gates to pairs.
-  struct SearchNode {
-    std::shared_ptr<const SearchNode> parent;
-    size_t level = 0;
-    size_t optionIndex = 0;
+  /// Siblings share the placement up to their last choice.
+  struct PlacementState {
+    std::vector<size_t> choices;
     float lookaheadCost = 0.0F;
-    std::unordered_set<DiscreteSite> consumedFreeSites;
+    /// One bit per candidate trap or pair. Index zero stays free for reuse.
+    std::vector<bool> occupied;
     std::vector<CompatibilityGroup> groups;
-    std::vector<float> maxDistancesOfPlacedAtomsPerGroup;
+  };
 
-    /// A reused atom can stay in its pair without reserving a storage site.
-    [[nodiscard]] auto available(const AtomJob::Option& option) const -> bool {
-      return std::get<0>(option.target).get().isEntanglement() ||
-             !consumedFreeSites.contains(option.site);
-    }
-
-    /// Both traps must be free to place a gate.
-    [[nodiscard]] auto available(const GateJob::Option& option) const -> bool {
-      return !consumedFreeSites.contains(option.sites[0]) &&
-             !consumedFreeSites.contains(option.sites[1]);
-    }
+  struct Candidate {
+    std::shared_ptr<const PlacementState> parent;
+    size_t optionIndex = 0;
   };
 
 public:
@@ -244,347 +245,147 @@ public:
       -> std::vector<Placement> override;
 
 private:
-  /**
-   * @brief This class implements a bounded priority queue.
-   * @details It uses two heaps to allow for efficient retrieval and removal of
-   * both the minimum and maximum elements. If the maximum capacity is reached,
-   * either the new element or the maximum element is discarded on insertion
-   * depending on which has a higher priority.
-   * @tparam T is the type of elements stored in the queue.
-   * @tparam Compare is the comparison functor to determine the priority of the
-   * elements.
-   */
-  template <class T, class Compare = std::less<T>> class BoundedPriorityQueue {
-  public:
-    using ValueType = T;
-    using SizeType = size_t;
-    using PriorityCompare = Compare;
-    using Reference = ValueType&;
-
-  private:
-    struct Node {
-      SizeType minHeapIndex;
-      SizeType maxHeapIndex;
-      ValueType value;
-      Node(const SizeType minHeapIndex, const SizeType maxHeapIndex,
-           ValueType&& value)
-          : minHeapIndex(minHeapIndex), maxHeapIndex(maxHeapIndex),
-            value(std::move(value)) {}
+  /// Keep the best alternatives for IDS. The min-heap owns each item.
+  /// The max-heap indexes the same items for eviction when the queue is full.
+  template <class T> class BoundedPriorityQueue {
+    enum Side : std::size_t { Min, Max };
+    struct Entry {
+      std::array<size_t, 2> position;
+      T value;
     };
-    /// Vector of heap elements satisfying the min-heap property.
-    std::vector<std::unique_ptr<Node>> minHeap_;
-    /// Vector of heap elements satisfying the max-heap property.
-    std::vector<Node*> maxHeap_;
-    /// The maximum number of elements in the heap.
-    SizeType heapCapacity_;
-    /// The comparison functor used to determine priority.
-    PriorityCompare compare_;
+    std::vector<std::unique_ptr<Entry>> minHeap_;
+    std::vector<Entry*> maxHeap_;
 
-    /**
-     * Starts to establish the min-heap property from the given index upwards.
-     * @param i is the index in the min-heap.
-     */
-    auto heapifyMinHeapUp(SizeType i) -> void {
-      assert(i < minHeap_.size());
-      while (i > 0) {
-        size_t parent = (i - 1) / 2;
-        if (compare_(minHeap_[i]->value, minHeap_[parent]->value)) {
-          std::swap(minHeap_[i], minHeap_[parent]);
-          minHeap_[i]->minHeapIndex = i;
-          minHeap_[parent]->minHeapIndex = parent;
-          i = parent;
-        } else {
-          break;
-        }
+    /// Restore the heap after insertion, replacement or removal.
+    static void repair(auto& heap, size_t i, Side side) {
+      const auto before = [&](size_t a, size_t b) {
+        return side == Min ? heap[a]->value < heap[b]->value
+                           : heap[b]->value < heap[a]->value;
+      };
+      const auto swap = [&](size_t j) {
+        std::swap(heap[i]->position[side], heap[j]->position[side]);
+        std::swap(heap[i], heap[j]);
+        i = j;
+      };
+      while (i > 0 && before(i, (i - 1) / 2)) {
+        swap((i - 1) / 2);
       }
-    }
-
-    /**
-     * Starts to establish the max-heap property from the given index upwards.
-     * @param i is the index in the max-heap.
-     */
-    auto heapifyMaxHeapUp(SizeType i) -> void {
-      assert(i < maxHeap_.size());
-      while (i > 0) {
-        size_t parent = (i - 1) / 2;
-        if (compare_(maxHeap_[parent]->value, maxHeap_[i]->value)) {
-          std::swap(maxHeap_[i], maxHeap_[parent]);
-          maxHeap_[i]->maxHeapIndex = i;
-          maxHeap_[parent]->maxHeapIndex = parent;
-          i = parent;
-        } else {
+      while (2 * i + 1 < heap.size()) {
+        auto child = 2 * i + 1;
+        if (child + 1 < heap.size() && before(child + 1, child)) {
+          ++child;
+        }
+        if (!before(child, i)) {
           break;
         }
-      }
-    }
-
-    /**
-     * Starts to establish the min-heap property from the given index downwards.
-     * @param i is the index in the min-heap.
-     */
-    auto heapifyMinHeapDown(SizeType i) -> void {
-      while (true) {
-        size_t leftChild = (2 * i) + 1;
-        size_t rightChild = (2 * i) + 2;
-        size_t smallest = i;
-
-        if (leftChild < minHeap_.size() &&
-            compare_(minHeap_[leftChild]->value, minHeap_[smallest]->value)) {
-          smallest = leftChild;
-        }
-        if (rightChild < minHeap_.size() &&
-            compare_(minHeap_[rightChild]->value, minHeap_[smallest]->value)) {
-          smallest = rightChild;
-        }
-        if (smallest != i) {
-          std::swap(minHeap_[i], minHeap_[smallest]);
-          minHeap_[i]->minHeapIndex = i;
-          minHeap_[smallest]->minHeapIndex = smallest;
-          i = smallest;
-        } else {
-          break;
-        }
-      }
-    }
-
-    /**
-     * Starts to establish the max-heap property from the given index downwards.
-     * @param i is the index in the max-heap.
-     */
-    auto heapifyMaxHeapDown(SizeType i) -> void {
-      while (true) {
-        size_t leftChild = (2 * i) + 1;
-        size_t rightChild = (2 * i) + 2;
-        size_t largest = i;
-
-        if (leftChild < maxHeap_.size() &&
-            compare_(maxHeap_[largest]->value, maxHeap_[leftChild]->value)) {
-          largest = leftChild;
-        }
-        if (rightChild < maxHeap_.size() &&
-            compare_(maxHeap_[largest]->value, maxHeap_[rightChild]->value)) {
-          largest = rightChild;
-        }
-        if (largest != i) {
-          std::swap(maxHeap_[i], maxHeap_[largest]);
-          maxHeap_[i]->maxHeapIndex = i;
-          maxHeap_[largest]->maxHeapIndex = largest;
-          i = largest;
-        } else {
-          break;
-        }
+        swap(child);
       }
     }
 
   public:
-    /**
-     * Constructs a new instance of the bounded priority queue.
-     * @param maxQueueSize is the maximum number of elements that can be stored
-     * in the queue.
-     * @note A capacity of 0 results in a no-op queue where push() discards all
-     * elements
-     */
-    explicit BoundedPriorityQueue(const SizeType maxQueueSize)
-        : heapCapacity_(maxQueueSize) {
-      minHeap_.reserve(heapCapacity_);
-      maxHeap_.reserve(heapCapacity_);
-    }
-    /**
-     * @returns the top element of the priority queue.
-     * @note If @ref empty returns `true`, calling this function is
-     * undefined behavior.
-     */
-    [[nodiscard]] auto top() const -> const ValueType& {
-      assert(!minHeap_.empty());
-      return minHeap_.front()->value;
-    }
-    /**
-     * @returns the top element of the priority queue.
-     * @note If @ref empty returns `true`, calling this function is
-     * undefined behavior.
-     */
-    [[nodiscard]] auto top() -> ValueType& {
-      assert(!minHeap_.empty());
-      return minHeap_.front()->value;
-    }
-    /**
-     * @brief Removes the top element.
-     * @note If @ref empty returns `true`, calling this function is
-     * undefined behavior.
-     */
-    auto pop() -> void {
-      assert(!minHeap_.empty());
-      assert(minHeap_.size() == maxHeap_.size());
-      assert(minHeap_.size() <= heapCapacity_);
-      if (minHeap_.size() == 1) {
-        minHeap_.pop_back();
-        maxHeap_.pop_back();
-      } else {
-        assert(minHeap_.size() > 1);
-        const auto i = minHeap_.front()->maxHeapIndex;
-        std::swap(minHeap_.front(), minHeap_.back());
-        minHeap_.pop_back();
-        minHeap_.front()->minHeapIndex = 0;
-        heapifyMinHeapDown(0);
-        if (i == maxHeap_.size() - 1) {
-          maxHeap_.pop_back();
-        } else {
-          std::swap(maxHeap_[i], maxHeap_.back());
-          maxHeap_.pop_back();
-          maxHeap_[i]->maxHeapIndex = i;
-          // Restoring heap property may require moving the swapped element up
-          // or down.
-          if (i > 0) {
-            const size_t parent = (i - 1) / 2;
-            if (compare_(maxHeap_[parent]->value, maxHeap_[i]->value)) {
-              heapifyMaxHeapUp(i);
-            } else {
-              heapifyMaxHeapDown(i);
-            }
-          } else {
-            heapifyMaxHeapDown(i);
-          }
-        }
-      }
-      assert(minHeap_.size() == maxHeap_.size());
-      assert(minHeap_.size() <= heapCapacity_);
-    }
-    /// @returns `true` if the queue is empty.
     [[nodiscard]] auto empty() const -> bool { return minHeap_.empty(); }
-    /// @brief Inserts an element into the priority queue.
-    auto push(ValueType&& value) -> void {
-      assert(minHeap_.size() == maxHeap_.size());
-      if (heapCapacity_ > 0) {
-        if (minHeap_.size() < heapCapacity_) {
-          minHeap_.emplace_back(std::make_unique<Node>(
-              minHeap_.size(), maxHeap_.size(), std::move(value)));
-          maxHeap_.emplace_back(minHeap_.back().get());
-          heapifyMinHeapUp(minHeap_.size() - 1);
-          heapifyMaxHeapUp(maxHeap_.size() - 1);
-        } else {
-          assert(minHeap_.size() == heapCapacity_);
-          // if capacity is reached, only insert the value if smaller than max
-          if (compare_(value, maxHeap_.front()->value)) {
-            const auto i = maxHeap_.front()->minHeapIndex;
-            assert(i < minHeap_.size());
-            minHeap_[i] = std::make_unique<Node>(i, 0, std::move(value));
-            maxHeap_.front() = minHeap_[i].get();
-            heapifyMinHeapUp(i);
-            heapifyMaxHeapDown(0);
-          }
+
+    void push(T item, const size_t capacity) {
+      auto i = minHeap_.size();
+      auto j = i;
+      if (capacity == 0) {
+        return;
+      }
+      if (i < capacity) {
+        minHeap_.push_back(
+            std::make_unique<Entry>(Entry{{i, j}, std::move(item)}));
+        maxHeap_.push_back(minHeap_.back().get());
+      } else {
+        auto& worst = *maxHeap_.front();
+        if (!(item < worst.value)) {
+          return;
         }
+        worst.value = std::move(item);
+        i = worst.position[Min];
+        j = 0;
       }
-      assert(minHeap_.size() == maxHeap_.size());
-      assert(minHeap_.size() <= heapCapacity_);
+      repair(minHeap_, i, Min);
+      repair(maxHeap_, j, Max);
     }
-    /**
-     * @brief Removes the top element and decrements the maximum capacity by
-     * one.
-     * @note If @ref empty returns `true`, calling this function is
-     * undefined behavior.
-     */
-    auto popAndShrink() -> void {
-      pop();
-      if (heapCapacity_ > 0) {
-        --heapCapacity_;
+
+    auto pop() -> T {
+      assert(!empty());
+      auto best = std::move(minHeap_.front());
+      const auto j = best->position[Max];
+      std::swap(minHeap_.front(), minHeap_.back());
+      minHeap_.pop_back();
+      if (!minHeap_.empty()) {
+        minHeap_.front()->position[Min] = 0;
+        repair(minHeap_, 0, Min);
       }
-      assert(minHeap_.size() == maxHeap_.size());
-      assert(minHeap_.size() <= heapCapacity_);
+      maxHeap_[j] = maxHeap_.back();
+      maxHeap_.pop_back();
+      if (j < maxHeap_.size()) {
+        maxHeap_[j]->position[Max] = j;
+        repair(maxHeap_, j, Max);
+      }
+      return std::move(best->value);
     }
   };
 
-  /**
-   * @brief Performs an iterative diving search (IDS) on the defined graph.
-   * @tparam Node is the type of nodes in the graph.
-   * @param start is the start node to start the search from.
-   * @param getNeighbors is a function to retrieve the neighbor reachable from a
-   * given node.
-   * @param isGoal is a function to determine whether a given node is a goal
-   * node.
-   * @param getCost is a function returning the cost of a node in the graph. The
-   * cost of the start node must be 0.
-   * @param getHeuristic is a function returning the heuristic value of a given
-   * node.
-   * @param trials is the number of attempts to find a goal node that are
-   * performed at most. This parameter must be greater than 0.
-   * @param queueCapacity is the capacity of the queue used for the iterative
-   * diving search. For the actual capacity, the current value of trial is
-   * added.
-   * @return a shared pointer to the final node of the search.
-   */
+  /// Keep equal priorities equivalent regardless of node addresses.
+  template <class Node> struct SearchItem {
+    double priority;
+    Node node;
+
+    SearchItem(double score, Node state)
+        : priority(score), node(std::move(state)) {
+      assert(!std::isnan(priority));
+    }
+
+    auto operator<=>(const SearchItem& other) const {
+      return priority <=> other.priority;
+    }
+  };
+
+  /// Follow the best child and keep a bounded set of alternatives for restarts.
   template <class Node>
-  [[nodiscard]] static auto iterativeDivingSearch(
-      std::shared_ptr<const Node> start,
-      const std::function<std::vector<std::shared_ptr<const Node>>(
-          std::shared_ptr<const Node>)>& getNeighbors,
-      const std::function<bool(const Node&)>& isGoal,
-      const std::function<double(const Node&)>& getCost,
-      const std::function<double(const Node&)>& getHeuristic, size_t trials,
-      const size_t queueCapacity) -> std::shared_ptr<const Node> {
+  [[nodiscard]] static auto
+  iterativeDivingSearch(Node start, const auto& visitNeighbors,
+                        const auto& isGoal, size_t trials,
+                        const size_t queueCapacity) -> Node {
     if (trials == 0) {
       throw std::invalid_argument("IDS requires trials >= 1");
     }
-    struct Item {
-      double priority;                  //< sum of cost and heuristic
-      std::shared_ptr<const Node> node; //< pointer to the node
-
-      Item(const double priority, std::shared_ptr<const Node> node)
-          : priority(priority), node(node) {
-        assert(!std::isnan(priority));
-      }
-    };
-    struct ItemCompare {
-      auto operator()(const Item& a, const Item& b) const -> bool {
-        return a.priority < b.priority;
-      }
-    };
-    // Initial capacity accounts for shrinking: popAndShrink() decrements
-    // capacity on each trial
-    BoundedPriorityQueue<Item, ItemCompare> queue(queueCapacity + trials);
+    using Item = SearchItem<Node>;
+    BoundedPriorityQueue<Item> queue;
     std::optional<Item> goal;
-    Item currentItem{getHeuristic(*start), start};
+    Item currentItem{0., std::move(start)};
     while (true) {
-      if (isGoal(*currentItem.node)) {
-        SPDLOG_TRACE("Goal node found with priority {}", currentItem.priority);
-        trials--;
-        if (!goal.has_value() || currentItem.priority < goal->priority) {
+      if (isGoal(currentItem.node)) {
+        if (!goal || currentItem < *goal) {
           goal = std::move(currentItem);
         }
-        if (trials > 0 && !queue.empty()) {
-          SPDLOG_TRACE("Restart search with priority {}", goal->priority);
-          currentItem = std::move(queue.top());
-          queue.popAndShrink();
-          continue;
-        }
-        break;
-      }
-      // Expand the current node by adding all neighbors to the open set
-      std::optional<Item> minItem = std::nullopt;
-      for (auto& neighbor : getNeighbors(currentItem.node)) {
-        const auto cost = getCost(*neighbor);
-        const auto heuristic = getHeuristic(*neighbor);
-        Item item{cost + heuristic, std::move(neighbor)};
-        if (!minItem) {
-          minItem = std::move(item);
-        } else if (item.priority < minItem->priority) {
-          queue.push(std::move(*minItem));
-          minItem = std::move(item);
-        } else {
-          queue.push(std::move(item));
-        }
-      }
-      if (minItem) {
-        currentItem = std::move(*minItem);
-      } else {
-        assert(trials > 0);
-        if (!queue.empty()) {
-          SPDLOG_TRACE("No neighbors found, restarting search");
-          currentItem = std::move(queue.top());
-          queue.pop();
-        } else {
+        if (--trials == 0) {
           break;
         }
+      } else {
+        std::optional<Item> best;
+        visitNeighbors(currentItem.node, [&](Item item) {
+          if (!best) {
+            best = std::move(item);
+            return;
+          }
+          if (item < *best) {
+            std::swap(item, *best);
+          }
+          // Each remaining trial needs one restart candidate.
+          queue.push(std::move(item), queueCapacity + trials);
+        });
+        if (best) {
+          currentItem = std::move(*best);
+          continue;
+        }
       }
+      if (queue.empty()) {
+        break;
+      }
+      currentItem = queue.pop();
     }
     if (!goal) {
       throw std::runtime_error(
@@ -595,102 +396,26 @@ private:
     return goal->node;
   }
 
-  /**
-   * @brief A* search algorithm for trees
-   * @details A* is a graph traversal and path search algorithm that finds the
-   * shortest path between a start node and a goal node. It evaluates nodes by
-   * combining the cost to reach the node and the cost to get from the node to
-   * the goal estimated by a heuristic function.
-   * @par
-   * This implementation of the A* search algorithm has some particularities:
-   * - To increase performance for the special case of a tree, where there
-   * cannot be any cycles and a node can only be reached by one path, it does
-   * not keep visited nodes. This would require a hash set or similar data
-   * structure to store visited nodes and check if a node has already been
-   * visited. This check would take at least O(log(n)) time for a hash set and
-   * is superfluous for trees.
-   * - As a consequence of the first point, this implementation also does not
-   * check whether a node is already in the open set. This would also require an
-   * O(log(n)) check operation, which is not necessary for trees as one path can
-   * only reach a node.
-   * @note This implementation of A* search can only handle trees and not
-   * general graphs. This is because it does not keep track of visited nodes and
-   * therefore cannot detect cycles. Also, for DAGs it may expand nodes multiple
-   * times when they can be reached by different paths from the start node.
-   * @note The calling program has to make sure that the pointers passed to this
-   * function are valid and that the iterators are not invalidated during the
-   * search, e.g., by calling one of the passed functions like @p getNeighbors.
-   * @param start is a reference to the start node
-   * @param getNeighbors is a function that returns the neighbors of a node as
-   * references
-   * @param isGoal is a function that returns true if a node is one of
-   * potentially multiple goals
-   * @param getCost is a function that returns the total cost to reach that
-   * particular node from the start node. The cost of the start node must be 0.
-   * @param getHeuristic is a function that returns the heuristic cost from the
-   * node to any goal.
-   * @param maxNodes is the maximum number of nodes held in the priority queue
-   * before the search is aborted. This parameter must be greater than 0.
-   * @return a vector of node references representing the path from the start to
-   * a goal
-   */
+  /// Expand the lowest-scoring partial placement until a goal leaves the queue.
   template <class Node>
-  [[nodiscard]] static auto
-  aStarTreeSearch(std::shared_ptr<const Node> start,
-                  const std::function<std::vector<std::shared_ptr<const Node>>(
-                      std::shared_ptr<const Node>)>& getNeighbors,
-                  const std::function<bool(const Node&)>& isGoal,
-                  const std::function<double(const Node&)>& getCost,
-                  const std::function<double(const Node&)>& getHeuristic,
-                  size_t maxNodes) -> std::shared_ptr<const Node> {
+  [[nodiscard]] static auto aStarTreeSearch(Node start,
+                                            const auto& visitNeighbors,
+                                            const auto& isGoal, size_t maxNodes)
+      -> Node {
     if (maxNodes == 0) {
       throw std::invalid_argument("`maxNodes` must be greater than 0");
     }
-    //===--------------------------------------------------------------------===//
-    // Setup open set structure
-    //===--------------------------------------------------------------------===//
-    // struct for items in the open set
-    struct Item {
-      double priority;                  //< sum of cost and heuristic
-      std::shared_ptr<const Node> node; //< pointer to the node
-
-      Item(const double priority, std::shared_ptr<const Node> node)
-          : priority(priority), node(node) {
-        assert(!std::isnan(priority));
-      }
-    };
-    // compare function for the open set
-    struct ItemCompare {
-      auto operator()(const Item& a, const Item& b) const -> bool {
-        // this way, the item with the lowest priority is on top of the heap
-        return a.priority > b.priority;
-      }
-    };
-    // open list of nodes to be evaluated as a minimum heap based on the
-    // priority.
-    std::priority_queue<Item, std::vector<Item>, ItemCompare> openSet;
-    openSet.emplace(getHeuristic(*start), start);
-    //===--------------------------------------------------------------------===//
-    // Perform A* search
-    //===--------------------------------------------------------------------===//
+    using Item = SearchItem<Node>;
+    std::priority_queue<Item, std::vector<Item>, std::greater<>> openSet;
+    openSet.emplace(0., std::move(start));
     while (!openSet.empty()) {
       auto itm = openSet.top();
       openSet.pop();
-      // if a goal is reached, that is the shortest path to a goal under the
-      // assumption that the heuristic is admissible
-      if (isGoal(*itm.node)) {
+      if (isGoal(itm.node)) {
         return itm.node;
       }
-      // expand the current node by adding all neighbors to the open set
-      const auto& neighbors = getNeighbors(itm.node);
-      if (!neighbors.empty()) {
-        for (const auto& neighbor : neighbors) {
-          // getCost returns the total cost to reach the current node
-          const auto cost = getCost(*neighbor);
-          const auto heuristic = getHeuristic(*neighbor);
-          openSet.emplace(cost + heuristic, neighbor);
-        }
-      }
+      visitNeighbors(itm.node,
+                     [&](Item item) { openSet.push(std::move(item)); });
       if (openSet.size() >= maxNodes) {
         throw std::runtime_error(
             "A* placement reached the limit on queued nodes. "
@@ -780,85 +505,22 @@ private:
 
   /// Assign one option per job with the configured search method.
   template <class Job>
-  [[nodiscard]] auto search(const std::vector<Job>& jobs,
+  [[nodiscard]] auto search(std::vector<Job>& jobs,
                             const std::array<float, 2>& scaleFactors) const
-      -> std::shared_ptr<const SearchNode>;
+      -> std::vector<size_t>;
 
-  /// Combine travel time and lookahead cost for the assigned jobs.
-  [[nodiscard]] static auto getCost(const SearchNode& node) -> float;
-
-  /**
-   * @brief Calculates the standard deviation of the differences value - key
-   * and sums them up over all horizontal and vertical groups.
-   * @details To compensate for different sizing of the source and target area,
-   * the keys are scaled by the respective scale factors. E.g., for the
-   * horizontal group, if the target area features a wider distances of the
-   * sites than the source area, then, a respective scale factor smaller than 1
-   * should be used. The goal is that if the standard deviation is 0, all atoms
-   * are moved without changing their relative distances.
-   * @param scaleFactors are the scale factors for the horizontal and vertical
-   * groups
-   * @param groups are the groups to be considered
-   * @return the sum of standard deviations
-   */
-  [[nodiscard]] static auto
-  sumStdDeviationForGroups(const std::array<float, 2>& scaleFactors,
-                           const std::vector<CompatibilityGroup>& groups)
-      -> float;
-
-  /// Estimate the remaining travel time and lookahead cost.
+  /// Estimate the remaining lookahead and travel distance for each choice.
   template <class Job>
-  [[nodiscard]] auto getHeuristic(const std::vector<Job>& jobs,
-                                  const std::array<float, 2>& scaleFactors,
-                                  const SearchNode& node) const -> float;
+  [[nodiscard]] static auto remainingCosts(std::span<const Job> jobs,
+                                           const std::vector<bool>& occupied)
+      -> std::pair<float, std::vector<float>>;
 
-  /// Extend the current assignment by one atom or gate.
+  /// Add one or two moves and return the indices of the affected groups.
   template <class Job>
-  [[nodiscard]] static auto
-  getNeighbors(const std::vector<Job>& jobs,
-               const std::shared_ptr<const SearchNode>& node)
-      -> std::vector<std::shared_ptr<const SearchNode>>;
-
-  /**
-   * Checks the compatibility with a new assignment, i.e., a key-value pair,
-   * whether it is compatible with an existing group. The group can either be
-   * a horizontal or vertical group. In case the new assignment is compatible
-   * with the group, an iterator is returned pointing to the assignment in the
-   * group if it already exists or to the element directly following the
-   * new key. Additionally, a boolean is returned indicating whether the new
-   * exists in the group.
-   * @param key the key of the new assignment
-   * @param value the value of the new assignment
-   * @param group the group to which the new assignment is compared
-   * @return an optional pair of an iterator pointing to the key equal or
-   * directly following the new key in the group and a boolean indicating
-   * whether the new assignment exists in the group. If the new assignment is
-   * not compatible with the group, an empty optional is returned.
-   */
-  [[nodiscard]] static auto
-  checkCompatibilityWithGroup(size_t key, size_t value,
-                              const std::map<size_t, size_t>& group)
-      -> std::optional<
-          std::pair<std::map<size_t, size_t>::const_iterator, bool>>;
-
-  /**
-   * Checks for the new placement of the atom whether it is compatible with
-   * one of the existing groups. If yes, the new placement is added to the
-   * respective group. Otherwise, a new group is formed with the new placement.
-   * @param hKey the horizontal start index of the new placement
-   * @param hValue the horizontal target index of the new placement
-   * @param vKey the vertical start index of the new placement
-   * @param vValue the vertical target index of the new placement
-   * @param distance the distance the atom must travel to reach the target site
-   * @param groups the groups to which the new placement can be added
-   * @param maxDistances the maximum distances of placed atoms in each group
-   * @return true if the new placement could be added to an existing group
-   */
-  static auto
-  checkCompatibilityAndAddPlacement(size_t hKey, size_t hValue, size_t vKey,
-                                    size_t vValue, float distance,
-                                    std::vector<CompatibilityGroup>& groups,
-                                    std::vector<float>& maxDistances) -> bool;
+  static auto addMoves(std::vector<CompatibilityGroup>& groups, const Job& job,
+                       const typename Job::Option& option,
+                       const std::array<float, 2>& scaleFactors)
+      -> std::array<size_t, 2>;
 };
 NLOHMANN_JSON_SERIALIZE_ENUM(HeuristicPlacer::Config::Method,
                              {
