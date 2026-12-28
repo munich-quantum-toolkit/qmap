@@ -23,6 +23,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <tuple>
@@ -235,29 +236,34 @@ auto VertexMatchingPlacer::placeAtomsInStorageZone(
     const std::unordered_set<qc::Qubit>& reuseQubits,
     const TwoQubitGateLayer& nextTwoQubitGates) const -> Placement {
   const auto& arch = architecture_.get();
-  SiteSet occupied;
-  occupied.reserve(previousGatePlacement.size());
+  // An occupied site has no matching column.
+  SiteMap<std::optional<size_t>> indices;
+  indices.reserve(previousGatePlacement.size());
   const auto keep = selectAtomsToKeepInEntanglementZone(
       arch, previousGatePlacement, reuseQubits, nextTwoQubitGates);
   std::vector<qc::Qubit> returning;
   for (qc::Qubit q = 0; q < previousGatePlacement.size(); ++q) {
     const auto& site = previousGatePlacement[q];
     if (std::get<0>(site).get().isStorage()) {
-      occupied.insert(site);
+      indices.try_emplace(site);
     } else if (!reuseQubits.contains(q) && !keep.contains(q)) {
       returning.push_back(q);
     }
   }
 
+  if (returning.empty()) {
+    return previousGatePlacement;
+  }
+
   // Give every atom enough storage candidates for a full matching, even
   // when its initial site was in an entanglement zone.
-  SiteMap<size_t> indices;
   std::vector<Site> sites;
   const auto addVacancy = [&](const Site& site) {
-    if (!occupied.contains(site) &&
-        indices.try_emplace(site, sites.size()).second) {
+    const auto [it, added] = indices.try_emplace(site, sites.size());
+    if (added) {
       sites.push_back(site);
     }
+    return it->second;
   };
   for (const auto& site : initialPlacement) {
     if (std::get<0>(site).get().isStorage()) {
@@ -355,15 +361,8 @@ auto VertexMatchingPlacer::placeAtomsInStorageZone(
       for (auto r = box.top == 0 ? 0 : box.top - 1; r < bottom; ++r) {
         for (auto c = box.left == 0 ? 0 : box.left - 1; c < right; ++c) {
           const Site site{slm, r, c};
-          if (occupied.contains(site)) {
-            continue;
-          }
-          const auto [it, added] = indices.try_emplace(site, sites.size());
-          if (added) {
-            sites.push_back(site);
-          }
-          if (it->second >= nVacant) {
-            rowCosts.emplace_back(costOf(site), it->second);
+          if (const auto index = addVacancy(site); index && *index >= nVacant) {
+            rowCosts.emplace_back(costOf(site), *index);
           }
         }
       }
