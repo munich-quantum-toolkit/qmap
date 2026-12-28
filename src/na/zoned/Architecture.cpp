@@ -61,7 +61,7 @@ auto unsignedInteger(const JSON& object, const char* key, bool positive = false)
     -> std::size_t {
   const auto it = object.find(key);
   if (it == object.end() || !it->is_number_integer() ||
-      *it < (positive ? 1 : 0)) {
+      (!it->is_number_unsigned() && *it < 0) || (positive && *it == 0)) {
     throw std::invalid_argument(std::string(key) +
                                 (positive ? " must be a positive integer."
                                           : " must be a nonnegative integer."));

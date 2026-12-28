@@ -191,6 +191,7 @@ TEST_F(TwoZoneArchitectureTest, ImportCompilerSettings) {
 TEST(ArchitectureTest, ImportOrderedArraysAndZoneIds) {
   auto original = Architecture::fromFile(TEST_TWO_STORAGE_ARRAYS_ARCHITECTURE);
   original.playback.maxSpeed = 17.5;
+  original.storageZones[0]->id = std::numeric_limits<size_t>::max();
   std::swap(original.storageZones[0], original.storageZones[1]);
   const auto imported = Architecture::fromString(original.toString());
   EXPECT_EQ(imported.playback.maxSpeed, 17.5);
