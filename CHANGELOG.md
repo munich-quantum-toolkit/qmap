@@ -24,6 +24,8 @@ releases may include breaking changes.
 
 ### Changed
 
+- ⚡️ Group parallel atom moves without building conflict graphs ([#1304])
+  ([**@burgholzer**])
 - ⚡️ Speed up routing-agnostic placement by matching only candidate sites
   ([#1303]) ([**@burgholzer**])
 - ⚡️ Speed up routing-aware placement by sharing search state and reusing
@@ -433,6 +435,7 @@ _📚 Refer to the [GitHub Release Notes] for previous changelogs._
 
 <!-- PR links (sorted by PR number in descending order) -->
 
+[#1304]: https://github.com/munich-quantum-toolkit/qmap/pull/1304
 [#1303]: https://github.com/munich-quantum-toolkit/qmap/pull/1303
 [#1302]: https://github.com/munich-quantum-toolkit/qmap/pull/1302
 [#1286]: https://github.com/munich-quantum-toolkit/qmap/pull/1286
