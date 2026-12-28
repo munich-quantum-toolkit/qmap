@@ -18,12 +18,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <compare>
 #include <cstddef>
 #include <functional>
 #include <limits>
 #include <memory>
 #include <optional>
-#include <queue>
+#include <span>
 #include <stdexcept>
 #include <tuple>
 #include <unordered_map>
@@ -33,153 +34,108 @@
 
 namespace na::zoned {
 auto VertexMatchingPlacer::minimumWeightFullBipartiteMatching(
-    const std::vector<std::vector<std::optional<double>>>& costMatrix)
-    -> std::vector<std::size_t> {
-  const std::size_t sizeX = costMatrix.size();
-  if (sizeX == 0) {
-    return {};
-  }
-  const auto sizeY = costMatrix.front().size();
+    std::vector<Candidates> costs, const size_t sizeY) -> std::vector<size_t> {
+  const auto sizeX = costs.size();
   if (sizeX > sizeY) {
     throw std::invalid_argument(
         "A full matching needs at least as many columns as rows.");
   }
-  std::vector list(sizeX, std::vector<std::size_t>{});
-  for (std::size_t x = 0; x < sizeX; ++x) {
-    if (costMatrix[x].size() != sizeY) {
-      throw std::invalid_argument("Input matrix must be rectangular");
+  // Pop candidates in order of cost. The sorted tail of each row stays
+  // available for the next augmenting path.
+  std::vector<size_t> pending;
+  pending.reserve(sizeX);
+  for (auto& row : costs) {
+    if (std::ranges::any_of(
+            row, [sizeY](const auto& edge) { return edge.second >= sizeY; })) {
+      throw std::invalid_argument("Matching target out of range.");
     }
-    for (std::size_t y = 0; y < sizeY; ++y) {
-      if (costMatrix[x][y]) {
-        list[x].emplace_back(y);
-      }
-    }
-    if (list[x].empty()) {
-      throw std::invalid_argument("Input matrix must not contain empty rows");
-    }
-    std::sort(list[x].begin(), list[x].end(),
-              [x, &costMatrix](const std::size_t a, const std::size_t b) {
-                return costMatrix[x][a] < costMatrix[x][b];
-              });
+    std::ranges::make_heap(row, std::greater{});
+    pending.push_back(row.size());
   }
-  // initialize the set of free sources
-  std::vector freeSources(sizeX, true);
-  // initialize the set of free targets
-  std::vector freeDestinations(sizeY, true);
-  // initialize the matching
-  std::vector<std::optional<std::size_t>> invMatching(sizeY, std::nullopt);
-  std::size_t sizeMatching = 0;
-  std::vector quantitiesX(sizeX, 0.0);
-  std::vector quantitiesY(sizeY, 0.0);
-  std::vector potentialsX(sizeX, 0.0);
-  std::vector potentialsY(sizeY, 0.0);
-  double maxPotential = 0.0;
-  while (sizeMatching < sizeX) {
-    std::vector<std::size_t> pathSetX(sizeX, 0);
-    std::vector<std::size_t> pathSetY(sizeY, 0);
-    // items have the form (<special>, <x>, <y>, <cost>)
-    // if special, the iterator to the edge in list is stored in the
-    // optional
-    std::priority_queue<
-        std::tuple<double, std::size_t, std::size_t,
-                   std::optional<std::vector<std::size_t>::const_iterator>>,
-        std::vector<std::tuple<
-            double, std::size_t, std::size_t,
-            std::optional<std::vector<std::size_t>::const_iterator>>>,
-        std::greater<>>
-        queue{};
-    std::vector residueSetX = freeSources;
-    std::vector residueSetY(sizeY, false);
-    for (std::size_t x = 0; x < sizeX; ++x) {
-      if (residueSetX[x]) {
-        quantitiesX[x] = 0.0;
-        const auto listIt = list[x].cbegin();
-        const auto y = *listIt;
-        queue.emplace(quantitiesX[x] + *costMatrix[x][y] + potentialsX[x] -
-                          maxPotential,
-                      x, y, listIt);
-      }
-    }
-    std::size_t x = 0;
-    std::size_t y = 0;
-    while (true) {
-      // select regular item from queue
-      bool special = false;
-      do {
-        if (queue.empty()) {
-          throw std::invalid_argument("No full matching exists.");
+  // An unmatched vertex points one past the opposite side.
+  std::vector matching(sizeX, sizeY);
+  std::vector invMatching(sizeY, sizeX);
+  constexpr auto unseen = std::numeric_limits<double>::infinity();
+  std::vector<double> distance(sizeX + 1);
+  std::vector<double> potentialsX(sizeX);
+  std::vector<double> potentialsY(sizeY);
+  double maxTargetPotential = 0.0;
+  // A matched target leads straight to its source. All free targets
+  // lead to a single sink, so only one incoming edge per source is needed.
+  struct Edge {
+    double cost;
+    size_t source;
+    size_t target;
+    auto operator<=>(const Edge&) const = default;
+  };
+  std::vector<Edge> best(sizeX + 1);
+  std::vector<size_t> open;
+  const auto& sink = best.back();
+  for (size_t matched = 0; matched < sizeX; ++matched) {
+    std::ranges::fill(distance, unseen);
+    std::ranges::fill(best, Edge{unseen, sizeX, sizeY});
+    open.assign(1, sizeX);
+    const auto visit = [&](size_t x, double dist) {
+      distance[x] = dist;
+      auto& row = costs[x];
+      for (size_t i = row.size(); i > 0; --i) {
+        if (i == pending[x]) {
+          std::ranges::pop_heap(std::span(row).first(i), std::greater{});
+          --pending[x];
         }
-        const auto& itm = queue.top();
-        auto optIt = std::get<3>(itm);
-        special = optIt.has_value();
-        x = std::get<1>(itm);
-        y = std::get<2>(itm);
-        queue.pop();
-        if (special) {
-          if (list[x].back() != y) {
-            const auto w = *(++(*optIt));
-            queue.emplace(quantitiesX[x] + *costMatrix[x][w] + potentialsX[x] -
-                              maxPotential,
-                          x, w, *optIt);
-          }
-          queue.emplace(quantitiesX[x] + *costMatrix[x][y] + potentialsX[x] -
-                            potentialsY[y],
-                        x, y, std::nullopt);
-        }
-      } while (special || invMatching[y] == x);
-      // select regular item from queue - done
-      if (!residueSetY[y]) {
-        pathSetY[y] = x;
-        residueSetY[y] = true;
-        quantitiesY[y] = quantitiesX[x] + *costMatrix[x][y] + potentialsX[x] -
-                         potentialsY[y];
-        if (freeDestinations[y]) {
+        const auto [weight, y] = row[i - 1];
+        const auto value = dist + weight + potentialsX[x];
+        // Even the largest target potential cannot make later edges cheaper.
+        if (value - maxTargetPotential > sink.cost) {
           break;
         }
-        const auto v = *invMatching[y];
-        pathSetX[v] = y;
-        residueSetX[v] = true;
-        quantitiesX[v] = quantitiesY[y];
-        const auto itW = list[v].cbegin();
-        const auto w = *itW;
-        queue.emplace(quantitiesX[v] + *costMatrix[v][w] + potentialsX[v] -
-                          maxPotential,
-                      v, w, itW);
+        const auto next = invMatching[y];
+        const Edge edge{value - potentialsY[y], x, y};
+        if (edge.cost <= sink.cost && distance[next] == unseen &&
+            edge < best[next]) {
+          if (next != sizeX && best[next].cost == unseen) {
+            open.push_back(next);
+          }
+          best[next] = edge;
+        }
+      }
+    };
+    for (size_t x = 0; x < sizeX; ++x) {
+      if (matching[x] == sizeY) {
+        visit(x, 0.0);
       }
     }
-    // reset maxPotential and update quantities and potentials
-    // afterward maxPotential will have the correct value again
-    maxPotential = std::numeric_limits<double>::min();
-    for (std::size_t v = 0; v < sizeY; ++v) {
-      if (!residueSetY[v]) {
-        quantitiesY[v] = quantitiesY[y];
-      }
-      potentialsY[v] += quantitiesY[v];
-      maxPotential = std::max(potentialsY[v], maxPotential);
-    }
-    for (std::size_t v = 0; v < sizeX; ++v) {
-      if (!residueSetX[v]) {
-        quantitiesX[v] = quantitiesY[y];
-      }
-      potentialsX[v] += quantitiesX[v];
-      maxPotential = std::max(potentialsX[v], maxPotential);
-    }
-    freeDestinations[y] = false;
-    ++sizeMatching;
     while (true) {
-      x = pathSetY[y];
-      invMatching[y] = x;
-      if (freeSources[x]) {
-        freeSources[x] = false;
+      const auto next = std::ranges::min_element(
+          open, {}, [&](size_t x) -> const Edge& { return best[x]; });
+      const auto x = *next;
+      if (x == sizeX) {
         break;
       }
-      y = pathSetX[x];
+      *next = open.back();
+      open.pop_back();
+      visit(x, best[x].cost);
     }
-  }
-  std::vector<std::size_t> matching(sizeX, 0);
-  for (std::size_t y = 0; y < sizeY; ++y) {
-    if (const auto optX = invMatching[y]) {
-      matching[*optX] = y;
+    if (sink.cost == unseen) {
+      throw std::invalid_argument("No full matching exists.");
+    }
+    // A matched pair has the same distance at both ends. Cap unreached
+    // distances at the shortest path to a free target.
+    maxTargetPotential = 0.0;
+    for (size_t v = 0; v < sizeY; ++v) {
+      const auto x = invMatching[v];
+      const auto delta = distance[x] == unseen ? sink.cost : distance[x];
+      if (x != sizeX) {
+        potentialsX[x] += delta;
+      }
+      potentialsY[v] += delta;
+      maxTargetPotential = std::max(potentialsY[v], maxTargetPotential);
+    }
+    auto edge = sink;
+    while (edge.target != sizeY) {
+      matching[edge.source] = edge.target;
+      invMatching[edge.target] = edge.source;
+      edge = best[edge.source];
     }
   }
   return matching;
@@ -230,7 +186,7 @@ auto VertexMatchingPlacer::placeGatesInEntanglementZone(
 
   SiteMap<size_t> indices;
   std::vector<Site> pairs;
-  std::vector<std::vector<std::optional<double>>> costs;
+  std::vector<Candidates> costs;
   costs.reserve(moving.size());
   const PlacementWindow window{.minWidth = config_.windowSize,
                                .enabled = config_.useWindow};
@@ -241,7 +197,8 @@ auto VertexMatchingPlacer::placeGatesInEntanglementZone(
         arch.nearestEntanglementSite(first, r1, c1, second, r2, c2);
     const auto sameRow = arch.exactSLMLocation(first, r1, c1).second ==
                          arch.exactSLMLocation(second, r2, c2).second;
-    auto& costsForGate = costs.emplace_back(pairs.size());
+    auto& costsForGate = costs.emplace_back();
+    costsForGate.reserve(moving.size());
     window.visit(arch, nearest, occupied, moving.size(), [&](const Site& site) {
       const auto& [slm, row, col] = site;
       const auto& zone = *slm.get().entanglementZone_;
@@ -255,18 +212,16 @@ auto VertexMatchingPlacer::placeGatesInEntanglementZone(
       const auto [it, added] = indices.try_emplace(target, pairs.size());
       if (added) {
         pairs.push_back(target);
-        costsForGate.emplace_back();
       }
       const auto d1 = arch.distance(first, r1, c1, leftSLM, row, col);
       const auto d2 = arch.distance(second, r2, c2, rightSLM, row, col);
-      costsForGate[it->second] =
+      const auto cost =
           sameRow ? std::sqrt(std::max(d1, d2)) : std::sqrt(d1) + std::sqrt(d2);
+      costsForGate.emplace_back(cost, it->second);
     });
   }
-  for (auto& row : costs) {
-    row.resize(pairs.size());
-  }
-  const auto matching = minimumWeightFullBipartiteMatching(costs);
+  const auto matching =
+      minimumWeightFullBipartiteMatching(std::move(costs), pairs.size());
   for (size_t i = 0; i < matching.size(); ++i) {
     const auto& [left, right] = moving[i];
     placement[left] = pairs[matching[i]];
@@ -281,29 +236,34 @@ auto VertexMatchingPlacer::placeAtomsInStorageZone(
     const std::unordered_set<qc::Qubit>& reuseQubits,
     const TwoQubitGateLayer& nextTwoQubitGates) const -> Placement {
   const auto& arch = architecture_.get();
-  SiteSet occupied;
-  occupied.reserve(previousGatePlacement.size());
+  // An occupied site has no matching column.
+  SiteMap<std::optional<size_t>> indices;
+  indices.reserve(previousGatePlacement.size());
   const auto keep = selectAtomsToKeepInEntanglementZone(
       arch, previousGatePlacement, reuseQubits, nextTwoQubitGates);
   std::vector<qc::Qubit> returning;
   for (qc::Qubit q = 0; q < previousGatePlacement.size(); ++q) {
     const auto& site = previousGatePlacement[q];
     if (std::get<0>(site).get().isStorage()) {
-      occupied.insert(site);
+      indices.try_emplace(site);
     } else if (!reuseQubits.contains(q) && !keep.contains(q)) {
       returning.push_back(q);
     }
   }
 
+  if (returning.empty()) {
+    return previousGatePlacement;
+  }
+
   // Give every atom enough storage candidates for a full matching, even
   // when its initial site was in an entanglement zone.
-  SiteMap<size_t> indices;
   std::vector<Site> sites;
   const auto addVacancy = [&](const Site& site) {
-    if (!occupied.contains(site) &&
-        indices.try_emplace(site, sites.size()).second) {
+    const auto [it, added] = indices.try_emplace(site, sites.size());
+    if (added) {
       sites.push_back(site);
     }
+    return it->second;
   };
   for (const auto& site : initialPlacement) {
     if (std::get<0>(site).get().isStorage()) {
@@ -329,7 +289,7 @@ auto VertexMatchingPlacer::placeAtomsInStorageZone(
     }
   }
 
-  std::vector<std::vector<std::optional<double>>> costs;
+  std::vector<Candidates> costs;
   costs.reserve(returning.size());
   for (const auto q : returning) {
     const auto& [gateSLM, gateRow, gateCol] = previousGatePlacement[q];
@@ -389,9 +349,10 @@ auto VertexMatchingPlacer::placeAtomsInStorageZone(
       }
       return cost;
     };
-    auto& rowCosts = costs.emplace_back(sites.size());
+    auto& rowCosts = costs.emplace_back();
+    rowCosts.reserve(nVacant);
     for (size_t i = 0; i < nVacant; ++i) {
-      rowCosts[i] = costOf(sites[i]);
+      rowCosts.emplace_back(costOf(sites[i]), i);
     }
     for (const auto& [slm, box] : boxes) {
       // Include a one-site margin on each side.
@@ -400,25 +361,15 @@ auto VertexMatchingPlacer::placeAtomsInStorageZone(
       for (auto r = box.top == 0 ? 0 : box.top - 1; r < bottom; ++r) {
         for (auto c = box.left == 0 ? 0 : box.left - 1; c < right; ++c) {
           const Site site{slm, r, c};
-          if (occupied.contains(site)) {
-            continue;
-          }
-          const auto [it, added] = indices.try_emplace(site, sites.size());
-          if (added) {
-            sites.push_back(site);
-            rowCosts.emplace_back();
-          }
-          if (it->second >= nVacant) {
-            rowCosts[it->second] = costOf(site);
+          if (const auto index = addVacancy(site); index && *index >= nVacant) {
+            rowCosts.emplace_back(costOf(site), *index);
           }
         }
       }
     }
   }
-  for (auto& row : costs) {
-    row.resize(sites.size());
-  }
-  const auto matching = minimumWeightFullBipartiteMatching(costs);
+  const auto matching =
+      minimumWeightFullBipartiteMatching(std::move(costs), sites.size());
   auto placement = previousGatePlacement;
   for (size_t i = 0; i < matching.size(); ++i) {
     placement[returning[i]] = sites[matching[i]];

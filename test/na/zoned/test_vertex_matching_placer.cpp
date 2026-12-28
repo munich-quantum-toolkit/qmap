@@ -15,7 +15,6 @@
 #include <gmock/gmock-more-matchers.h>
 #include <gtest/gtest.h>
 #include <map>
-#include <optional>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -195,10 +194,8 @@ TEST(VertexMatchingPlacerTest, MinimumWeightFullBipartiteMatching1) {
   //   ┌─┴─┐ ┌─┴─┐ ┌─┴─┐ ┌─┴─┐ ┌─┴─┐
   //   │ 0 │ │ 1 │ │ 2 │ │ 3 │ │ 4 │ <-- SINKS
   //   └───┘ └───┘ └───┘ └───┘ └───┘
-  const std::vector<std::vector<std::optional<double>>> costMatrix{
-      /* 0 -> */ {2, 1, 3, std::nullopt, std::nullopt},
-      /* 1 -> */ {std::nullopt, 2, 4, 4, std::nullopt},
-      /* 2 -> */ {std::nullopt, std::nullopt, std::nullopt, 2, 3}};
+  const std::vector<VertexMatchingPlacer::Candidates> costs{
+      {{2, 0}, {1, 1}, {3, 2}}, {{2, 1}, {4, 2}, {4, 3}}, {{2, 3}, {3, 4}}};
   // The result should be the following (unique) minimum weight full matching
   // and has weight 2 + 2 + 2 = 6:
   //         ┌───┐ ┌───┐ ┌───┐
@@ -211,7 +208,7 @@ TEST(VertexMatchingPlacerTest, MinimumWeightFullBipartiteMatching1) {
   //   │ 0 │ │ 1 │ │ 2 │ │ 3 │ │ 4 │ <-- SINKS
   //   └───┘ └───┘ └───┘ └───┘ └───┘
   const auto matching =
-      VertexMatchingPlacer::minimumWeightFullBipartiteMatching(costMatrix);
+      VertexMatchingPlacer::minimumWeightFullBipartiteMatching(costs, 5);
   EXPECT_THAT(matching, ::testing::ElementsAre(0, 1, 3));
 }
 TEST(VertexMatchingPlacerTest, MinimumWeightFullBipartiteMatching2) {
@@ -226,10 +223,8 @@ TEST(VertexMatchingPlacerTest, MinimumWeightFullBipartiteMatching2) {
   //   ┌─┴─┐ ┌─┴─┐ ┌─┴─┐ ┌─┴─┐ ┌─┴─┐
   //   │ 0 │ │ 1 │ │ 2 │ │ 3 │ │ 4 │ <-- SINKS
   //   └───┘ └───┘ └───┘ └───┘ └───┘
-  const std::vector<std::vector<std::optional<double>>> costMatrix{
-      /* 0 -> */ {3, 3, 1, std::nullopt, std::nullopt},
-      /* 1 -> */ {std::nullopt, 2, 1, 1, std::nullopt},
-      /* 2 -> */ {std::nullopt, std::nullopt, std::nullopt, 1, 3}};
+  const std::vector<VertexMatchingPlacer::Candidates> costs{
+      {{3, 0}, {3, 1}, {1, 2}}, {{2, 1}, {1, 2}, {1, 3}}, {{1, 3}, {3, 4}}};
   // The result should be the following (unique) minimum weight full matching
   // and has weight 1 + 2 + 1 = 4:
   //         ┌───┐ ┌───┐ ┌───┐
@@ -242,34 +237,39 @@ TEST(VertexMatchingPlacerTest, MinimumWeightFullBipartiteMatching2) {
   //   │ 0 │ │ 1 │ │ 2 │ │ 3 │ │ 4 │ <-- SINKS
   //   └───┘ └───┘ └───┘ └───┘ └───┘
   const auto matching =
-      VertexMatchingPlacer::minimumWeightFullBipartiteMatching(costMatrix);
+      VertexMatchingPlacer::minimumWeightFullBipartiteMatching(costs, 5);
   EXPECT_THAT(matching, ::testing::ElementsAre(2, 1, 3));
+
+  // The last source forces both earlier assignments to move.
+  const auto tied = VertexMatchingPlacer::minimumWeightFullBipartiteMatching(
+      {{{0, 0}, {0, 1}}, {{0, 1}, {1, 2}}, {{0, 0}}}, 3);
+  EXPECT_THAT(tied, ::testing::ElementsAre(1, 2, 0));
 }
 TEST(VertexMatchingPlacerTest, MinimumWeightFullBipartiteMatchingEmpty) {
-  EXPECT_THAT(VertexMatchingPlacer::minimumWeightFullBipartiteMatching({}),
+  EXPECT_THAT(VertexMatchingPlacer::minimumWeightFullBipartiteMatching({}, 0),
               ::testing::IsEmpty());
 }
 TEST(VertexMatchingPlacerTest, MinimumWeightFullBipartiteMatchingExceptions) {
   // Both sources have an edge, but only to the same destination.
   EXPECT_THROW(std::ignore =
                    VertexMatchingPlacer::minimumWeightFullBipartiteMatching(
-                       {{0, std::nullopt}, {1, std::nullopt}}),
+                       {{{0, 0}}, {{1, 0}}}, 2),
+               std::invalid_argument);
+  EXPECT_THROW(std::ignore =
+                   VertexMatchingPlacer::minimumWeightFullBipartiteMatching(
+                       {{{0, 0}}, {{0, 0}}}, 1),
                std::invalid_argument);
   EXPECT_THROW(
       std::ignore =
-          VertexMatchingPlacer::minimumWeightFullBipartiteMatching({{0}, {0}}),
+          VertexMatchingPlacer::minimumWeightFullBipartiteMatching({{}}, 1),
       std::invalid_argument);
   EXPECT_THROW(std::ignore =
                    VertexMatchingPlacer::minimumWeightFullBipartiteMatching(
-                       {{std::nullopt}}),
+                       {{{0, 0}}, {}}, 2),
                std::invalid_argument);
   EXPECT_THROW(std::ignore =
                    VertexMatchingPlacer::minimumWeightFullBipartiteMatching(
-                       {{0, std::nullopt}, {std::nullopt, std::nullopt}}),
-               std::invalid_argument);
-  EXPECT_THROW(std::ignore =
-                   VertexMatchingPlacer::minimumWeightFullBipartiteMatching(
-                       {{0, std::nullopt}, {0}}),
+                       {{{0, 0}}, {{0, 2}}}, 2),
                std::invalid_argument);
 }
 } // namespace na::zoned
