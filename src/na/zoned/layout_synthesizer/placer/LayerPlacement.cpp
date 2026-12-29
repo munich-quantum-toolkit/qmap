@@ -22,8 +22,8 @@
 #include <vector>
 
 namespace na::zoned {
-void separateCZPairs(const Architecture& arch, const TwoQubitGateLayer& gates,
-                     Placement& placement) {
+void reassignCZTrapPairs(const Architecture& arch,
+                         const TwoQubitGateLayer& gates, Placement& placement) {
   if (gates.size() < 2) {
     return;
   }

@@ -138,7 +138,7 @@ private:
   explicit Compiler(const Architecture& architecture)
       : Compiler(architecture, {}) {}
 
-  /// Check whether a CZ layer must be split to avoid unintended interactions.
+  /// Check whether the current placement would couple an unintended pair.
   [[nodiscard]] auto hasCZConflict(const Placement& placement,
                                    const TwoQubitGateLayer& gates) const
       -> bool {
@@ -197,7 +197,16 @@ private:
     return false;
   }
 
-  /// @return Whether any CZ layer was split and needs a new placement.
+  /**
+   * @brief Split CZ layers that still couple unintended pairs after placement.
+   * @details Insert an empty single-qubit layer between the two halves to
+   * preserve the order of the surrounding gates.
+   * @param layers Decomposed gate layers to update in place.
+   * @param placement The initial placement and the placements during and
+   * after each CZ layer.
+   * @return true if any layer was split. The compiler must then repeat reuse
+   * analysis, placement, and routing.
+   */
   [[nodiscard]] auto
   splitConflictingCZLayers(DecompositionResult& layers,
                            const std::vector<Placement>& placement) const
