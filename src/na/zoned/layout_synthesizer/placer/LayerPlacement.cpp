@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <ranges>
 #include <span>
 #include <stdexcept>
 #include <tuple>
@@ -134,6 +135,24 @@ struct Pulse {
                    occupied.end());
     return std::max(best, tryInitial(true));
   }
+
+  // Even a complete pair can hold two idle atoms. Retry with only the
+  // current layer's operands before filling the gaps.
+  auto fitActive(const TwoQubitGateLayer& gates) -> bool {
+    if (2 * gates.size() == initial.size()) {
+      return false;
+    }
+    occupied.clear();
+    for (const auto q : gates | std::views::join) {
+      const auto& [slm, row, col] = initial[q];
+      if (slm.get().isEntanglement() &&
+          reserve(initial[q], arch.otherEntanglementSite(slm, row, col)) &&
+          occupied.size() == 2 * gates.size()) {
+        return true;
+      }
+    }
+    return !occupied.empty() && fill(gates.size()) == gates.size();
+  }
 };
 } // namespace
 
@@ -160,7 +179,7 @@ void DecompositionResult::splitCZLayers(const Architecture& arch,
   for (size_t i = 0; i < cz.size(); ++i) {
     result.singleQubitLayers.push_back(std::move(single[i]));
     auto& gates = cz[i];
-    if (gates.size() <= capacity) {
+    if (gates.size() <= capacity || Pulse{arch, initial}.fitActive(gates)) {
       result.twoQubitLayers.push_back(std::move(gates));
       continue;
     }
@@ -198,7 +217,7 @@ void reassignCZTrapPairs(const Architecture& arch, const Placement& initial,
   // A central pair can block both ends of a row. Retry without fixed pairs.
   if (pulse.fill(gates.size()) < gates.size()) {
     pulse.occupied.clear();
-    if (pulse.fill(gates.size()) < gates.size()) {
+    if (pulse.fill(gates.size()) < gates.size() && !pulse.fitActive(gates)) {
       throw std::invalid_argument(
           "Too few independent trap pairs for the CZ layer.");
     }

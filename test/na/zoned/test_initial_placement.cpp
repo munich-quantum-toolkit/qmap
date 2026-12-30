@@ -48,15 +48,15 @@ TYPED_TEST(InitialPlacementTest, AvoidUnintendedCZPairs) {
   config.schedulerConfig.maxFillingFactor = 1;
   const auto check = [&](const Architecture& arch, size_t pulses,
                          const std::vector<SiteAddress>& sites = {},
-                         std::optional<double> maxDistance = std::nullopt) {
+                         std::optional<double> maxDistance = std::nullopt,
+                         qc::Qubit idle = 0) {
     SCOPED_TRACE(::testing::Message()
                  << arch.name << ", radius = " << arch.playback.interaction
                  << ", initial sites = " << sites.size());
     const auto width = sites.empty() ? 4U : sites.size();
     qc::QuantumComputation circuit(width);
     TwoQubitGateLayer expected;
-    // For odd widths the first atom is idle.
-    for (qc::Qubit q = width % 2; q < width; q += 2) {
+    for (qc::Qubit q = idle; q < width; q += 2) {
       circuit.cz(q, q + 1);
       expected.push_back({q, q + 1});
     }
@@ -185,10 +185,13 @@ TYPED_TEST(InitialPlacementTest, AvoidUnintendedCZPairs) {
   initial = {{1, 0, 0}, {2, 0, 0}, {1, 0, 4}, {2, 0, 4}, {1, 2, 2},
              {2, 2, 2}, {1, 4, 0}, {2, 4, 0}, {1, 4, 4}, {2, 4, 4}};
   const auto dense = Architecture::fromJSON(spec);
-  // An idle atom beside the first corner must not block the five pairs.
+  // Idle atoms beside the first corner must not block the five pairs,
+  // even when they occupy both traps.
   auto withIdle = initial;
   withIdle.insert(withIdle.begin(), SiteAddress{1, 1, 1});
-  check(dense, 1, withIdle);
+  check(dense, 1, withIdle, std::nullopt, 1);
+  withIdle.insert(withIdle.begin(), SiteAddress{2, 1, 1});
+  check(dense, 1, withIdle, std::nullopt, 2);
 
   check(dense, 1, initial, 0);
 
@@ -196,6 +199,8 @@ TYPED_TEST(InitialPlacementTest, AvoidUnintendedCZPairs) {
   initial[4] = {0, 0, 0};
   initial[5] = {0, 0, 1};
   check(dense, 1, initial);
+  initial.insert(initial.begin(), {{1, 1, 1}, {2, 1, 1}});
+  check(dense, 1, initial, std::nullopt, 2);
 }
 
 TYPED_TEST(InitialPlacementTest, RejectSplitWithoutStorage) {
