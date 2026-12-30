@@ -66,7 +66,14 @@ struct DecompositionResult {
   /// Layers of two-qubit gates (consumed by analyzeReuse() and synthesize()).
   std::vector<TwoQubitGateLayer> twoQubitLayers;
 
-  /// Divide wide CZ layers into balanced pulses before analyzing atom reuse.
-  void splitCZLayers(const Architecture& arch);
+  /**
+   * @brief Split wide CZ layers into balanced pulses before reuse analysis.
+   * @details Balancing limits how many idle atoms need storage. Empty
+   * single-qubit layers between pulses preserve gate order.
+   * @param arch The trap arrays and interaction radius.
+   * @param initial The initial placement, which may fit more independent pairs
+   * than either grid scan finds.
+   */
+  void splitCZLayers(const Architecture& arch, const Placement& initial);
 };
 } // namespace na::zoned

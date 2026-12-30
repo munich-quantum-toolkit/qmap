@@ -29,6 +29,7 @@
 #include <gtest/gtest.h>
 #include <iterator>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <ranges>
 #include <set>
 #include <stdexcept>
@@ -46,7 +47,8 @@ TYPED_TEST(InitialPlacementTest, AvoidUnintendedCZPairs) {
   typename TypeParam::Config config;
   config.schedulerConfig.maxFillingFactor = 1;
   const auto check = [&](const Architecture& arch, size_t pulses,
-                         const std::vector<SiteAddress>& sites = {}) {
+                         const std::vector<SiteAddress>& sites = {},
+                         std::optional<double> maxDistance = std::nullopt) {
     SCOPED_TRACE(::testing::Message()
                  << arch.name << ", radius = " << arch.playback.interaction
                  << ", initial sites = " << sites.size());
@@ -82,6 +84,10 @@ TYPED_TEST(InitialPlacementTest, AvoidUnintendedCZPairs) {
         const auto before = pairs.size();
         for (qc::Qubit i = 0; i < atoms.size(); ++i) {
           const auto a = location(i);
+          if (maxDistance) {
+            const auto start = program.getInitialLocations().at(atoms[i].get());
+            EXPECT_LE(Location::distance(start, a), *maxDistance);
+          }
           for (qc::Qubit j = i + 1; j < atoms.size(); ++j) {
             const auto b = location(j);
             if (zones.front()->contains(a) && zones.front()->contains(b) &&
@@ -104,6 +110,10 @@ TYPED_TEST(InitialPlacementTest, AvoidUnintendedCZPairs) {
   grid.playback.interaction = 10;
   check(grid, 1);
   check(grid, 1, {{1, 0, 0}, {2, 0, 0}, {1, 1, 0}, {2, 1, 0}});
+
+  // Both nearby pairs are safe, 13 µm away vertically and at most 2 µm
+  // horizontally.
+  check(grid, 1, {{0, 19, 6}, {0, 19, 7}, {0, 19, 14}, {0, 19, 15}}, 14);
 
   auto arch = Architecture::fromFile(TEST_TWO_STORAGE_ARRAYS_ARCHITECTURE);
   check(arch, 1);
@@ -162,6 +172,18 @@ TYPED_TEST(InitialPlacementTest, AvoidUnintendedCZPairs) {
   }
   initial.resize(6);
   check(Architecture::fromJSON(spec), 1, initial);
+
+  // The four corners and the center already fit in one pulse. Splitting
+  // would leave at least six atoms idle with only four storage traps.
+  spec = grid.toJSON();
+  spec["distance"]["interaction"] = 25;
+  spec["storage"][0].update({{"rows", 1}, {"columns", 4}});
+  for (auto& array : spec["array_pairs"][0]["arrays"]) {
+    array.update({{"rows", 5}, {"columns", 5}});
+  }
+  initial = {{1, 0, 0}, {2, 0, 0}, {1, 0, 4}, {2, 0, 4}, {1, 2, 2},
+             {2, 2, 2}, {1, 4, 0}, {2, 4, 0}, {1, 4, 4}, {2, 4, 4}};
+  check(Architecture::fromJSON(spec), 1, initial, 0);
 }
 
 TYPED_TEST(InitialPlacementTest, RejectSplitWithoutStorage) {

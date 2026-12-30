@@ -48,7 +48,8 @@ auto independentPairs(const Architecture& arch) -> bool {
 // previously selected traps, including those on other arrays.
 struct Pulse {
   const Architecture& arch;
-  Placement occupied;
+  const Placement& initial;
+  Placement occupied{};
 
   auto conflicts(const Site& site) const -> bool {
     const auto& [slm, row, col] = site;
@@ -68,8 +69,7 @@ struct Pulse {
     return true;
   }
 
-  // Keep the new sites only if the entire layer fits. Otherwise report
-  // the largest pulse found so the compiler can split the layer.
+  // Try to fit the whole layer, or report the largest pulse found.
   auto fill(size_t gates) -> size_t {
     // Start at an edge even when the file lists a central array first.
     std::vector<const SLM*> arrays;
@@ -95,12 +95,22 @@ struct Pulse {
       occupied.erase(occupied.begin() + static_cast<std::ptrdiff_t>(fixed),
                      occupied.end());
     }
-    return best;
+    // A valid initial placement can be denser than either grid scan.
+    for (const auto& site : initial) {
+      const auto& [slm, row, col] = site;
+      if (slm.get().isEntanglement() &&
+          reserve(site, arch.otherEntanglementSite(slm, row, col)) &&
+          occupied.size() == 2 * gates) {
+        return gates;
+      }
+    }
+    return std::max(best, occupied.size() / 2);
   }
 };
 } // namespace
 
-void DecompositionResult::splitCZLayers(const Architecture& arch) {
+void DecompositionResult::splitCZLayers(const Architecture& arch,
+                                        const Placement& initial) {
   auto& [single, cz] = *this;
   if (cz.empty() || independentPairs(arch)) {
     return;
@@ -110,7 +120,7 @@ void DecompositionResult::splitCZLayers(const Architecture& arch) {
   if (width < 2) {
     return;
   }
-  const auto capacity = Pulse{arch, {}}.fill(width);
+  const auto capacity = Pulse{arch, initial}.fill(width);
   if (capacity == 0) {
     throw std::invalid_argument("No trap pair available for CZ gates.");
   }
@@ -141,54 +151,58 @@ void DecompositionResult::splitCZLayers(const Architecture& arch) {
   *this = std::move(result);
 }
 
+void reassignCZTrapPairs(const Architecture& arch, const Placement& initial,
+                         const TwoQubitGateLayer& gates, Placement& sites) {
+  if (gates.size() < 2 || independentPairs(arch)) {
+    return;
+  }
+  Pulse pulse{arch, initial};
+  TwoQubitGateLayer displaced;
+  for (const auto& gate : gates) {
+    if (!pulse.reserve(sites[gate[0]], sites[gate[1]])) {
+      displaced.push_back(gate);
+    }
+  }
+  if (displaced.empty()) {
+    return;
+  }
+  auto next = pulse.occupied.size();
+  // A central pair can block both ends of a row. Retry without fixed pairs.
+  if (pulse.fill(gates.size()) < gates.size()) {
+    pulse.occupied.clear();
+    if (pulse.fill(gates.size()) < gates.size()) {
+      throw std::invalid_argument(
+          "Too few independent trap pairs for the CZ layer.");
+    }
+    next = 0;
+    displaced = gates;
+  }
+  for (const auto& [a, b] : displaced) {
+    sites[a] = pulse.occupied[next++];
+    sites[b] = pulse.occupied[next++];
+  }
+}
+
 GatePlacement::GatePlacement(const Architecture& arch,
                              const Placement& previous,
                              const TwoQubitGateLayer& gates)
     : sites(previous) {
   std::vector<bool> active(sites.size());
-  Pulse pulse{arch, {}};
-  const bool constrained = gates.size() > 1 && !independentPairs(arch);
   for (const auto& gate : gates) {
     active[gate[0]] = active[gate[1]] = true;
-    const auto tryAnchor = [&](qc::Qubit q, qc::Qubit partner) {
-      const auto& [slm, row, col] = previous[q];
-      if (!slm.get().isEntanglement() || reserved.contains(previous[q])) {
-        return false;
-      }
-      const auto other = arch.otherEntanglementSite(slm, row, col);
-      if (constrained) {
-        if (!pulse.reserve(previous[q], other)) {
-          return false;
-        }
-      } else {
-        reserved.insert(previous[q]);
-        reserved.insert(other);
-      }
-      sites[partner] = other;
-      return true;
-    };
-    const auto [a, b] = gate;
-    if (!tryAnchor(a, b) && !tryAnchor(b, a)) {
+    const auto anchor = std::ranges::find_if(gate, [&](const auto q) {
+      return std::get<0>(previous[q]).get().isEntanglement() &&
+             !reserved.contains(previous[q]);
+    });
+    if (anchor == gate.end()) {
       unplaced.push_back(gate);
+      continue;
     }
-  }
-  if (constrained && !unplaced.empty()) {
-    auto next = pulse.occupied.size();
-    // A reused pair can block both ends of a row. Retry without anchors.
-    if (pulse.fill(gates.size()) < gates.size()) {
-      pulse.occupied.clear();
-      if (next == 0 || pulse.fill(gates.size()) < gates.size()) {
-        throw std::invalid_argument(
-            "Too few independent trap pairs for the CZ layer.");
-      }
-      next = 0;
-      unplaced = gates;
-    }
-    for (const auto& [a, b] : unplaced) {
-      sites[a] = pulse.occupied[next++];
-      sites[b] = pulse.occupied[next++];
-    }
-    unplaced.clear();
+    const auto& [slm, row, col] = previous[*anchor];
+    const auto partner = gate[0] == *anchor ? gate[1] : gate[0];
+    sites[partner] = arch.otherEntanglementSite(slm, row, col);
+    reserved.insert(previous[*anchor]);
+    reserved.insert(sites[partner]);
   }
 
   // At a global CZ, all idle atoms must be in storage. Active atoms vacate

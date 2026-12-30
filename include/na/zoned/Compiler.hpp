@@ -288,7 +288,7 @@ public:
     SPDLOG_DEBUG("Decomposing...");
     const auto decomposingStart = std::chrono::system_clock::now();
     auto layers = SELF.decompose(singleQubitGateLayers, twoQubitGateLayers);
-    layers.splitCZLayers(architecture);
+    layers.splitCZLayers(architecture, initialPlacement);
     const auto decomposingEnd = std::chrono::system_clock::now();
     statistics_.decomposingTime =
         std::chrono::duration_cast<std::chrono::microseconds>(decomposingEnd -

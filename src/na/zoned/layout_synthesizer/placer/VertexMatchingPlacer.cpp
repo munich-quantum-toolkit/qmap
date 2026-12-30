@@ -391,8 +391,14 @@ auto VertexMatchingPlacer::place(
   if (twoQubitGateLayers.empty()) {
     return placement;
   }
-  placement.push_back(placeGatesInEntanglementZone(placement.front(),
-                                                   twoQubitGateLayers.front()));
+  const auto placeGates = [&](const Placement& previous,
+                              const TwoQubitGateLayer& gates) {
+    auto sites = placeGatesInEntanglementZone(previous, gates);
+    reassignCZTrapPairs(architecture_.get(), placement.front(), gates, sites);
+    return sites;
+  };
+  placement.push_back(
+      placeGates(placement.front(), twoQubitGateLayers.front()));
 
   SiteSet fixedSites;
   if (!config_.dynamicPlacement) {
@@ -422,10 +428,10 @@ auto VertexMatchingPlacer::place(
   for (size_t layer = 1; layer < twoQubitGateLayers.size(); ++layer) {
     const auto& next = twoQubitGateLayers[layer];
     auto storage = store({}, next);
-    auto gates = placeGatesInEntanglementZone(storage, next);
+    auto gates = placeGates(storage, next);
     if (const auto& reuse = reuseQubits[layer - 1]; !reuse.empty()) {
       auto reusedStorage = store(reuse, next);
-      auto reusedGates = placeGatesInEntanglementZone(reusedStorage, next);
+      auto reusedGates = placeGates(reusedStorage, next);
       if (fidelity(reusedStorage, reusedGates) >=
           costAtomTransfer_ * fidelity(storage, gates)) {
         storage = std::move(reusedStorage);
