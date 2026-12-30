@@ -190,6 +190,15 @@ TYPED_TEST(InitialPlacementTest, AvoidUnintendedCZPairs) {
   auto withIdle = initial;
   withIdle.insert(withIdle.begin(), SiteAddress{1, 1, 1});
   check(dense, 1, withIdle, std::nullopt, 1);
+
+  // The idle atom blocks the center when three active pairs each
+  // have only one atom in the entanglement zone.
+  auto partial = withIdle;
+  partial[3] = {0, 0, 0};
+  partial[5] = {0, 0, 1};
+  partial[7] = {0, 0, 2};
+  check(dense, 1, partial, std::nullopt, 1);
+
   withIdle.insert(withIdle.begin(), SiteAddress{2, 1, 1});
   check(dense, 1, withIdle, std::nullopt, 2);
 
