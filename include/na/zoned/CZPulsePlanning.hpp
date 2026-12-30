@@ -16,8 +16,9 @@
 namespace na::zoned {
 /**
  * @brief Split wide CZ layers into balanced pulses before reuse analysis.
- * @details Balancing limits how many idle atoms need storage. Empty
- * single-qubit layers between pulses preserve gate order.
+ * @details The compiler distributes the gates evenly across pulses to limit
+ * how many idle atoms need storage at once. Empty single-qubit layers between
+ * pulses preserve gate order.
  * @param arch The trap arrays and interaction radius.
  * @param initial The initial placement, which may fit more independent pairs
  * than either grid scan finds.

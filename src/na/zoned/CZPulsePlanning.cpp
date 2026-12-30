@@ -24,7 +24,7 @@
 
 namespace na::zoned {
 namespace {
-auto independentPairs(const Architecture& arch) -> bool {
+auto areIndependentPairs(const Architecture& arch) -> bool {
   const auto radius = arch.playback.interaction;
   if (arch.entanglementZones.size() != 1) {
     return false;
@@ -43,8 +43,11 @@ auto independentPairs(const Architecture& arch) -> bool {
           gap(dy, a.location.second, b.location.second) > radius);
 }
 
-// Grow a pulse one pair at a time, checking both traps against all
-// previously selected traps, including those on other arrays.
+/**
+ * @brief Select independent trap pairs for one global CZ pulse.
+ * @details Both traps of each new pair must lie outside the interaction
+ * radius of all previously selected traps, including those on other arrays.
+ */
 struct Pulse {
   const Architecture& arch;
   const Placement& initial;
@@ -68,7 +71,14 @@ struct Pulse {
     return true;
   }
 
-  // Try both scan directions from the same fixed pairs.
+  /**
+   * @brief Scan the arrays by row, then by column if needed.
+   * @details Both scans start with the same reserved pairs. If neither scan
+   * fits all gates, only those pairs remain reserved.
+   * @param gates The number of CZ gates to fit in the pulse.
+   * @param arrays The first array of each array pair in scan order.
+   * @return The largest number of gates that either scan could fit.
+   */
   auto scan(size_t gates, const std::vector<const SLM*>& arrays) -> size_t {
     const auto fixed = occupied.size();
     size_t best = 0;
@@ -134,8 +144,13 @@ struct Pulse {
     return std::max(best, tryInitial(traps));
   }
 
-  // Even a complete pair can hold two idle atoms. Retry with only the
-  // current layer's operands before filling the gaps.
+  /**
+   * @brief Retry placement from the initial sites of the active atoms.
+   * @details Two idle atoms can occupy both traps of a pair. Reserve pairs
+   * for active atoms first, then fill the gaps.
+   * @param gates The CZ gates in the current layer.
+   * @return True if the retry placed all gates in one pulse.
+   */
   auto fitActive(const TwoQubitGateLayer& gates) -> bool {
     if (2 * gates.size() == initial.size()) {
       return false;
@@ -157,7 +172,7 @@ struct Pulse {
 void splitCZLayers(const Architecture& arch, const Placement& initial,
                    DecompositionResult& layers) {
   auto& [single, cz] = layers;
-  if (cz.empty() || independentPairs(arch)) {
+  if (cz.empty() || areIndependentPairs(arch)) {
     return;
   }
   const auto width =
@@ -198,7 +213,7 @@ void splitCZLayers(const Architecture& arch, const Placement& initial,
 
 void reassignCZTrapPairs(const Architecture& arch, const Placement& initial,
                          const TwoQubitGateLayer& gates, Placement& sites) {
-  if (gates.size() < 2 || independentPairs(arch)) {
+  if (gates.size() < 2 || areIndependentPairs(arch)) {
     return;
   }
   Pulse pulse{arch, initial};

@@ -596,7 +596,7 @@ public:
           active.at(entry->second.id) = entry->first;
         }
       }
-      // Between transfers the same atoms stay loaded and AOD lines keep
+      // Between transfers, the same atoms stay loaded, and AOD lines keep
       // their order. Move directly to the alignment for the next batch.
       emitMove(columns, rows);
 

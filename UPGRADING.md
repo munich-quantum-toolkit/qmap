@@ -40,8 +40,8 @@ compiled program.
 In C++, `Architecture::nearestStorageSite` now returns a `Site` by value. Store
 the result by value instead of taking its address.
 
-Both zoned compilers may split a CZ layer to avoid unintended interactions. Make
-sure storage can hold all idle atoms during each pulse.
+Both zoned compilers may now split a CZ layer to avoid unintended interactions.
+Make sure storage can hold all idle atoms during each pulse.
 
 Both zoned compilers now reject unsupported input gates before scheduling when
 the architecture declares its native gates. To enable this check, add
