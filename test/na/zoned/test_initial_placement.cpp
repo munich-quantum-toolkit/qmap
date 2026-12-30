@@ -183,7 +183,8 @@ TYPED_TEST(InitialPlacementTest, AvoidUnintendedCZPairs) {
   }
   initial = {{1, 0, 0}, {2, 0, 0}, {1, 0, 4}, {2, 0, 4}, {1, 2, 2},
              {2, 2, 2}, {1, 4, 0}, {2, 4, 0}, {1, 4, 4}, {2, 4, 4}};
-  check(Architecture::fromJSON(spec), 1, initial, 0);
+  const auto dense = Architecture::fromJSON(spec);
+  check(dense, 1, initial, 0);
 }
 
 TYPED_TEST(InitialPlacementTest, RejectSplitWithoutStorage) {

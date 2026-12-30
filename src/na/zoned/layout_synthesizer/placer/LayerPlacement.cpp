@@ -69,17 +69,10 @@ struct Pulse {
     return true;
   }
 
-  // Try to fit the whole layer, or report the largest pulse found.
-  auto fill(size_t gates) -> size_t {
-    // Start at an edge even when the file lists a central array first.
-    std::vector<const SLM*> arrays;
-    for (const auto& zone : arch.entanglementZones) {
-      arrays.push_back(&zone->front());
-    }
-    std::ranges::sort(arrays, {}, &SLM::location);
-    // A staggered layout can fit more gates in one direction than the other.
-    size_t best = 0;
+  // Try both scan directions from the same fixed pairs.
+  auto scan(size_t gates, const std::vector<const SLM*>& arrays) -> size_t {
     const auto fixed = occupied.size();
+    size_t best = 0;
     for (const bool byColumn : {false, true}) {
       for (const auto* array : arrays) {
         const auto& [a, b] = *array->entanglementZone_;
@@ -95,16 +88,36 @@ struct Pulse {
       occupied.erase(occupied.begin() + static_cast<std::ptrdiff_t>(fixed),
                      occupied.end());
     }
-    // A valid initial placement can be denser than either grid scan.
-    for (const auto& site : initial) {
-      const auto& [slm, row, col] = site;
-      if (slm.get().isEntanglement() &&
-          reserve(site, arch.otherEntanglementSite(slm, row, col)) &&
-          occupied.size() == 2 * gates) {
-        return gates;
-      }
+    return best;
+  }
+
+  auto fill(size_t gates) -> size_t {
+    // Start at an edge even when the file lists a central array first.
+    std::vector<const SLM*> arrays;
+    for (const auto& zone : arch.entanglementZones) {
+      arrays.push_back(&zone->front());
     }
-    return std::max(best, occupied.size() / 2);
+    std::ranges::sort(arrays, {}, &SLM::location);
+    auto best = scan(gates, arrays);
+    if (best == gates) {
+      return gates;
+    }
+
+    const auto fixed = occupied.size();
+    const auto tryInitial = [&]() {
+      for (const auto& site : initial) {
+        const auto& [slm, row, col] = site;
+        if (!slm.get().isEntanglement()) {
+          continue;
+        }
+        const auto other = arch.otherEntanglementSite(slm, row, col);
+        if (reserve(site, other) && occupied.size() == 2 * gates) {
+          return gates;
+        }
+      }
+      return occupied.size() == fixed ? size_t{0} : occupied.size() / 2;
+    };
+    return std::max(best, tryInitial());
   }
 };
 } // namespace
