@@ -33,14 +33,6 @@ struct GatePlacement {
 };
 
 /**
- * @brief Reassign CZ gates to other trap pairs within the same layer.
- * @details If the placer cannot fit all gates in one pulse, leave the
- * placement unchanged so the compiler can split the layer.
- */
-void reassignCZTrapPairs(const Architecture& arch,
-                         const TwoQubitGateLayer& gates, Placement& placement);
-
-/**
  * @brief Select atoms to stay in entanglement traps when storage is too small.
  * @details Prefer atoms eligible for reuse, then operands of the next CZ layer.
  */

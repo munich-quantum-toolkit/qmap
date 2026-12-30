@@ -753,7 +753,6 @@ auto HeuristicPlacer::place(
                            : twoQubitGateLayers[layer + 1];
     placement.push_back(
         placeGatesInEntanglementZone(placement.back(), gates, reuse, next));
-    reassignCZTrapPairs(architecture_.get(), gates, placement.back());
     placement.push_back(
         placeAtomsInStorageZone(placement.back(), reuse, gates, next));
     SPDLOG_DEBUG("Placed layer: {}", layer);

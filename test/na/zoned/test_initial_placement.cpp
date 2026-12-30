@@ -45,15 +45,19 @@ TYPED_TEST_SUITE(InitialPlacementTest, Compilers);
 TYPED_TEST(InitialPlacementTest, AvoidUnintendedCZPairs) {
   typename TypeParam::Config config;
   config.schedulerConfig.maxFillingFactor = 1;
-  qc::QuantumComputation circuit(4);
-  circuit.cz(0, 1);
-  circuit.cz(2, 3);
-  circuit.rz(0.5, 3);
   const auto check = [&](const Architecture& arch, size_t pulses,
                          const std::vector<SiteAddress>& sites = {}) {
     SCOPED_TRACE(::testing::Message()
                  << arch.name << ", radius = " << arch.playback.interaction
                  << ", initial sites = " << sites.size());
+    const auto width = sites.empty() ? 4U : sites.size();
+    qc::QuantumComputation circuit(width);
+    TwoQubitGateLayer expected;
+    for (qc::Qubit q = 0; q < width; q += 2) {
+      circuit.cz(q, q + 1);
+      expected.push_back({q, q + 1});
+    }
+    circuit.rz(0.5, 3);
     TypeParam compiler(arch, config);
     const NAComputation program = sites.empty()
                                       ? compiler.compile(circuit)
@@ -61,7 +65,7 @@ TYPED_TEST(InitialPlacementTest, AvoidUnintendedCZPairs) {
     const auto [valid, reason] = program.validate();
     ASSERT_TRUE(valid) << reason;
     const auto& atoms = program.getAtoms();
-    ASSERT_EQ(atoms.size(), 4U);
+    ASSERT_EQ(atoms.size(), width);
     TwoQubitGateLayer pairs;
     size_t count = 0;
     std::vector<size_t> rotations;
@@ -74,7 +78,7 @@ TYPED_TEST(InitialPlacementTest, AvoidUnintendedCZPairs) {
         const auto location = [&](size_t q) {
           return program.getLocationOfAtomAfterOperation(*atoms[q], *op);
         };
-        // All four atoms can be active even if a third pair interacts.
+        // Count actual interactions, including pairs at the radius.
         const auto before = pairs.size();
         for (qc::Qubit i = 0; i < atoms.size(); ++i) {
           const auto a = location(i);
@@ -92,8 +96,7 @@ TYPED_TEST(InitialPlacementTest, AvoidUnintendedCZPairs) {
     }
     EXPECT_EQ(count, pulses);
     EXPECT_THAT(rotations, ::testing::ElementsAre(pulses));
-    EXPECT_THAT(pairs, ::testing::UnorderedElementsAre(QubitPair{0, 1},
-                                                       QubitPair{2, 3}));
+    EXPECT_THAT(pairs, ::testing::UnorderedElementsAreArray(expected));
   };
 
   // At 10 µm, neighboring pairs in a row or column interact.
@@ -115,6 +118,22 @@ TYPED_TEST(InitialPlacementTest, AvoidUnintendedCZPairs) {
   spec["zones"][0]["to"][0] = 30;
   check(Architecture::fromJSON(spec), 1,
         {{2, 0, 1}, {3, 0, 1}, {2, 0, 0}, {3, 0, 0}});
+
+  // With twelve storage traps each pulse needs at least three gates.
+  // Three pulses of three fit, but splitting in half leaves too many idle
+  // atoms.
+  spec = arch.toJSON();
+  spec["distance"]["interaction"] = 22;
+  spec["zones"][0]["to"][0] = 102;
+  std::vector<SiteAddress> initial;
+  for (size_t i = 0; i < 9; ++i) {
+    initial.push_back({2, 0, i});
+    initial.push_back({3, 0, i});
+  }
+  for (auto& array : spec["array_pairs"][0]["arrays"]) {
+    array["columns"] = 9;
+  }
+  check(Architecture::fromJSON(spec), 3, initial);
 }
 
 TYPED_TEST(InitialPlacementTest, RejectSplitWithoutStorage) {

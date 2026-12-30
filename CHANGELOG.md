@@ -56,7 +56,7 @@ releases may include breaking changes.
 ### Fixed
 
 - 🐛 Prevent global CZ pulses from coupling unintended pairs in both zoned
-  compilers ([#1305]) ([**@denialhaag**])
+  compilers ([#1305]) ([**@denialhaag**], [**@burgholzer**])
 - 🐛 Fill storage arrays in order during automatic placement in both zoned
   compilers ([#1269], [#1283]) ([**@denialhaag**], [**@burgholzer**])
 - 🐛 Correct the direction of $V$ and $V^\dagger$ rotations in both zoned

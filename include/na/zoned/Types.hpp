@@ -65,5 +65,8 @@ struct DecompositionResult {
   std::vector<SingleQubitGateLayer> singleQubitLayers;
   /// Layers of two-qubit gates (consumed by analyzeReuse() and synthesize()).
   std::vector<TwoQubitGateLayer> twoQubitLayers;
+
+  /// Divide wide CZ layers into balanced pulses before analyzing atom reuse.
+  void splitCZLayers(const Architecture& arch);
 };
 } // namespace na::zoned
