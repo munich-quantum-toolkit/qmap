@@ -11,6 +11,7 @@
 #pragma once
 
 #include "Architecture.hpp"
+#include "CZPulsePlanning.hpp"
 #include "NativeGates.hpp"
 #include "Types.hpp"
 #include "code_generator/CodeGenerator.hpp"
@@ -288,7 +289,7 @@ public:
     SPDLOG_DEBUG("Decomposing...");
     const auto decomposingStart = std::chrono::system_clock::now();
     auto layers = SELF.decompose(singleQubitGateLayers, twoQubitGateLayers);
-    layers.splitCZLayers(architecture, initialPlacement);
+    splitCZLayers(architecture, initialPlacement, layers);
     const auto decomposingEnd = std::chrono::system_clock::now();
     statistics_.decomposingTime =
         std::chrono::duration_cast<std::chrono::microseconds>(decomposingEnd -

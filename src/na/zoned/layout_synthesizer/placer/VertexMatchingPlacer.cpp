@@ -14,6 +14,7 @@
 #include "PlacementWindow.hpp"
 #include "ir/Definitions.hpp"
 #include "na/zoned/Architecture.hpp"
+#include "na/zoned/CZPulsePlanning.hpp"
 #include "na/zoned/Types.hpp"
 
 #include <algorithm>
