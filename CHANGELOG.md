@@ -24,6 +24,8 @@ releases may include breaking changes.
 
 ### Changed
 
+- ⚡️ Combine consecutive atom moves between loads and stores in both zoned
+  compilers ([#1305]) ([**@burgholzer**])
 - ⚡️ Group parallel atom moves without building conflict graphs ([#1304])
   ([**@burgholzer**])
 - ⚡️ Speed up routing-agnostic placement by matching only candidate sites

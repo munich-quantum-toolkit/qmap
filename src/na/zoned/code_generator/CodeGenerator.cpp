@@ -587,7 +587,6 @@ public:
       const auto batch = transfer == Transfer::Load
                              ? packLoad(lines, it, active, spacing)
                              : packStore(it, active, targets, spacing);
-      emitMove(columns, rows);
       for (const auto qubit : line.qubits) {
         alignPerpendicular(qubit, false);
       }
@@ -596,6 +595,8 @@ public:
           active.at(entry->second.id) = entry->first;
         }
       }
+      // Between transfers the same atoms stay loaded and AOD lines keep
+      // their order. Move directly to the alignment for the next batch.
       emitMove(columns, rows);
 
       const auto qubits = batchedQubits(batch);
@@ -608,7 +609,6 @@ public:
           active.erase(entry->second.id);
         }
       }
-      emitMove(columns, rows);
     }
   }
 };
