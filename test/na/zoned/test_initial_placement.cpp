@@ -27,6 +27,7 @@
 #include <fstream>
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
+#include <initializer_list>
 #include <iterator>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -49,7 +50,8 @@ TYPED_TEST(InitialPlacementTest, AvoidUnintendedCZPairs) {
   const auto check = [&](const Architecture& arch, size_t pulses,
                          const std::vector<SiteAddress>& sites = {},
                          std::optional<double> maxDistance = std::nullopt,
-                         qc::Qubit idle = 0) {
+                         qc::Qubit idle = 0,
+                         std::initializer_list<size_t> stationary = {}) {
     SCOPED_TRACE(::testing::Message()
                  << arch.name << ", radius = " << arch.playback.interaction
                  << ", initial sites = " << sites.size());
@@ -81,6 +83,10 @@ TYPED_TEST(InitialPlacementTest, AvoidUnintendedCZPairs) {
         const auto location = [&](size_t q) {
           return program.getLocationOfAtomAfterOperation(*atoms[q], *op);
         };
+        for (const auto q : stationary) {
+          EXPECT_EQ(location(q),
+                    program.getInitialLocations().at(atoms[q].get()));
+        }
         // Count actual interactions, including pairs at the radius.
         const auto before = pairs.size();
         for (qc::Qubit i = 0; i < atoms.size(); ++i) {
@@ -203,6 +209,15 @@ TYPED_TEST(InitialPlacementTest, AvoidUnintendedCZPairs) {
   check(dense, 1, withIdle, std::nullopt, 2);
 
   check(dense, 1, initial, 0);
+
+  // Keep the two corner atoms in place when reassigning the other gates.
+  spec["storage"][0]["columns"] = 12;
+  auto corners = initial;
+  size_t col = 0;
+  for (const auto q : {0U, 2U, 3U, 4U, 5U, 6U, 8U, 9U}) {
+    corners[q] = {0, 0, col++};
+  }
+  check(Architecture::fromJSON(spec), 1, corners, std::nullopt, 0, {1, 7});
 
   // The four occupied corners leave the center free for a pair in storage.
   initial[4] = {0, 0, 0};

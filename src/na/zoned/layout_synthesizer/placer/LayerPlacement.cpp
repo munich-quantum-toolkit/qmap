@@ -205,26 +205,44 @@ void reassignCZTrapPairs(const Architecture& arch, const Placement& initial,
   }
   Pulse pulse{arch, initial};
   TwoQubitGateLayer displaced;
-  for (const auto& gate : gates) {
-    if (!pulse.reserve(sites[gate[0]], sites[gate[1]])) {
-      displaced.push_back(gate);
+  const auto keep = [&](bool anchoredOnly) {
+    pulse.occupied.clear();
+    displaced.clear();
+    for (const auto& gate : gates) {
+      const auto [a, b] = gate;
+      if ((anchoredOnly && sites[a] != initial[a] && sites[b] != initial[b]) ||
+          !pulse.reserve(sites[a], sites[b])) {
+        displaced.push_back(gate);
+      }
     }
-  }
-  if (displaced.empty()) {
-    return;
-  }
-  auto next = pulse.occupied.size();
-  // A central pair can block both ends of a row. Retry without fixed pairs.
-  if (pulse.fill(gates.size()) < gates.size()) {
+    return displaced.empty() || (!pulse.occupied.empty() &&
+                                 pulse.fill(gates.size()) == gates.size());
+  };
+
+  // Before reassigning the whole layer, try to leave all active atoms
+  // already in entanglement traps in place.
+  const auto canStay = [&](const auto q) {
+    return sites[q] == initial[q] || std::get<0>(initial[q]).get().isStorage();
+  };
+  const bool compatible = keep(false);
+  const bool anchored =
+      !compatible && std::ranges::all_of(gates | std::views::join, canStay) &&
+      keep(true);
+  if (!compatible && !anchored) {
     pulse.occupied.clear();
     if (pulse.fill(gates.size()) < gates.size() && !pulse.fitActive(gates)) {
       throw std::invalid_argument(
           "Too few independent trap pairs for the CZ layer.");
     }
-    next = 0;
     displaced = gates;
   }
+  auto next = 2 * (gates.size() - displaced.size());
   for (const auto& [a, b] : displaced) {
+    // Preserve the placer's choice of array for each moving atom.
+    if (anchored &&
+        std::get<0>(sites[a]) == std::get<0>(pulse.occupied[next + 1])) {
+      std::swap(pulse.occupied[next], pulse.occupied[next + 1]);
+    }
     sites[a] = pulse.occupied[next++];
     sites[b] = pulse.occupied[next++];
   }
