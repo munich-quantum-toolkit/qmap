@@ -55,7 +55,8 @@ TYPED_TEST(InitialPlacementTest, AvoidUnintendedCZPairs) {
     const auto width = sites.empty() ? 4U : sites.size();
     qc::QuantumComputation circuit(width);
     TwoQubitGateLayer expected;
-    for (qc::Qubit q = 0; q < width; q += 2) {
+    // For odd widths the first atom is idle.
+    for (qc::Qubit q = width % 2; q < width; q += 2) {
       circuit.cz(q, q + 1);
       expected.push_back({q, q + 1});
     }
@@ -184,6 +185,11 @@ TYPED_TEST(InitialPlacementTest, AvoidUnintendedCZPairs) {
   initial = {{1, 0, 0}, {2, 0, 0}, {1, 0, 4}, {2, 0, 4}, {1, 2, 2},
              {2, 2, 2}, {1, 4, 0}, {2, 4, 0}, {1, 4, 4}, {2, 4, 4}};
   const auto dense = Architecture::fromJSON(spec);
+  // An idle atom beside the first corner must not block the five pairs.
+  auto withIdle = initial;
+  withIdle.insert(withIdle.begin(), SiteAddress{1, 1, 1});
+  check(dense, 1, withIdle);
+
   check(dense, 1, initial, 0);
 
   // The four occupied corners leave the center free for a pair in storage.

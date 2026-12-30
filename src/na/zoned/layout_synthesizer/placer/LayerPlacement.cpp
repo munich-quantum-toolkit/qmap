@@ -104,13 +104,19 @@ struct Pulse {
     }
 
     const auto fixed = occupied.size();
-    const auto tryInitial = [&]() {
+    SiteSet traps;
+    const auto tryInitial = [&](bool completeOnly) {
       for (const auto& site : initial) {
         const auto& [slm, row, col] = site;
         if (!slm.get().isEntanglement()) {
           continue;
         }
         const auto other = arch.otherEntanglementSite(slm, row, col);
+        if (!completeOnly) {
+          traps.insert(site);
+        } else if (!traps.contains(other)) {
+          continue;
+        }
         if (reserve(site, other) && occupied.size() == 2 * gates) {
           return gates;
         }
@@ -118,7 +124,15 @@ struct Pulse {
       // Fill the gaps around the initial pairs with free trap pairs.
       return occupied.size() == fixed ? size_t{0} : scan(gates, arrays);
     };
-    return std::max(best, tryInitial());
+    best = std::max(best, tryInitial(false));
+    if (best == gates || traps.empty()) {
+      return best;
+    }
+    // A lone atom can block a complete pair. Retry with only the pairs
+    // that have both traps occupied.
+    occupied.erase(occupied.begin() + static_cast<std::ptrdiff_t>(fixed),
+                   occupied.end());
+    return std::max(best, tryInitial(true));
   }
 };
 } // namespace
