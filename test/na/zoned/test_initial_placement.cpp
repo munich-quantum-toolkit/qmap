@@ -185,6 +185,11 @@ TYPED_TEST(InitialPlacementTest, AvoidUnintendedCZPairs) {
              {2, 2, 2}, {1, 4, 0}, {2, 4, 0}, {1, 4, 4}, {2, 4, 4}};
   const auto dense = Architecture::fromJSON(spec);
   check(dense, 1, initial, 0);
+
+  // The four occupied corners leave the center free for a pair in storage.
+  initial[4] = {0, 0, 0};
+  initial[5] = {0, 0, 1};
+  check(dense, 1, initial);
 }
 
 TYPED_TEST(InitialPlacementTest, RejectSplitWithoutStorage) {

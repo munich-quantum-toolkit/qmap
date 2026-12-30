@@ -115,7 +115,8 @@ struct Pulse {
           return gates;
         }
       }
-      return occupied.size() == fixed ? size_t{0} : occupied.size() / 2;
+      // Fill the gaps around the initial pairs with free trap pairs.
+      return occupied.size() == fixed ? size_t{0} : scan(gates, arrays);
     };
     return std::max(best, tryInitial());
   }
