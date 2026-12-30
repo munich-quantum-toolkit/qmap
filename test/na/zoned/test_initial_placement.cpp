@@ -119,6 +119,24 @@ TYPED_TEST(InitialPlacementTest, AvoidUnintendedCZPairs) {
   check(Architecture::fromJSON(spec), 1,
         {{2, 0, 1}, {3, 0, 1}, {2, 0, 0}, {3, 0, 0}});
 
+  // The middle pair blocks both ends even if it is on another array.
+  auto& zones = spec["array_pairs"];
+  for (auto& array : zones[0]["arrays"]) {
+    array["columns"] = 1;
+  }
+  for (const int x : {15, 27}) {
+    auto pair = zones.front();
+    pair["id"] = x;
+    for (auto& array : pair["arrays"]) {
+      const auto id = array["id"].get<int>();
+      array["id"] = x + id;
+      array["origin"][0] = x + 2 * (id - 2);
+    }
+    zones.push_back(pair);
+  }
+  std::swap(zones[0], zones[1]);
+  check(Architecture::fromJSON(spec), 1);
+
   // With twelve storage traps each pulse needs at least three gates.
   // Three pulses of three fit, but splitting in half leaves too many idle
   // atoms.
@@ -134,6 +152,16 @@ TYPED_TEST(InitialPlacementTest, AvoidUnintendedCZPairs) {
     array["columns"] = 9;
   }
   check(Architecture::fromJSON(spec), 3, initial);
+
+  // At 24 µm, columns 0, 2 and 4 fit only on alternating rows.
+  spec["distance"]["interaction"] = 24;
+  spec["zones"][0]["to"] = {55, 36};
+  for (auto& array : spec["array_pairs"][0]["arrays"]) {
+    array["columns"] = 5;
+    array["rows"] = 2;
+  }
+  initial.resize(6);
+  check(Architecture::fromJSON(spec), 1, initial);
 }
 
 TYPED_TEST(InitialPlacementTest, RejectSplitWithoutStorage) {

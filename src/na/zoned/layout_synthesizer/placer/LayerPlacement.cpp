@@ -68,16 +68,34 @@ struct Pulse {
     return true;
   }
 
+  // Keep the new sites only if the entire layer fits. Otherwise report
+  // the largest pulse found so the compiler can split the layer.
   auto fill(size_t gates) -> size_t {
+    // Start at an edge even when the file lists a central array first.
+    std::vector<const SLM*> arrays;
     for (const auto& zone : arch.entanglementZones) {
-      for (const auto& [slm, row, col] : zone->front().sites()) {
-        if (reserve({slm, row, col}, {zone->back(), row, col}) &&
-            occupied.size() == 2 * gates) {
-          return gates;
+      arrays.push_back(&zone->front());
+    }
+    std::ranges::sort(arrays, {}, &SLM::location);
+    // A staggered layout can fit more gates in one direction than the other.
+    size_t best = 0;
+    const auto fixed = occupied.size();
+    for (const bool byColumn : {false, true}) {
+      for (const auto* array : arrays) {
+        const auto& [a, b] = *array->entanglementZone_;
+        for (size_t i = 0; i < a.nRows * a.nCols; ++i) {
+          const auto r = byColumn ? i % a.nRows : i / a.nCols;
+          const auto c = byColumn ? i / a.nRows : i % a.nCols;
+          if (reserve({a, r, c}, {b, r, c}) && occupied.size() == 2 * gates) {
+            return gates;
+          }
         }
       }
+      best = std::max(best, occupied.size() / 2);
+      occupied.erase(occupied.begin() + static_cast<std::ptrdiff_t>(fixed),
+                     occupied.end());
     }
-    return occupied.size() / 2;
+    return best;
   }
 };
 } // namespace
