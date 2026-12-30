@@ -508,7 +508,8 @@ class RearrangementGenerator {
       }
     }
     if (!atoms.empty()) {
-      code_.emplaceBack<NAComputationMoveOperation>(atoms, destinations);
+      code_.emplaceBack<NAComputationMoveOperation>(std::move(atoms),
+                                                    std::move(destinations));
     }
   }
 
@@ -526,9 +527,9 @@ class RearrangementGenerator {
       }
     }
     if (transfer == Transfer::Load) {
-      code_.emplaceBack<NAComputationLoadOperation>(atoms);
+      code_.emplaceBack<NAComputationLoadOperation>(std::move(atoms));
     } else {
-      code_.emplaceBack<NAComputationStoreOperation>(atoms);
+      code_.emplaceBack<NAComputationStoreOperation>(std::move(atoms));
     }
   }
 
