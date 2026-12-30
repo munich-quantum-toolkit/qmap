@@ -105,35 +105,35 @@ struct Pulse {
     }
 
     const auto fixed = occupied.size();
-    SiteSet traps;
-    const auto tryInitial = [&](bool completeOnly) {
-      for (const auto& site : initial) {
+    auto sites = std::views::filter(initial, [](const Site& site) {
+      return std::get<0>(site).get().isEntanglement();
+    });
+    const auto tryInitial = [&](const SiteSet& traps) {
+      for (const auto& site : sites) {
         const auto& [slm, row, col] = site;
-        if (!slm.get().isEntanglement()) {
-          continue;
-        }
         const auto other = arch.otherEntanglementSite(slm, row, col);
-        if (!completeOnly) {
-          traps.insert(site);
-        } else if (!traps.contains(other)) {
-          continue;
-        }
-        if (reserve(site, other) && occupied.size() == 2 * gates) {
+        if ((traps.empty() || traps.contains(other)) && reserve(site, other) &&
+            occupied.size() == 2 * gates) {
           return gates;
         }
       }
-      // Fill the gaps around the initial pairs with free trap pairs.
       return occupied.size() == fixed ? size_t{0} : scan(gates, arrays);
     };
-    best = std::max(best, tryInitial(false));
-    if (best == gates || traps.empty()) {
+    best = std::max(best, tryInitial({}));
+    if (best == gates || occupied.size() == fixed) {
       return best;
     }
-    // A lone atom can block a complete pair. Retry with only the pairs
-    // that have both traps occupied.
+
+    // Removing lone atoms only changes the scan if we reserved one.
+    const SiteSet traps(sites.begin(), sites.end());
+    const auto seeds = std::span(occupied).subspan(fixed);
+    if (std::ranges::all_of(
+            seeds, [&](const Site& site) { return traps.contains(site); })) {
+      return best;
+    }
     occupied.erase(occupied.begin() + static_cast<std::ptrdiff_t>(fixed),
                    occupied.end());
-    return std::max(best, tryInitial(true));
+    return std::max(best, tryInitial(traps));
   }
 
   // Even a complete pair can hold two idle atoms. Retry with only the
