@@ -14,6 +14,7 @@
 #include "PlacementWindow.hpp"
 #include "ir/Definitions.hpp"
 #include "na/zoned/Architecture.hpp"
+#include "na/zoned/CZPulsePlanning.hpp"
 
 #include <algorithm>
 #include <array>
@@ -753,6 +754,8 @@ auto HeuristicPlacer::place(
                            : twoQubitGateLayers[layer + 1];
     placement.push_back(
         placeGatesInEntanglementZone(placement.back(), gates, reuse, next));
+    reassignCZTrapPairs(architecture_.get(), placement.front(), gates,
+                        placement.back());
     placement.push_back(
         placeAtomsInStorageZone(placement.back(), reuse, gates, next));
     SPDLOG_DEBUG("Placed layer: {}", layer);

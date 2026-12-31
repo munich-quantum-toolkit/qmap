@@ -11,6 +11,7 @@
 #pragma once
 
 #include "Architecture.hpp"
+#include "CZPulsePlanning.hpp"
 #include "NativeGates.hpp"
 #include "Types.hpp"
 #include "code_generator/CodeGenerator.hpp"
@@ -287,9 +288,8 @@ public:
 
     SPDLOG_DEBUG("Decomposing...");
     const auto decomposingStart = std::chrono::system_clock::now();
-    const auto& [decomposedSingleQubitGateLayers,
-                 decomposedTwoQubitGateLayers] =
-        SELF.decompose(singleQubitGateLayers, twoQubitGateLayers);
+    auto layers = SELF.decompose(singleQubitGateLayers, twoQubitGateLayers);
+    splitCZLayers(architecture, initialPlacement, layers);
     const auto decomposingEnd = std::chrono::system_clock::now();
     statistics_.decomposingTime =
         std::chrono::duration_cast<std::chrono::microseconds>(decomposingEnd -
@@ -299,7 +299,7 @@ public:
 
     SPDLOG_DEBUG("Analyzing reuse...");
     const auto reuseAnalysisStart = std::chrono::system_clock::now();
-    const auto& reuseQubits = SELF.analyzeReuse(decomposedTwoQubitGateLayers);
+    const auto& reuseQubits = SELF.analyzeReuse(layers.twoQubitLayers);
     const auto reuseAnalysisEnd = std::chrono::system_clock::now();
     statistics_.reuseAnalysisTime =
         std::chrono::duration_cast<std::chrono::microseconds>(
@@ -310,7 +310,7 @@ public:
     SPDLOG_DEBUG("Synthesizing layout...");
     const auto layoutSynthesisStart = std::chrono::system_clock::now();
     const auto& [placement, routing] = LayoutSynthesizer::synthesize(
-        std::move(initialPlacement), decomposedTwoQubitGateLayers, reuseQubits);
+        std::move(initialPlacement), layers.twoQubitLayers, reuseQubits);
     const auto layoutSynthesisEnd = std::chrono::system_clock::now();
     statistics_.layoutSynthesisTime =
         std::chrono::duration_cast<std::chrono::microseconds>(
@@ -323,13 +323,11 @@ public:
 
     SPDLOG_DEBUG("Generating code...");
     const auto codeGenerationStart = std::chrono::system_clock::now();
-    for (std::size_t layer = 0; layer < decomposedTwoQubitGateLayers.size();
-         ++layer) {
-      validateCZLayer(placement[2 * layer + 1],
-                      decomposedTwoQubitGateLayers[layer]);
+    for (std::size_t layer = 0; layer < layers.twoQubitLayers.size(); ++layer) {
+      validateCZLayer(placement[2 * layer + 1], layers.twoQubitLayers[layer]);
     }
     NAComputation code =
-        SELF.generate(decomposedSingleQubitGateLayers, placement, routing);
+        SELF.generate(layers.singleQubitLayers, placement, routing);
     const auto codeGenerationEnd = std::chrono::system_clock::now();
     assert(code.validate().first);
     statistics_.codeGenerationTime =

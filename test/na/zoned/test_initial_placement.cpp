@@ -8,15 +8,18 @@
  * Licensed under the MIT License
  */
 
+#include "ir/Definitions.hpp"
 #include "ir/QuantumComputation.hpp"
 #include "na/ir/NAComputation.hpp"
 #include "na/ir/entities/Location.hpp"
 #include "na/ir/operations/NAComputationGlobalCZOperation.hpp"
 #include "na/ir/operations/NAComputationLoadOperation.hpp"
+#include "na/ir/operations/NAComputationLocalRZOperation.hpp"
 #include "na/ir/operations/NAComputationOperation.hpp"
 #include "na/ir/operations/NAComputationStoreOperation.hpp"
 #include "na/zoned/Architecture.hpp"
 #include "na/zoned/Compiler.hpp"
+#include "na/zoned/Types.hpp"
 
 #include <algorithm>
 #include <array>
@@ -24,8 +27,10 @@
 #include <fstream>
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
+#include <initializer_list>
 #include <iterator>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <ranges>
 #include <set>
 #include <stdexcept>
@@ -39,22 +44,207 @@ using Compilers =
     ::testing::Types<RoutingAgnosticCompiler, RoutingAwareCompiler>;
 TYPED_TEST_SUITE(InitialPlacementTest, Compilers);
 
-TYPED_TEST(InitialPlacementTest, RejectUnintendedCZPairs) {
-  auto architecture =
-      Architecture::fromFile(TEST_TWO_STORAGE_ARRAYS_ARCHITECTURE);
-  architecture.playback.interaction = 10;
+TYPED_TEST(InitialPlacementTest, AvoidUnintendedCZPairs) {
   typename TypeParam::Config config;
   config.schedulerConfig.maxFillingFactor = 1;
-  TypeParam compiler(architecture, config);
+  const auto check = [&](const Architecture& arch, size_t pulses,
+                         const std::vector<SiteAddress>& sites = {},
+                         std::optional<double> maxDistance = std::nullopt,
+                         qc::Qubit idle = 0,
+                         std::initializer_list<size_t> stationary = {}) {
+    SCOPED_TRACE(::testing::Message()
+                 << arch.name << ", radius = " << arch.playback.interaction
+                 << ", initial sites = " << sites.size());
+    const auto width = sites.empty() ? 4U : sites.size();
+    qc::QuantumComputation circuit(width);
+    TwoQubitGateLayer expected;
+    for (qc::Qubit q = idle; q < width; q += 2) {
+      circuit.cz(q, q + 1);
+      expected.push_back({q, q + 1});
+    }
+    circuit.rz(0.5, 3);
+    TypeParam compiler(arch, config);
+    const NAComputation program = sites.empty()
+                                      ? compiler.compile(circuit)
+                                      : compiler.compile(circuit, sites);
+    const auto [valid, reason] = program.validate();
+    ASSERT_TRUE(valid) << reason;
+    const auto& atoms = program.getAtoms();
+    ASSERT_EQ(atoms.size(), width);
+    TwoQubitGateLayer pairs;
+    size_t count = 0;
+    std::vector<size_t> rotations;
+    for (const auto& op : program) {
+      if (op->is<NAComputationLocalRZOperation>()) {
+        rotations.push_back(count);
+      } else if (op->is<NAComputationGlobalCZOperation>()) {
+        const auto& zones = op->as<NAComputationGlobalCZOperation>().getZones();
+        ASSERT_EQ(zones.size(), 1U);
+        const auto location = [&](size_t q) {
+          return program.getLocationOfAtomAfterOperation(*atoms[q], *op);
+        };
+        for (const auto q : stationary) {
+          EXPECT_EQ(location(q),
+                    program.getInitialLocations().at(atoms[q].get()));
+        }
+        // Count actual interactions, including pairs at the radius.
+        const auto before = pairs.size();
+        for (qc::Qubit i = 0; i < atoms.size(); ++i) {
+          const auto a = location(i);
+          if (maxDistance) {
+            const auto start = program.getInitialLocations().at(atoms[i].get());
+            EXPECT_LE(Location::distance(start, a), *maxDistance);
+          }
+          for (qc::Qubit j = i + 1; j < atoms.size(); ++j) {
+            const auto b = location(j);
+            if (zones.front()->contains(a) && zones.front()->contains(b) &&
+                Location::distance(a, b) <= arch.playback.interaction) {
+              pairs.push_back({i, j});
+            }
+          }
+        }
+        EXPECT_GT(pairs.size(), before);
+        ++count;
+      }
+    }
+    EXPECT_EQ(count, pulses);
+    EXPECT_THAT(rotations, ::testing::ElementsAre(pulses));
+    EXPECT_THAT(pairs, ::testing::UnorderedElementsAreArray(expected));
+  };
+
+  // At 10 µm, neighboring pairs in a row or column interact.
+  auto grid = Architecture::fromFile(TEST_GRID_ARCHITECTURE);
+  grid.playback.interaction = 10;
+  check(grid, 1);
+  check(grid, 1, {{1, 0, 0}, {2, 0, 0}, {1, 1, 0}, {2, 1, 0}});
+
+  // Both nearby pairs are safe, 13 µm away vertically and at most 2 µm
+  // horizontally.
+  check(grid, 1, {{0, 19, 6}, {0, 19, 7}, {0, 19, 14}, {0, 19, 15}}, 14);
+
+  auto arch = Architecture::fromFile(TEST_TWO_STORAGE_ARRAYS_ARCHITECTURE);
+  check(arch, 1);
+  arch.playback.interaction = 10;
+  check(arch, 2);
+
+  // With a third column, moving both gates to the ends permits one pulse.
+  auto spec = arch.toJSON();
+  for (auto& array : spec["array_pairs"][0]["arrays"]) {
+    array["columns"] = 3;
+  }
+  spec["zones"][0]["to"][0] = 30;
+  check(Architecture::fromJSON(spec), 1,
+        {{2, 0, 1}, {3, 0, 1}, {2, 0, 0}, {3, 0, 0}});
+
+  // The middle pair blocks both ends even if it is on another array.
+  auto& zones = spec["array_pairs"];
+  for (auto& array : zones[0]["arrays"]) {
+    array["columns"] = 1;
+  }
+  for (const int x : {15, 27}) {
+    auto pair = zones.front();
+    pair["id"] = x;
+    for (auto& array : pair["arrays"]) {
+      const auto id = array["id"].get<int>();
+      array["id"] = x + id;
+      array["origin"][0] = x + 2 * (id - 2);
+    }
+    zones.push_back(pair);
+  }
+  std::swap(zones[0], zones[1]);
+  check(Architecture::fromJSON(spec), 1);
+
+  // With twelve storage traps each pulse needs at least three gates.
+  // Three pulses of three fit, but splitting in half leaves too many idle
+  // atoms.
+  spec = arch.toJSON();
+  spec["distance"]["interaction"] = 22;
+  spec["zones"][0]["to"][0] = 102;
+  std::vector<SiteAddress> initial;
+  for (size_t i = 0; i < 9; ++i) {
+    initial.push_back({2, 0, i});
+    initial.push_back({3, 0, i});
+  }
+  for (auto& array : spec["array_pairs"][0]["arrays"]) {
+    array["columns"] = 9;
+  }
+  check(Architecture::fromJSON(spec), 3, initial);
+
+  // At 24 µm, columns 0, 2 and 4 fit only on alternating rows.
+  spec["distance"]["interaction"] = 24;
+  spec["zones"][0]["to"] = {55, 36};
+  for (auto& array : spec["array_pairs"][0]["arrays"]) {
+    array["columns"] = 5;
+    array["rows"] = 2;
+  }
+  initial.resize(6);
+  check(Architecture::fromJSON(spec), 1, initial);
+
+  // The four corners and the center already fit in one pulse. Splitting
+  // would leave at least six atoms idle with only four storage traps.
+  spec = grid.toJSON();
+  spec["distance"]["interaction"] = 25;
+  spec["storage"][0].update({{"rows", 1}, {"columns", 4}});
+  for (auto& array : spec["array_pairs"][0]["arrays"]) {
+    array.update({{"rows", 5}, {"columns", 5}});
+  }
+  initial = {{1, 0, 0}, {2, 0, 0}, {1, 0, 4}, {2, 0, 4}, {1, 2, 2},
+             {2, 2, 2}, {1, 4, 0}, {2, 4, 0}, {1, 4, 4}, {2, 4, 4}};
+  const auto dense = Architecture::fromJSON(spec);
+  // Idle atoms beside the first corner must not block the five pairs,
+  // even when they occupy both traps.
+  auto withIdle = initial;
+  withIdle.insert(withIdle.begin(), SiteAddress{1, 1, 1});
+  check(dense, 1, withIdle, std::nullopt, 1);
+
+  // The idle atom blocks the center when three active pairs each
+  // have only one atom in the entanglement zone.
+  auto partial = withIdle;
+  partial[3] = {0, 0, 0};
+  partial[5] = {0, 0, 1};
+  partial[7] = {0, 0, 2};
+  check(dense, 1, partial, std::nullopt, 1);
+
+  withIdle.insert(withIdle.begin(), SiteAddress{2, 1, 1});
+  check(dense, 1, withIdle, std::nullopt, 2);
+
+  check(dense, 1, initial, 0);
+
+  // Keep the two corner atoms in place when reassigning the other gates.
+  spec["storage"][0]["columns"] = 12;
+  auto corners = initial;
+  size_t col = 0;
+  for (const auto q : {0U, 2U, 3U, 4U, 5U, 6U, 8U, 9U}) {
+    corners[q] = {0, 0, col++};
+  }
+  check(Architecture::fromJSON(spec), 1, corners, std::nullopt, 0, {1, 7});
+
+  // The four occupied corners leave the center free for a pair in storage.
+  initial[4] = {0, 0, 0};
+  initial[5] = {0, 0, 1};
+  check(dense, 1, initial);
+  initial.insert(initial.begin(), {{1, 1, 1}, {2, 1, 1}});
+  check(dense, 1, initial, std::nullopt, 2);
+}
+
+TYPED_TEST(InitialPlacementTest, RejectSplitWithoutStorage) {
+  auto spec = nlohmann::json::parse(
+      std::ifstream(TEST_TWO_STORAGE_ARRAYS_ARCHITECTURE));
+  spec["distance"]["interaction"] = 10;
+  spec["storage"].erase(1);
+  spec["storage"][0].update({{"rows", 1}, {"columns", 1}});
+  const auto arch = Architecture::fromJSON(spec);
+  typename TypeParam::Config config;
+  config.schedulerConfig.maxFillingFactor = 1;
+  TypeParam compiler(arch, config);
+  const std::vector<SiteAddress> sites{
+      {2, 0, 0}, {3, 0, 0}, {2, 0, 1}, {3, 0, 1}};
   qc::QuantumComputation circuit(4);
   circuit.cz(0, 1);
-  // An empty neighboring pair is harmless. Occupying it puts two atoms
-  // from different gates exactly one interaction radius apart.
-  EXPECT_NO_THROW((void)compiler.compile(circuit));
   circuit.cz(2, 3);
-  EXPECT_THAT([&] { (void)compiler.compile(circuit); },
+  EXPECT_THAT([&] { (void)compiler.compile(circuit, sites); },
               ::testing::ThrowsMessage<std::invalid_argument>(
-                  ::testing::HasSubstr("CZ pulse would also couple qubits")));
+                  ::testing::HasSubstr("storage")));
 }
 
 TYPED_TEST(InitialPlacementTest, FillsBothStorageArrays) {

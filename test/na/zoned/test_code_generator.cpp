@@ -403,14 +403,6 @@ atom (3.000, 57.000) atom1
     atom1
 ]
 @+ move [
-    (1.000, 58.000) atom0
-    (4.000, 58.000) atom1
-]
-@+ move [
-    (2.000, 65.000) atom0
-    (10.000, 65.000) atom1
-]
-@+ move [
     (5.000, 70.000) atom0
     (7.000, 70.000) atom1
 ]
@@ -424,14 +416,6 @@ atom (3.000, 57.000) atom1
     atom1
 ]
 @+ move [
-    (2.000, 65.000) atom0
-    (10.000, 65.000) atom1
-]
-@+ move [
-    (1.000, 58.000) atom0
-    (4.000, 58.000) atom1
-]
-@+ move [
     (0.000, 57.000) atom0
     (3.000, 57.000) atom1
 ]
@@ -441,7 +425,7 @@ atom (3.000, 57.000) atom1
 ]
 )");
 }
-TEST_F(CodeGeneratorGenerateTest, Offset) {
+TEST_F(CodeGeneratorGenerateTest, RectangularBatch) {
   // STORAGE     ...         │ ...         │ ...
   //         18  0 1 o o ... │ o o o o ... │ 0 1 o o ...
   //         19  2 3 o o ... │ o o o o ... │ 2 3 o o ...
@@ -487,18 +471,6 @@ atom (3.000, 57.000) atom3
     atom3
 ]
 @+ move [
-    (1.000, 55.000) atom0
-    (4.000, 55.000) atom1
-    (1.000, 58.000) atom2
-    (4.000, 58.000) atom3
-]
-@+ move [
-    (2.000, 65.000) atom0
-    (10.000, 65.000) atom1
-    (2.000, 75.000) atom2
-    (10.000, 75.000) atom3
-]
-@+ move [
     (5.000, 70.000) atom0
     (7.000, 70.000) atom1
     (5.000, 80.000) atom2
@@ -516,18 +488,6 @@ atom (3.000, 57.000) atom3
     atom1
     atom2
     atom3
-]
-@+ move [
-    (2.000, 65.000) atom0
-    (10.000, 65.000) atom1
-    (2.000, 75.000) atom2
-    (10.000, 75.000) atom3
-]
-@+ move [
-    (1.000, 55.000) atom0
-    (4.000, 55.000) atom1
-    (1.000, 58.000) atom2
-    (4.000, 58.000) atom3
 ]
 @+ move [
     (0.000, 54.000) atom0
@@ -706,13 +666,13 @@ TEST_F(CodeGeneratorGenerateTest, RelaxedRouting) {
   // Loading the next row moves the previously loaded row out of the way.
   const auto output = code.toString();
   EXPECT_THAT(output, ::testing::HasSubstr(R"(@+ move [
-    (1.000, 61.000) atom0
-    (4.000, 61.000) atom1
+    (0.000, 61.000) atom0
+    (3.000, 61.000) atom1
 ]
 )"));
   EXPECT_THAT(output, ::testing::HasSubstr(R"(@+ move [
-    (10.000, 85.000) atom2
-    (2.000, 85.000) atom3
+    (7.000, 85.000) atom2
+    (5.000, 85.000) atom3
 ]
 )"));
   // Storing the first column displaces the column that remains loaded.
