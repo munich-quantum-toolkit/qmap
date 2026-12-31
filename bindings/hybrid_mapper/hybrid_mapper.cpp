@@ -8,16 +8,16 @@
  * Licensed under the MIT License
  */
 
+#include "hybridmap/HybridNeutralAtomArchitecture.hpp"
 #include "hybridmap/HybridNeutralAtomMapper.hpp"
 #include "hybridmap/HybridSynthesisMapper.hpp"
-#include "hybridmap/NeutralAtomArchitecture.hpp"
-#include "hybridmap/NeutralAtomScheduler.hpp"
 #include "hybridmap/NeutralAtomUtils.hpp"
 #include "qasm3/Importer.hpp"
 
 #include <cstddef>
 #include <cstdint>
 #include <nanobind/nanobind.h>
+#include <nanobind/stl/filesystem.h>    // NOLINT(misc-include-cleaner)
 #include <nanobind/stl/map.h>           // NOLINT(misc-include-cleaner)
 #include <nanobind/stl/set.h>           // NOLINT(misc-include-cleaner)
 #include <nanobind/stl/string.h>        // NOLINT(misc-include-cleaner)
@@ -28,6 +28,54 @@
 
 namespace nb = nanobind;
 using namespace nb::literals;
+
+namespace {
+template <class Mapper> void bindScheduling(nb::class_<Mapper>& cls) {
+  cls.def(
+         "schedule",
+         [](Mapper& mapper, const bool verbose, const bool generateNAVizOutput,
+            const double shuttlingSpeedFactor) {
+           return mapper
+               .schedule(verbose, generateNAVizOutput, shuttlingSpeedFactor)
+               .toMap();
+         },
+         R"pb(Schedule the mapped circuit.
+
+Args:
+    verbose: Print scheduling details.
+    generate_naviz_output: Generate the program and architecture for MQT NAViz.
+    shuttling_speed_factor: Multiply the shuttling speed by this factor.
+
+Returns:
+    The execution times, fidelities, and operation counts.)pb",
+         "verbose"_a = false, "generate_naviz_output"_a = false,
+         "shuttling_speed_factor"_a = 1.0)
+      .def("get_naviz_program_string", &Mapper::getNAVizProgramString,
+           R"pb(Return the scheduled program for MQT NAViz as a string.
+
+Call ``schedule`` with ``generate_naviz_output=True`` first.)pb")
+      .def("get_naviz_architecture_string", &Mapper::getNAVizArchitectureString,
+           R"pb(Return the matching architecture for MQT NAViz as a JSON string.
+
+Call ``schedule`` with ``generate_naviz_output=True`` first.)pb")
+      .def("save_naviz_program", &Mapper::saveNAVizProgram,
+           R"pb(Write the scheduled program for MQT NAViz to a file.
+
+Call ``schedule`` with ``generate_naviz_output=True`` first.
+
+Args:
+    path: Path to the program file.)pb",
+           "path"_a)
+      .def("save_naviz_architecture_json", &Mapper::saveNAVizArchitectureJSON,
+           R"pb(Write the matching architecture for MQT NAViz to a JSON file.
+
+Call ``schedule`` with ``generate_naviz_output=True`` first.
+
+Args:
+    path: Path to the architecture file.)pb",
+           "path"_a);
+}
+} // namespace
 
 // NOLINTNEXTLINE(performance-unnecessary-value-param)
 NB_MODULE(MQT_QMAP_MODULE_NAME, m) {
@@ -102,9 +150,12 @@ NB_MODULE(MQT_QMAP_MODULE_NAME, m) {
               "Number of pass-by operations performed.");
 
   nb::class_<na::NeutralAtomArchitecture>(m, "NeutralAtomHybridArchitecture")
-      .def(nb::init<const std::string&>(), "filename"_a)
-      .def("load_json", &na::NeutralAtomArchitecture::loadJson,
-           "json_filename"_a)
+      .def(nb::init<const std::string&>(),
+           "Load the hybrid mapper's architecture from a JSON file.",
+           "filename"_a)
+      .def("load_json", &na::NeutralAtomArchitecture::loadJSON,
+           "Load the hybrid mapper's architecture from a JSON file.",
+           "filename"_a)
       .def_rw("name", &na::NeutralAtomArchitecture::name,
               "Name of the architecture.")
       .def_prop_ro("num_rows", &na::NeutralAtomArchitecture::getNrows,
@@ -151,11 +202,12 @@ NB_MODULE(MQT_QMAP_MODULE_NAME, m) {
            "position.",
            "idx"_a);
 
-  nb::class_<na::NeutralAtomMapper>(
+  nb::class_<na::NeutralAtomMapper> hybridMapper(
       m, "HybridNAMapper",
       "Neutral Atom Hybrid Mapper that can use both SWAP gates and AOD "
       "movements to map a quantum circuit to a neutral atom quantum "
-      "computer.")
+      "computer.");
+  hybridMapper
       .def(
           nb::init<const na::NeutralAtomArchitecture&, na::MapperParameters&>(),
           "Create Hybrid NA Mapper with mapper parameters.",
@@ -164,8 +216,7 @@ NB_MODULE(MQT_QMAP_MODULE_NAME, m) {
            "Set the parameters for the Hybrid NA Mapper.", "params"_a,
            nb::keep_alive<1, 2>())
       .def("get_init_hw_pos", &na::NeutralAtomMapper::getInitHwPos,
-           "Get the initial hardware positions, required to create an "
-           "animation.")
+           "Return the initial positions of the hardware qubits.")
       .def(
           "map",
           [](na::NeutralAtomMapper& mapper, qc::QuantumComputation& circ,
@@ -181,41 +232,28 @@ NB_MODULE(MQT_QMAP_MODULE_NAME, m) {
             auto circ = qasm3::Importer::importf(filename);
             mapper.map(circ, initialMapping);
           },
-          "Map a quantum circuit to the neutral atom quantum computer.",
+          "Load a circuit from an OpenQASM file and map it to the "
+          "architecture.",
           "filename"_a, "initial_mapping"_a = na::InitialMapping::Identity)
       .def("get_stats", &na::NeutralAtomMapper::getStatsMap,
            "Returns the statistics of the mapping.")
       .def("get_mapped_qc_qasm", &na::NeutralAtomMapper::getMappedQcQasm,
-           "Returns the mapped circuit as an extended qasm2 string.")
+           "Return the mapped circuit as an extended OpenQASM 2 string.")
       .def("get_mapped_qc_aod_qasm", &na::NeutralAtomMapper::getMappedQcAodQasm,
-           "Returns the mapped circuit with AOD operations as an extended "
-           "qasm2 string.")
+           "Return the mapped circuit with AOD operations as an extended "
+           "OpenQASM 2 string.")
       .def("save_mapped_qc_aod_qasm",
            &na::NeutralAtomMapper::saveMappedQcAodQasm,
-           "Saves the mapped circuit with AOD operations as an extended qasm2 "
-           "string.",
-           "filename"_a)
-      .def(
-          "schedule",
-          [](na::NeutralAtomMapper& mapper, const bool verbose,
-             const bool createAnimationCsv, const double shuttlingSpeedFactor) {
-            const auto results = mapper.schedule(verbose, createAnimationCsv,
-                                                 shuttlingSpeedFactor);
-            return results.toMap();
-          },
-          "Schedule the mapped circuit.", "verbose"_a = false,
-          "create_animation_csv"_a = false, "shuttling_speed_factor"_a = 1.0)
-      .def("save_animation_files", &na::NeutralAtomMapper::saveAnimationFiles,
-           "Saves the animation files (.naviz and .namachine) for the "
-           "scheduling.",
-           "filename"_a)
-      .def("get_animation_viz", &na::NeutralAtomMapper::getAnimationViz,
-           "Returns the .naviz event-log content for the last scheduling.");
+           "Write the mapped circuit with AOD operations to an extended "
+           "OpenQASM 2 file.",
+           "filename"_a);
+  bindScheduling(hybridMapper);
 
-  nb::class_<na::HybridSynthesisMapper>(
+  nb::class_<na::HybridSynthesisMapper> synthesisMapper(
       m, "HybridSynthesisMapper",
       "Neutral Atom Mapper that can evaluate different synthesis steps "
-      "to choose the best one.")
+      "to choose the best one.");
+  synthesisMapper
       .def(nb::init<const na::NeutralAtomArchitecture&,
                     const na::MapperParameters&, uint32_t>(),
            "Create Hybrid Synthesis Mapper with mapper parameters.",
@@ -229,32 +267,32 @@ NB_MODULE(MQT_QMAP_MODULE_NAME, m) {
            "structures for the given number of qubits.",
            "n_qubits"_a)
       .def("get_mapped_qc_qasm", &na::HybridSynthesisMapper::getMappedQcQasm,
-           "Returns the mapped circuit as an extended qasm2 string.")
+           "Return the mapped circuit as an extended OpenQASM 2 string.")
       .def("save_mapped_qc_qasm", &na::HybridSynthesisMapper::saveMappedQcQasm,
-           "Saves the mapped circuit as an extended qasm2 to a file.",
+           "Write the mapped circuit to an extended OpenQASM 2 file.",
            "filename"_a)
       .def("convert_to_aod", &na::HybridSynthesisMapper::convertToAod,
            "Converts the mapped circuit to "
            "native AOD movements.")
-      .def(
-          "get_mapped_qc_aod_qasm",
-          &na::HybridSynthesisMapper::getMappedQcAodQasm,
-          "Returns the mapped circuit with native AOD movements as an extended "
-          "qasm2 string.")
+      .def("get_mapped_qc_aod_qasm",
+           &na::HybridSynthesisMapper::getMappedQcAodQasm,
+           "Return the mapped circuit with AOD operations as an extended "
+           "OpenQASM 2 string.")
       .def("save_mapped_qc_aod_qasm",
            &na::HybridSynthesisMapper::saveMappedQcAodQasm,
-           "Saves the mapped circuit with native AOD movements as an extended "
-           "qasm2 to a "
-           "file.",
+           "Write the mapped circuit with AOD operations to an extended "
+           "OpenQASM 2 file.",
            "filename"_a)
       .def("get_synthesized_qc_qasm",
            &na::HybridSynthesisMapper::getSynthesizedQcQASM,
-           "Returns the synthesized circuit with all gates but not "
-           "mapped to the hardware as a qasm2 string.")
+           R"pb(Return the synthesized circuit as an OpenQASM 2 string.
+
+The circuit uses logical qubits and includes buffered operations.)pb")
       .def("save_synthesized_qc_qasm",
            &na::HybridSynthesisMapper::saveSynthesizedQc,
-           "Saves the synthesized circuit with all gates but not "
-           "mapped to the hardware as qasm2 to a file.",
+           R"pb(Write the synthesized circuit to an OpenQASM 2 file.
+
+The circuit uses logical qubits and includes buffered operations.)pb",
            "filename"_a)
       .def(
           "append_with_mapping",
@@ -296,15 +334,6 @@ NB_MODULE(MQT_QMAP_MODULE_NAME, m) {
             mapper.completeRemap(includeBuffer);
           },
           "Remaps the QuantumComputation to the hardware.",
-          "include_buffer"_a = true)
-      .def(
-          "schedule",
-          [](na::HybridSynthesisMapper& mapper, const bool verbose,
-             const bool createAnimationCsv, const double shuttlingSpeedFactor) {
-            const auto results = mapper.schedule(verbose, createAnimationCsv,
-                                                 shuttlingSpeedFactor);
-            return results.toMap();
-          },
-          "Schedule the mapped circuit.", "verbose"_a = false,
-          "create_animation_csv"_a = false, "shuttling_speed_factor"_a = 1.0);
+          "include_buffer"_a = true);
+  bindScheduling(synthesisMapper);
 }

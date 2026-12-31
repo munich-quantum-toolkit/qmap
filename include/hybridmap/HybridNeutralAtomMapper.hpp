@@ -11,11 +11,11 @@
 #pragma once
 
 #include "hybridmap/HardwareQubits.hpp"
+#include "hybridmap/HybridNeutralAtomArchitecture.hpp"
+#include "hybridmap/HybridNeutralAtomScheduler.hpp"
 #include "hybridmap/Mapping.hpp"
-#include "hybridmap/NeutralAtomArchitecture.hpp"
 #include "hybridmap/NeutralAtomDefinitions.hpp"
 #include "hybridmap/NeutralAtomLayer.hpp"
-#include "hybridmap/NeutralAtomScheduler.hpp"
 #include "hybridmap/NeutralAtomUtils.hpp"
 #include "ir/Definitions.hpp"
 #include "ir/QuantumComputation.hpp"
@@ -24,6 +24,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -93,9 +94,14 @@ class NeutralAtomMapper {
 
   NeutralAtomMapper(const NeutralAtomMapper& source, Operations prefix);
 
+  /// Map any gates that the synthesis mapper buffered before scheduling.
+  virtual void mapBufferedGates() {}
+
 protected:
-  /// Start routing at the current placement with read-only access to the
-  /// previous gates.
+  /**
+   * @brief Start routing at the current placement with read-only access to
+   * the previous gates.
+   */
   [[nodiscard]] NeutralAtomMapper continuationMapper() const {
     return {*this, mappedQc};
   }
@@ -485,8 +491,10 @@ public:
     *this = NeutralAtomMapper(arch, p);
   }
 
-  /// Start a circuit at the source mapper's current placement and routing
-  /// history.
+  /**
+   * @brief Start a circuit at the source mapper's current placement and
+   * routing history.
+   */
   void copyStateFrom(const NeutralAtomMapper& mapper) {
     *this = NeutralAtomMapper(mapper, {});
   }
@@ -547,8 +555,10 @@ public:
     mapAppend(qc);
   }
 
-  /// Continue routing a circuit fragment from the current mapping and
-  /// placement.
+  /**
+   * @brief Continue routing a circuit fragment from the current mapping and
+   * placement.
+   */
   void mapAppend(qc::QuantumComputation& qc);
 
   /**
@@ -576,10 +586,7 @@ public:
     return mappedQc;
   }
 
-  /**
-   * @brief Serialize mapped circuit (abstract operations) to extended OpenQASM.
-   * @return OpenQASM string.
-   */
+  /// Return the mapped circuit as an extended OpenQASM 2 string.
   [[nodiscard]] [[maybe_unused]] std::string getMappedQcQasm() const {
     std::stringstream ss;
     serializeOpenQASM(mappedQc, ss);
@@ -587,7 +594,7 @@ public:
   }
 
   /**
-   * @brief Save mapped abstract circuit (SWAP/MOVE) to file in OpenQASM.
+   * @brief Write the mapped circuit to an extended OpenQASM 2 file.
    * @param filename Output file path.
    */
   [[maybe_unused]] void saveMappedQcQasm(const std::string& filename) const {
@@ -596,8 +603,8 @@ public:
   }
 
   /**
-   * @brief Get mapped circuit serialized at native AOD (movement + CZ) level.
-   * @return OpenQASM string (AOD-native).
+   * @brief Return the mapped circuit with AOD operations as an extended
+   * OpenQASM 2 string.
    */
   [[maybe_unused]] std::string getMappedQcAodQasm() {
     std::stringstream ss;
@@ -606,7 +613,8 @@ public:
   }
 
   /**
-   * @brief Save AOD-native mapped circuit to file.
+   * @brief Write the mapped circuit with AOD operations to an extended
+   * OpenQASM 2 file.
    * @param filename Output file path.
    */
   [[maybe_unused]] void saveMappedQcAodQasm(const std::string& filename) {
@@ -620,34 +628,52 @@ public:
   /**
    * @brief Schedule mapped circuit (AOD level) on architecture timeline.
    * @details Lazily converts to AOD if needed, then computes start times with
-   * blocking, timing and optional animation.
+   * blocking and timing constraints.
    * @param verboseArg Enable verbose scheduler output.
-   * @param createAnimationCsv Generate animation CSV artifacts.
-   * @param shuttlingSpeedFactor Factor to scale shuttling durations.
-   * @return Scheduler results (timings, animation, metrics).
+   * @param generateNAVizOutput Generate the program and architecture for MQT
+   * NAViz.
+   * @param shuttlingSpeedFactor Factor applied to the shuttling speed.
+   * @return Execution times, fidelities, and operation counts.
    */
-  [[maybe_unused]] SchedulerResults
-  schedule(const bool verboseArg = false, const bool createAnimationCsv = false,
-           const qc::fp shuttlingSpeedFactor = 1.0) {
+  SchedulerResults schedule(const bool verboseArg = false,
+                            const bool generateNAVizOutput = false,
+                            const qc::fp shuttlingSpeedFactor = 1.0) {
+    mapBufferedGates();
     return scheduler.schedule(nativeCircuit(), hardwareQubits.getInitHwPos(),
                               flyingAncillas.getInitHwPos(), verboseArg,
-                              createAnimationCsv, shuttlingSpeedFactor);
+                              generateNAVizOutput, shuttlingSpeedFactor);
   }
 
   /**
-   * @brief Retrieve animation CSV content produced by scheduler.
-   * @return CSV string.
+   * @brief Return the scheduled program for MQT NAViz as a string.
+   * @pre Call schedule() with `generateNAVizOutput` set to true.
    */
-  [[maybe_unused]] [[nodiscard]] std::string getAnimationViz() const {
-    return scheduler.getAnimationViz();
+  [[nodiscard]] std::string getNAVizProgramString() const {
+    return scheduler.getNAVizProgramString();
   }
 
   /**
-   * @brief Persist animation CSV assets to disk.
-   * @param filename Base filename for output.
+   * @brief Return the matching architecture for MQT NAViz as a JSON string.
+   * @pre Call schedule() with `generateNAVizOutput` set to true.
    */
-  [[maybe_unused]] void saveAnimationFiles(const std::string& filename) const {
-    scheduler.saveAnimationFiles(filename);
+  [[nodiscard]] std::string getNAVizArchitectureString() const {
+    return scheduler.getNAVizArchitectureString();
+  }
+
+  /**
+   * @brief Write the scheduled program for MQT NAViz to a file.
+   * @pre Call schedule() with `generateNAVizOutput` set to true.
+   */
+  void saveNAVizProgram(const std::filesystem::path& path) const {
+    scheduler.saveNAVizProgram(path);
+  }
+
+  /**
+   * @brief Write the matching architecture for MQT NAViz to a JSON file.
+   * @pre Call schedule() with `generateNAVizOutput` set to true.
+   */
+  void saveNAVizArchitectureJSON(const std::filesystem::path& path) const {
+    scheduler.saveNAVizArchitectureJSON(path);
   }
 
   void decomposeBridgeGates(qc::QuantumComputation& qc) const;

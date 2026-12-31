@@ -24,6 +24,13 @@ releases may include breaking changes.
 
 ### Changed
 
+- 💥 Rename the hybrid mapper's architecture and scheduler headers to
+  `HybridNeutralAtomArchitecture.hpp` and `HybridNeutralAtomScheduler.hpp`
+  ([#1294]) ([**@denialhaag**])
+- 💥 Rename `NeutralAtomArchitecture::loadJson` to `loadJSON` ([#1294])
+  ([**@denialhaag**])
+- 💥 Split the hybrid mapper's MQT NAViz export into separate methods for the
+  program and the architecture file ([#1294]) ([**@denialhaag**])
 - ⚡️ Combine consecutive atom moves between loads and stores in both zoned
   compilers ([#1305]) ([**@burgholzer**])
 - ⚡️ Group parallel atom moves without building conflict graphs ([#1304])
@@ -57,6 +64,10 @@ releases may include breaking changes.
 
 ### Fixed
 
+- 🐛 Include buffered gates when scheduling a `HybridSynthesisMapper` through a
+  `NeutralAtomMapper` reference ([#1294]) ([**@denialhaag**])
+- 🐛 Make larger shuttling speed factors shorten hybrid schedules and animations
+  ([#1294]) ([**@denialhaag**])
 - 🐛 Prevent global CZ pulses from coupling unintended pairs in both zoned
   compilers ([#1305]) ([**@denialhaag**], [**@burgholzer**])
 - 🐛 Fill storage arrays in order during automatic placement in both zoned
@@ -443,6 +454,7 @@ _📚 Refer to the [GitHub Release Notes] for previous changelogs._
 [#1304]: https://github.com/munich-quantum-toolkit/qmap/pull/1304
 [#1303]: https://github.com/munich-quantum-toolkit/qmap/pull/1303
 [#1302]: https://github.com/munich-quantum-toolkit/qmap/pull/1302
+[#1294]: https://github.com/munich-quantum-toolkit/qmap/pull/1294
 [#1286]: https://github.com/munich-quantum-toolkit/qmap/pull/1286
 [#1284]: https://github.com/munich-quantum-toolkit/qmap/pull/1284
 [#1283]: https://github.com/munich-quantum-toolkit/qmap/pull/1283

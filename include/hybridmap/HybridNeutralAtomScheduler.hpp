@@ -10,14 +10,14 @@
 
 #pragma once
 
-#include "hybridmap/NeutralAtomArchitecture.hpp"
+#include "hybridmap/HybridNeutralAtomArchitecture.hpp"
 #include "hybridmap/NeutralAtomDefinitions.hpp"
 #include "ir/Definitions.hpp"
 #include "ir/QuantumComputation.hpp"
 
 #include <cstdint>
 #include <deque>
-#include <fstream>
+#include <filesystem>
 #include <map>
 #include <spdlog/spdlog.h>
 #include <sstream>
@@ -99,13 +99,13 @@ struct SchedulerResults {
  * @details Iterates operations chronologically assigning earliest feasible
  * start times respecting per-gate durations, multi-qubit blocking windows (e.g.
  * Rydberg interaction zones), and AOD move/activation timing. Optionally
- * records visualization artifacts for animation.
+ * generates the program and architecture for MQT NAViz.
  */
 class NeutralAtomScheduler {
 protected:
   const NeutralAtomArchitecture* arch;
-  std::string animation;
-  std::string animationMachine;
+  std::string navizProgram;
+  std::string navizArchitecture;
 
 public:
   NeutralAtomScheduler() = delete;
@@ -120,15 +120,14 @@ public:
    * @brief Schedule a quantum circuit on the architecture.
    * @details Greedily assigns earliest feasible start times to each operation
    * while tracking per-qubit availability and multi-qubit blocking intervals.
-   * Generates optional animation traces.
    * @param qc Quantum circuit to schedule.
    * @param initHwPos Initial atom positions indexed by hardware qubit.
    * @param initFaPos Initial AOD focus array positions indexed by hardware
    * qubit.
    * @param verbose If true, prints progress and summary to stdout.
-   * @param createAnimationCsv If true, records animation artifacts
-   * (.naviz/.namachine).
-   * @param shuttlingSpeedFactor Factor scaling AOD move/activation durations
+   * @param generateNAVizOutput If true, generate the program and architecture
+   * for MQT NAViz.
+   * @param shuttlingSpeedFactor Factor applied to the shuttling speed
    * (1.0 = unchanged).
    * @return SchedulerResults containing makespan, idle time, fidelity metrics,
    * and operation counts.
@@ -136,51 +135,32 @@ public:
   SchedulerResults schedule(const qc::QuantumComputation& qc,
                             const std::map<HwQubit, CoordIndex>& initHwPos,
                             const std::map<HwQubit, CoordIndex>& initFaPos,
-                            bool verbose, bool createAnimationCsv = false,
+                            bool verbose, bool generateNAVizOutput = false,
                             qc::fp shuttlingSpeedFactor = 1.0);
 
   /**
-   * @brief Retrieve machine/layout description (.namachine content).
-   * @return Machine description string.
-   * @note Populated only if schedule() ran with createAnimationCsv=true.
+   * @brief Return the scheduled program for MQT NAViz as a string.
+   * @pre Call schedule() with `generateNAVizOutput` set to true.
    */
-  [[nodiscard]] std::string getAnimationMachine() const {
-    return animationMachine;
-  }
-  /**
-   * @brief Retrieve visualization event log (.naviz content).
-   * @return Event log string.
-   * @note Populated only if schedule() ran with createAnimationCsv=true.
-   */
-  [[nodiscard]] std::string getAnimationViz() const { return animation; }
+  [[nodiscard]] const std::string& getNAVizProgramString() const;
 
   /**
-   * @brief Write animation artifacts (.naviz/.namachine) to disk.
-   * @details Uses the stem of the provided filename to derive target paths for
-   * each artifact.
-   * @param filename Base filename (its extension is stripped before appending
-   * artifact extensions).
+   * @brief Return the matching architecture for MQT NAViz as a JSON string.
+   * @pre Call schedule() with `generateNAVizOutput` set to true.
    */
-  void saveAnimationFiles(const std::string& filename) const {
-    if (animation.empty() || animationMachine.empty()) {
-      SPDLOG_WARN("No animation data to save; did you run schedule() with "
-                  "createAnimationCsv=true?");
-      return;
-    }
-    const auto filenameWithoutExtension =
-        filename.substr(0, filename.find_last_of('.'));
-    const auto filenameViz = filenameWithoutExtension + ".naviz";
-    const auto filenameMachine = filenameWithoutExtension + ".namachine";
+  [[nodiscard]] const std::string& getNAVizArchitectureString() const;
 
-    // save animation
-    auto file = std::ofstream(filenameViz);
-    file << getAnimationViz();
-    file.close();
-    // save machine
-    file.open(filenameMachine);
-    file << getAnimationMachine();
-    file.close();
-  }
+  /**
+   * @brief Write the scheduled program for MQT NAViz to a file.
+   * @pre Call schedule() with `generateNAVizOutput` set to true.
+   */
+  void saveNAVizProgram(const std::filesystem::path& path) const;
+
+  /**
+   * @brief Write the matching architecture for MQT NAViz to a JSON file.
+   * @pre Call schedule() with `generateNAVizOutput` set to true.
+   */
+  void saveNAVizArchitectureJSON(const std::filesystem::path& path) const;
 
   // Helper Print functions
   /**

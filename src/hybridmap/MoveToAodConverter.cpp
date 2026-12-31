@@ -10,7 +10,7 @@
 
 #include "hybridmap/MoveToAodConverter.hpp"
 
-#include "hybridmap/NeutralAtomArchitecture.hpp"
+#include "hybridmap/HybridNeutralAtomArchitecture.hpp"
 #include "hybridmap/NeutralAtomDefinitions.hpp"
 #include "hybridmap/NeutralAtomUtils.hpp"
 #include "ir/Definitions.hpp"

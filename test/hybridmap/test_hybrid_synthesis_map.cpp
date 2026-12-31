@@ -14,10 +14,10 @@
 // more information.
 //
 
+#include "hybridmap/HybridNeutralAtomArchitecture.hpp"
 #include "hybridmap/HybridNeutralAtomMapper.hpp"
+#include "hybridmap/HybridNeutralAtomScheduler.hpp"
 #include "hybridmap/HybridSynthesisMapper.hpp"
-#include "hybridmap/NeutralAtomArchitecture.hpp"
-#include "hybridmap/NeutralAtomScheduler.hpp"
 #include "ir/QuantumComputation.hpp"
 #include "ir/operations/OpType.hpp"
 #include "na/ir/operations/NAStandardOperation.hpp"
@@ -178,7 +178,7 @@ TEST_F(TestHybridSynthesisMapper, BufferedRemapCommitsEachGateOnce) {
   buffered.appendWithMapping(gate);
   NeutralAtomMapper& base = buffered;
   base.setParameters({});
-  EXPECT_EQ(buffered.schedule().nCZs, 2U);
+  EXPECT_EQ(base.schedule(false, true).nCZs, 2U);
   EXPECT_EQ(buffered.getSynthesizedQc().size(), 2U);
   base.reset();
   EXPECT_EQ(buffered.schedule().nCZs, 0U);

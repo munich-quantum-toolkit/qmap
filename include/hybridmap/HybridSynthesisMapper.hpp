@@ -16,11 +16,10 @@
 
 #pragma once
 
+#include "HybridNeutralAtomArchitecture.hpp"
 #include "HybridNeutralAtomMapper.hpp"
-#include "NeutralAtomArchitecture.hpp"
 #include "hybridmap/Mapping.hpp"
 #include "hybridmap/NeutralAtomDefinitions.hpp"
-#include "hybridmap/NeutralAtomScheduler.hpp"
 #include "ir/Definitions.hpp"
 #include "ir/QuantumComputation.hpp"
 #include "na/ir/OpenQASMSerializer.hpp"
@@ -53,9 +52,14 @@ class HybridSynthesisMapper : public NeutralAtomMapper {
   std::optional<std::size_t> mappedOps;
   uint32_t bufferSize;
 
-  /// Route through end. Supplying parameters restarts at the initial placement.
+  /**
+   * @brief Route pending operations before index `end`.
+   * @details Supplying parameters restarts routing at the initial placement.
+   */
   void mapPending(std::size_t end,
                   const MapperParameters* restartWith = nullptr);
+
+  void mapBufferedGates() override { mapPending(synthesizedQc.size()); }
 
   /// Index of the first operation retained in the buffer after an append.
   [[nodiscard]] std::size_t bufferStart(std::size_t size) const;
@@ -79,8 +83,10 @@ public:
       const uint32_t bufferSize = 0)
       : NeutralAtomMapper(arch, params), bufferSize(bufferSize) {}
 
-  /// Remap the committed prefix with new parameters and retain pending
-  /// operations.
+  /**
+   * @brief Remap the committed prefix with new parameters and retain pending
+   * operations.
+   */
   void setParameters(const MapperParameters& p) override {
     mapPending(mappedOps.value_or(0), &p);
   }
@@ -93,19 +99,13 @@ public:
   /// Start a new synthesis session with an identity logical mapping.
   void initMapping(std::size_t width);
 
-  /// Remap from the initial placement. Include pending operations by default.
+  /**
+   * @brief Remap from the initial placement.
+   * @details Include pending operations by default.
+   */
   void completeRemap(bool includeBuffer = true) {
     mapPending(includeBuffer ? synthesizedQc.size() : mappedOps.value_or(0),
                &parameters);
-  }
-
-  /// Map any pending operations and schedule the resulting native circuit.
-  [[nodiscard]] SchedulerResults
-  schedule(const bool verboseArg = false, const bool createAnimationCsv = false,
-           const qc::fp shuttlingSpeedFactor = 1.0) {
-    mapPending(synthesizedQc.size());
-    return NeutralAtomMapper::schedule(verboseArg, createAnimationCsv,
-                                       shuttlingSpeedFactor);
   }
 
   /// Return the logical circuit, including operations still in the buffer.
@@ -114,13 +114,8 @@ public:
   }
 
   /**
-   * @brief Produce the OpenQASM representation of the synthesized circuit.
-   *
-   * Returns an OpenQASM string for the current synthesized circuit view,
-   * including any buffered operations not yet scheduled.
-   *
-   * @return std::string OpenQASM text describing the synthesized (and buffered)
-   * circuit.
+   * @brief Return the synthesized circuit as an OpenQASM 2 string.
+   * @details The circuit uses logical qubits and includes buffered operations.
    */
   [[nodiscard]] [[maybe_unused]] std::string getSynthesizedQcQASM() const {
     std::stringstream ss;
@@ -129,11 +124,9 @@ public:
   }
 
   /**
-   * @brief Write the current synthesized circuit (including buffered
-   * operations) to a file in OpenQASM format.
-   *
-   * @param filename Path to the output file where the OpenQASM representation
-   * will be written.
+   * @brief Write the synthesized circuit to an OpenQASM 2 file.
+   * @details The circuit uses logical qubits and includes buffered operations.
+   * @param filename Output file path.
    */
   [[maybe_unused]] void saveSynthesizedQc(const std::string& filename) const {
     std::ofstream ofs(filename);

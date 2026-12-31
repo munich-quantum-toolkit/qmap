@@ -7,6 +7,7 @@
 # Licensed under the MIT License
 
 import enum
+import os
 from collections.abc import Sequence
 
 import mqt.core.ir
@@ -160,8 +161,12 @@ class MapperStats:
     def num_pass_by(self, arg: int, /) -> None: ...
 
 class NeutralAtomHybridArchitecture:
-    def __init__(self, filename: str) -> None: ...
-    def load_json(self, json_filename: str) -> None: ...
+    def __init__(self, filename: str) -> None:
+        """Load the hybrid mapper's architecture from a JSON file."""
+
+    def load_json(self, filename: str) -> None:
+        """Load the hybrid mapper's architecture from a JSON file."""
+
     @property
     def name(self) -> str:
         """Name of the architecture."""
@@ -230,36 +235,69 @@ class HybridNAMapper:
         """Set the parameters for the Hybrid NA Mapper."""
 
     def get_init_hw_pos(self) -> dict[int, int]:
-        """Get the initial hardware positions, required to create an animation."""
+        """Return the initial positions of the hardware qubits."""
 
     def map(self, qc: mqt.core.ir.QuantumComputation, initial_mapping: InitialCircuitMapping = ...) -> None:
         """Map a quantum circuit object to the neutral atom quantum computer."""
 
     def map_qasm_file(self, filename: str, initial_mapping: InitialCircuitMapping = ...) -> None:
-        """Map a quantum circuit to the neutral atom quantum computer."""
+        """Load a circuit from an OpenQASM file and map it to the architecture."""
 
     def get_stats(self) -> dict[str, float]:
         """Returns the statistics of the mapping."""
 
     def get_mapped_qc_qasm(self) -> str:
-        """Returns the mapped circuit as an extended qasm2 string."""
+        """Return the mapped circuit as an extended OpenQASM 2 string."""
 
     def get_mapped_qc_aod_qasm(self) -> str:
-        """Returns the mapped circuit with AOD operations as an extended qasm2 string."""
+        """Return the mapped circuit with AOD operations as an extended OpenQASM 2 string."""
 
     def save_mapped_qc_aod_qasm(self, filename: str) -> None:
-        """Saves the mapped circuit with AOD operations as an extended qasm2 string."""
+        """Write the mapped circuit with AOD operations to an extended OpenQASM 2 file."""
 
     def schedule(
-        self, verbose: bool = False, create_animation_csv: bool = False, shuttling_speed_factor: float = 1.0
+        self, verbose: bool = False, generate_naviz_output: bool = False, shuttling_speed_factor: float = 1.0
     ) -> dict[str, float]:
-        """Schedule the mapped circuit."""
+        """Schedule the mapped circuit.
 
-    def save_animation_files(self, filename: str) -> None:
-        """Saves the animation files (.naviz and .namachine) for the scheduling."""
+        Args:
+            verbose: Print scheduling details.
+            generate_naviz_output: Generate the program and architecture for MQT NAViz.
+            shuttling_speed_factor: Multiply the shuttling speed by this factor.
 
-    def get_animation_viz(self) -> str:
-        """Returns the .naviz event-log content for the last scheduling."""
+        Returns:
+            The execution times, fidelities, and operation counts.
+        """
+
+    def get_naviz_program_string(self) -> str:
+        """Return the scheduled program for MQT NAViz as a string.
+
+        Call ``schedule`` with ``generate_naviz_output=True`` first.
+        """
+
+    def get_naviz_architecture_string(self) -> str:
+        """Return the matching architecture for MQT NAViz as a JSON string.
+
+        Call ``schedule`` with ``generate_naviz_output=True`` first.
+        """
+
+    def save_naviz_program(self, path: str | os.PathLike) -> None:
+        """Write the scheduled program for MQT NAViz to a file.
+
+        Call ``schedule`` with ``generate_naviz_output=True`` first.
+
+        Args:
+            path: Path to the program file.
+        """
+
+    def save_naviz_architecture_json(self, path: str | os.PathLike) -> None:
+        """Write the matching architecture for MQT NAViz to a JSON file.
+
+        Call ``schedule`` with ``generate_naviz_output=True`` first.
+
+        Args:
+            path: Path to the architecture file.
+        """
 
 class HybridSynthesisMapper:
     """Neutral Atom Mapper that can evaluate different synthesis steps to choose the best one."""
@@ -276,25 +314,31 @@ class HybridSynthesisMapper:
         """Initializes the synthesized and mapped circuits and mapping structures for the given number of qubits."""
 
     def get_mapped_qc_qasm(self) -> str:
-        """Returns the mapped circuit as an extended qasm2 string."""
+        """Return the mapped circuit as an extended OpenQASM 2 string."""
 
     def save_mapped_qc_qasm(self, filename: str) -> None:
-        """Saves the mapped circuit as an extended qasm2 to a file."""
+        """Write the mapped circuit to an extended OpenQASM 2 file."""
 
     def convert_to_aod(self) -> mqt.core.ir.QuantumComputation:
         """Converts the mapped circuit to native AOD movements."""
 
     def get_mapped_qc_aod_qasm(self) -> str:
-        """Returns the mapped circuit with native AOD movements as an extended qasm2 string."""
+        """Return the mapped circuit with AOD operations as an extended OpenQASM 2 string."""
 
     def save_mapped_qc_aod_qasm(self, filename: str) -> None:
-        """Saves the mapped circuit with native AOD movements as an extended qasm2 to a file."""
+        """Write the mapped circuit with AOD operations to an extended OpenQASM 2 file."""
 
     def get_synthesized_qc_qasm(self) -> str:
-        """Returns the synthesized circuit with all gates but not mapped to the hardware as a qasm2 string."""
+        """Return the synthesized circuit as an OpenQASM 2 string.
+
+        The circuit uses logical qubits and includes buffered operations.
+        """
 
     def save_synthesized_qc_qasm(self, filename: str) -> None:
-        """Saves the synthesized circuit with all gates but not mapped to the hardware as qasm2 to a file."""
+        """Write the synthesized circuit to an OpenQASM 2 file.
+
+        The circuit uses logical qubits and includes buffered operations.
+        """
 
     def append_with_mapping(self, qc: mqt.core.ir.QuantumComputation, complete_remap: bool = False) -> None:
         """Appends the given QuantumComputation to the synthesized QuantumComputation and maps the gates to the hardware."""
@@ -314,6 +358,45 @@ class HybridSynthesisMapper:
         """Remaps the QuantumComputation to the hardware."""
 
     def schedule(
-        self, verbose: bool = False, create_animation_csv: bool = False, shuttling_speed_factor: float = 1.0
+        self, verbose: bool = False, generate_naviz_output: bool = False, shuttling_speed_factor: float = 1.0
     ) -> dict[str, float]:
-        """Schedule the mapped circuit."""
+        """Schedule the mapped circuit.
+
+        Args:
+            verbose: Print scheduling details.
+            generate_naviz_output: Generate the program and architecture for MQT NAViz.
+            shuttling_speed_factor: Multiply the shuttling speed by this factor.
+
+        Returns:
+            The execution times, fidelities, and operation counts.
+        """
+
+    def get_naviz_program_string(self) -> str:
+        """Return the scheduled program for MQT NAViz as a string.
+
+        Call ``schedule`` with ``generate_naviz_output=True`` first.
+        """
+
+    def get_naviz_architecture_string(self) -> str:
+        """Return the matching architecture for MQT NAViz as a JSON string.
+
+        Call ``schedule`` with ``generate_naviz_output=True`` first.
+        """
+
+    def save_naviz_program(self, path: str | os.PathLike) -> None:
+        """Write the scheduled program for MQT NAViz to a file.
+
+        Call ``schedule`` with ``generate_naviz_output=True`` first.
+
+        Args:
+            path: Path to the program file.
+        """
+
+    def save_naviz_architecture_json(self, path: str | os.PathLike) -> None:
+        """Write the matching architecture for MQT NAViz to a JSON file.
+
+        Call ``schedule`` with ``generate_naviz_output=True`` first.
+
+        Args:
+            path: Path to the architecture file.
+        """

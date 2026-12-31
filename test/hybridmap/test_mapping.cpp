@@ -9,8 +9,8 @@
  */
 
 #include "hybridmap/HardwareQubits.hpp"
+#include "hybridmap/HybridNeutralAtomArchitecture.hpp"
 #include "hybridmap/Mapping.hpp"
-#include "hybridmap/NeutralAtomArchitecture.hpp"
 #include "hybridmap/NeutralAtomUtils.hpp"
 #include "ir/QuantumComputation.hpp"
 
