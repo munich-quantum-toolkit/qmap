@@ -53,18 +53,18 @@
   `cp315-abi3t` for free-threaded CPython 3.15+
 - `scikit-build-core` as build backend
 - `nanobind` for bindings
-- `uv` for installation, packaging, and tooling
-- `ruff` for formatting/linting (configured in `pyproject.toml`)
-- `ty` for type checking
+- uv for installation, packaging, and tooling
+- Ruff for formatting and linting (configured in `pyproject.toml`)
+- ty for type checking
 - `pytest` for unit tests (located in `test/python/`)
-- `nox` for task orchestration (tests, linting, docs)
+- Nox for task orchestration (tests, linting, docs)
 
 ### Documentation
 
-- `sphinx`
+- Sphinx
 - MyST (Markdown)
 - Furo theme
-- `breathe` for C++ API docs
+- Breathe for C++ API docs
 
 ## Development Guidelines
 
@@ -209,10 +209,10 @@
 - PREFER running a single Python version over the full test suite during
   development.
 - PREFER fixing reported warnings over suppressing them (e.g., with `# noqa`
-  comments for ruff); only add ignore rules when necessary and document why.
-- PREFER fixing typing issues reported by `ty` before adding suppression
-  comments (`# ty: ignore[code]`); suppressions are sometimes necessary for
-  incompletely typed libraries (e.g., Qiskit).
+  comments for Ruff). Only add ignore rules when necessary and document why.
+- PREFER fixing typing issues reported by ty before adding suppression comments
+  (`# ty: ignore[code]`); suppressions are sometimes necessary for incompletely
+  typed libraries (e.g., Qiskit).
 
 ## Self-Review Checklist
 
